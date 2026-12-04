@@ -1,23 +1,27 @@
 //! `devflow setup`: the wizard. It finds the agent CLIs and IDEs here and
 //! registers devflow with each the person says yes to, previews a
 //! devflow.yaml for the project and writes it on a yes, switches devflow on
-//! there, and offers Decisions. Every step asks first, on a terminal.
-//! `devflow setup --attack` asks only what the attack needs, the question an
-//! MCP client that can ask shows the person, for a client that cannot.
+//! there, readying the attack with the same yes, and offers Decisions. Every
+//! step asks first, on a terminal. `devflow setup --attack` asks only what
+//! the attack needs, again: the question an MCP client that can ask shows
+//! the person, for a client that cannot.
 
+use std::ffi::OsStr;
 use std::path::Path;
 use std::process::ExitCode;
 
 use devflow_engine::detect;
 use devflow_engine::folder::State;
 use devflow_engine::preset::Preset;
-use devflow_engine::{proposal, setup, Ask};
-use serde_json::Map;
+use devflow_engine::{proposal, setup};
+use serde_json::{Map, Value};
 
 use crate::cli::confirmed;
 use crate::consent::Consent;
 use crate::credentials;
+use crate::flow::setup::SWITCH_ON;
 use crate::project::Project;
+use crate::ready::{Applied, Wanted};
 use crate::register::{self, Machine};
 
 #[derive(clap::Args)]
@@ -34,9 +38,9 @@ pub struct Wizard {
     /// Do not offer Decisions.
     #[arg(long)]
     no_jev: bool,
-    /// Only what the attack needs here, with one yes: devflow switched on,
-    /// and the command that runs one exploit test, detected from the
-    /// project; then the targets it may reach.
+    /// Only what the attack needs here, asked again, with one yes: devflow
+    /// switched on, its stage on, and the command that runs one exploit
+    /// test, detected from the project; then the targets it may reach.
     #[arg(long)]
     attack: bool,
     /// With --attack: the command that runs one exploit test, given its path
@@ -62,8 +66,9 @@ pub fn run(root: &Path, how: &Wizard) -> ExitCode {
         ));
     };
     let consent = Consent::of_user();
+    let path = std::env::var_os("PATH").unwrap_or_default();
     if how.attack {
-        return match attack(root, how, &consent, &confirmed) {
+        return match attack(root, how, &consent, &path, &confirmed) {
             Ok(()) => ExitCode::SUCCESS,
             Err(why) => failed(&why),
         };
@@ -79,7 +84,7 @@ pub fn run(root: &Path, how: &Wizard) -> ExitCode {
         }
         let done = match step {
             "tools" => tools(),
-            "project" => project(root, preset, &consent),
+            "project" => project(root, preset, &consent, &path, &confirmed),
             _ => decisions(),
         };
         if let Err(why) = done {
@@ -91,6 +96,9 @@ pub fn run(root: &Path, how: &Wizard) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// The person's answer to one question, on a terminal.
+type Confirm<'a> = &'a dyn Fn(&str) -> Result<bool, String>;
+
 /// `devflow setup --attack`: the attack's question, shown with what was
 /// detected (or given as a flag), applied after one yes; the targets listed
 /// are asked on their own.
@@ -98,12 +106,11 @@ fn attack(
     root: &Path,
     how: &Wizard,
     consent: &Consent,
-    confirm: &dyn Fn(&str) -> Result<bool, String>,
+    path: &OsStr,
+    confirm: Confirm,
 ) -> Result<(), String> {
-    use serde_json::Value;
     let project = Project::at(root);
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let mut wanted = crate::ready::wanted(&project, consent, &path, true)?;
+    let mut wanted = crate::ready::wanted(&project, consent, path, true)?;
     // A flag is the person's own answer, over what was found.
     if let (Some(command), Some(_)) = (&how.test, &wanted.test) {
         let image = wanted
@@ -124,17 +131,34 @@ fn attack(
         println!("The attack has what it needs here: nothing to ask.");
         return Ok(());
     }
-    let (message, schema) = wanted.question(&project);
+    match asked(&project, consent, &wanted, "Apply it?", confirm)? {
+        Some(applied) => said(&project, &applied),
+        None => println!("Nothing was written, and nothing was switched on."),
+    }
+    Ok(())
+}
+
+/// One question of devflow's on a terminal: what `wanted` asks, shown with
+/// what was found, and applied after the person's yes to `ask`; the targets
+/// listed are asked on their own. `None` after a no, which wrote nothing.
+fn asked(
+    project: &Project,
+    consent: &Consent,
+    wanted: &Wanted,
+    ask: &str,
+    confirm: Confirm,
+) -> Result<Option<Applied>, String> {
+    let (message, schema) = wanted.question(project);
     let mut answer = crate::ready::defaults(&schema);
     let targets = answer.remove("targets");
     let mut shown = schema.clone();
     if let Some(fields) = shown["properties"].as_object_mut() {
         fields.remove("targets");
     }
-    println!("{}\n", crate::ready::shown(&message, &shown, &answer));
-    if !confirm("Apply it?")? {
-        println!("Nothing was written, and nothing was switched on.");
-        return Ok(());
+    let shown = crate::ready::shown(&message, &shown, &answer);
+    println!("{}\n", shown.trim_end());
+    if !confirm(ask)? {
+        return Ok(None);
     }
     if targets.is_some() {
         let about = schema["properties"]["targets"]["description"]
@@ -144,15 +168,20 @@ fn attack(
         let yes = confirm("Allow these targets, on this machine?")?;
         answer.insert("targets".to_owned(), Value::Bool(yes));
     }
-    let applied = crate::ready::apply(
-        &project,
+    crate::ready::apply(
+        project,
         consent,
-        &wanted,
+        wanted,
         &answer,
         crate::consent::How::Terminal,
         std::time::SystemTime::now(),
     )
-    .map_err(|not| not.to_string())?;
+    .map(Some)
+    .map_err(|not| not.to_string())
+}
+
+/// What an applied answer did, said to the person.
+fn said(project: &Project, applied: &Applied) {
     if applied.switched {
         println!("devflow is on here.");
     }
@@ -166,7 +195,6 @@ fn attack(
     if !applied.targets.is_empty() {
         println!("Targets allowed: {}", applied.targets.join(", "));
     }
-    Ok(())
 }
 
 fn tools() -> Result<(), String> {
@@ -205,7 +233,7 @@ fn tools() -> Result<(), String> {
 
 /// The files the agent tools found here read in a project (Cursor's rule,
 /// devflow's section of AGENTS.md for Codex), each written on a yes.
-fn project_files(root: &Path) -> Result<(), String> {
+fn project_files(root: &Path, confirm: Confirm) -> Result<(), String> {
     let mut machine = Machine::here();
     machine.project = Some(root.to_path_buf());
     let bin = std::env::current_exe()
@@ -223,7 +251,7 @@ fn project_files(root: &Path) -> Result<(), String> {
             };
             let asked = format!("Add what {} reads to {}?", tool.id(), file.display());
             if register::carry(&step, true).is_ok_and(|said| said.starts_with("ok:"))
-                || !confirmed(&asked)?
+                || !confirm(&asked)?
             {
                 continue;
             }
@@ -236,7 +264,13 @@ fn project_files(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn project(root: &Path, preset: Preset, consent: &Consent) -> Result<(), String> {
+fn project(
+    root: &Path,
+    preset: Preset,
+    consent: &Consent,
+    path: &OsStr,
+    confirm: Confirm,
+) -> Result<(), String> {
     let project = Project::at(root);
     let layout = project.layout();
     println!("Project: {}", project.root.display());
@@ -264,7 +298,7 @@ fn project(root: &Path, preset: Preset, consent: &Consent) -> Result<(), String>
                 println!("  - {one}");
             }
         }
-        if !confirmed("\nWrite these files?")? {
+        if !confirm("\nWrite these files?")? {
             println!("Nothing was written. An agent can set it up with devflow's `setup` tool.");
             return Ok(());
         }
@@ -273,35 +307,48 @@ fn project(root: &Path, preset: Preset, consent: &Consent) -> Result<(), String>
     } else {
         println!("{} is there already.", layout.file);
     }
-    project_files(&project.root)?;
-    if consent.made(&project.root, Ask::Enable)
-        && matches!(project.read(), State::Valid(_, ref config) if config.enabled)
-    {
+    project_files(&project.root, confirm)?;
+    switch(&project, consent, path, confirm)
+}
+
+/// The wizard's last step in a project that has its devflow.yaml: devflow
+/// switched on here and, with the same yes, what devflow found for an
+/// attack stage the file has on (the exploit test command, the docker
+/// image), said before it is asked, so `devflow setup --attack` is no second
+/// step. What it did not find is said with the command that sets it.
+fn switch(
+    project: &Project,
+    consent: &Consent,
+    path: &OsStr,
+    confirm: Confirm,
+) -> Result<(), String> {
+    let found = crate::ready::wanted(project, consent, path, false)?;
+    let unfound = found.unfound();
+    let wanted = found.for_wizard();
+    if !wanted.switch {
         println!("devflow is on here.");
-        return Ok(());
     }
-    if !confirmed("Switch devflow on in this project, on this machine?")? {
-        println!("It stays off: `devflow config set enabled true` switches it on later.");
-        return Ok(());
-    }
-    let now = std::time::SystemTime::now();
-    let state = project.read();
-    if let State::Valid(_, config) = &state {
-        if !config.enabled {
-            let switched = proposal::switched_in(&project.layout(), &state, Ask::Enable)
-                .map_err(|why| why.to_string())?;
-            setup::write(&project.root, &switched.files)?;
+    if wanted.switch || wanted.optional() {
+        let ask = if wanted.switch {
+            "Switch devflow on in this project, on this machine?"
+        } else {
+            "Apply it?"
+        };
+        match asked(project, consent, &wanted, ask, confirm)? {
+            Some(applied) => said(project, &applied),
+            None if wanted.switch => {
+                println!(
+                    "It stays off: `{SWITCH_ON}` asks again, and `devflow config set enabled \
+                     true` switches it on too."
+                );
+                return Ok(());
+            }
+            None => println!("Nothing was written."),
         }
     }
-    consent.remember(&project.root, Ask::Enable, true)?;
-    consent.record(
-        &project.root,
-        "enabled",
-        crate::consent::How::Terminal,
-        "setup",
-        now,
-    )?;
-    println!("devflow is on here.");
+    if let Some(unfound) = unfound {
+        println!("{unfound}");
+    }
     Ok(())
 }
 

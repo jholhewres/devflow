@@ -228,7 +228,7 @@ impl Dialect {
         yaml_header: "# Devflow: briefing → context → plan → execution → review → completion,\n\
                       # served by devflow's MCP. This file is the source of truth: devflow edits\n\
                       # it and never commits it.\n",
-        yaml_enabled: "# Switched on by the person with `devflow config set`, never by an agent.\n",
+        yaml_enabled: "# Switched on by the person with `devflow setup`, never by an agent.\n",
         yaml_enforce: "only the person sets it, in a terminal",
         yaml_provider: "the provider `devflow jev setup` chose",
         decisions_opted_out:

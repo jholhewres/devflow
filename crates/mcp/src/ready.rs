@@ -113,6 +113,48 @@ impl Wanted {
         }
     }
 
+    /// `self` as `devflow setup` asks it on a terminal with its switch: what
+    /// the `setup` tool asks, and the targets an attack stage that is on may
+    /// reach, which a terminal asks on their own.
+    pub fn for_wizard(self) -> Wanted {
+        let targets = if self.stage {
+            Vec::new()
+        } else {
+            self.targets.clone()
+        };
+        Wanted {
+            targets,
+            ..self.for_setup()
+        }
+    }
+
+    /// What no yes can write for an attack stage that is on, since devflow
+    /// did not find it: said with the command that sets it, for a terminal.
+    pub fn unfound(&self) -> Option<String> {
+        if self.setup || self.stage {
+            return None;
+        }
+        let (why, flags) = match (matches!(self.test, Some(None)), self.image_asked()) {
+            (true, true) => (
+                "No test runner devflow knows was found here, nor a docker image for one",
+                "--test '<command>' --image <image>",
+            ),
+            (true, false) => (
+                "No test runner devflow knows was found here",
+                "--test '<command>'",
+            ),
+            (false, true) => (
+                "Docker is the sandbox here, and no image was found for the project's runner",
+                "--image <image>",
+            ),
+            (false, false) => return None,
+        };
+        Some(format!(
+            "{why}: the session runs each of the attack's exploits until `{COMMAND} {flags}` \
+             sets it."
+        ))
+    }
+
     /// Without these the attack does not run.
     pub fn needed(&self) -> bool {
         self.setup || self.switch || self.stage
@@ -208,20 +250,26 @@ impl Wanted {
             || project.root.display().to_string(),
             |name| name.to_string_lossy().into_owned(),
         );
-        let (asking, declined) = match self.purpose {
+        let (asking, written, declined) = match self.purpose {
             Purpose::Attack => (
                 format!("devflow's attack on {name}"),
+                "",
                 "declining changes nothing",
             ),
             Purpose::Setup => (
-                format!("devflow's setup in {name} is written"),
-                "declining leaves devflow off",
+                format!("devflow's setup in {name}"),
+                " is written",
+                if self.switch {
+                    "declining leaves devflow off"
+                } else {
+                    "declining changes nothing"
+                },
             ),
         };
         let mut said = vec![if doing.is_empty() {
             format!("{asking} needs your answer.")
         } else {
-            format!("{asking}: accepting {}.", listed(&doing))
+            format!("{asking}{written}: accepting {}.", listed(&doing))
         }];
         match self.sandbox.as_deref() {
             Some("nothing") => {

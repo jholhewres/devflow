@@ -122,8 +122,8 @@ in 0.1.0; phase 9 waits on the maintainer.
 - Cards are work items, `<folder>/work/<id>.md`; the tools take `item` (and
   `card`). Runs stay in the project's folder, `<folder>/runs/`.
 - Switching devflow on and Decisions' enforce were clicks in devpit; here
-  they are `devflow config set enabled true` and
-  `devflow config set decisions.mode enforce`, on a terminal.
+  they are `devflow setup` and `devflow config set decisions.mode enforce`,
+  on a terminal.
 - Decisions' key moves from devpit's Settings to `OPENROUTER_API_KEY` or
   `devflow jev setup`.
 

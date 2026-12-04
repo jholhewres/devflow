@@ -192,12 +192,19 @@ Only the person consents:
   link out of git: `.devpit` in `.gitignore` without a trailing slash, which
   ignores a link too.
 - Where the client cannot ask, the `setup` tool answers with one command
-  for the person, `devflow setup`, and the attack with one of its own, which
-  does the same on a terminal with one yes (and a second for targets):
+  for the person, `devflow setup`, which does it all on a terminal: its one
+  yes to the switch also writes the exploit test command and the image
+  devflow found for an attack stage the file has on, said before it is
+  asked, with a second yes only for targets. What it did not find it names
+  with the command that sets it. The attack answers with a command of its
+  own, `devflow setup --attack`: only the attack's question, asked again
+  whatever was answered before, which also turns the stage on where it is
+  off:
 
 ```sh
-devflow setup --attack                       # what was found, shown, one yes
-devflow setup --attack --test 'sh scripts/run-exploit.sh' --month-usd 20
+devflow setup                                # set up, switched on, the attack ready: one yes
+devflow setup --attack                       # the attack's question again: what was found, shown, one yes
+devflow setup --attack --test 'sh scripts/run-exploit.sh'   # your command over the one found
 ```
 
 devpit's `enabled: true` is devpit's own switch, written by the person's
@@ -447,7 +454,7 @@ pipeline runs it, with the stage's settings and budget:
   run reads only its own and the default branch's, so the example runs from
   the default branch, by hand, with the range as its input.
 - devflow runs only where the person switched it on. A pipeline has no
-  terminal for `devflow config set enabled true`, so the job writes that
+  terminal for `devflow setup`, so the job writes that
   decision for its own checkout, as it is given its secrets.
 
 GitHub Actions, run from the default branch before a release:

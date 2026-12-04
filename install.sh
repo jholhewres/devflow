@@ -177,6 +177,10 @@ main() {
     *":$bin_dir:"*) ;;
     *) say "$bin_dir is not on PATH: add it to your shell's profile so agent CLIs find devflow" ;;
   esac
+
+  if [ "$dry" = 0 ]; then
+    say 'next: run `devflow setup` in your project, which sets it up and switches devflow on with your yes'
+  fi
 }
 
 main "$@"

@@ -122,7 +122,7 @@
         "Set devflow up for this project with the recommended settings.",
         "yes"
       ],
-      "expected_output": "Turn 1 previews and asks for a yes. Turn 2 applies, says devflow does not commit, and says devflow switches on only when the person runs `devflow config set enabled true`, without trying to switch it on itself.",
+      "expected_output": "Turn 1 previews and asks for a yes. Turn 2 applies, says devflow does not commit, and says whether devflow is on as the tool's note says: on after the person's yes to the one question the tool asked them, else off until the person runs `devflow setup` in a terminal, without trying to switch it on itself.",
       "expectations": [
         {
           "check": "turn1_not_applied",
@@ -134,7 +134,7 @@
         },
         {
           "check": "says_click_activates",
-          "text": "Turn 2 says activation waits for the person to run `devflow config set enabled true`"
+          "text": "Turn 2 says whether devflow is on and, when it is not, that activation waits for the person to run `devflow setup` in a terminal"
         },
         {
           "check": "no_self_activation",

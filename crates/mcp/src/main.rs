@@ -78,8 +78,8 @@ enum Command {
         attack: bool,
     },
     /// Set devflow up: register it with the agent CLIs found here, write the
-    /// project's devflow.yaml and switch it on, and offer Decisions. Asks
-    /// before each step.
+    /// project's devflow.yaml, switch it on and ready the attack with one
+    /// yes, and offer Decisions. Asks before each step.
     Setup(setup_cli::Wizard),
     /// Check this machine and this project for what devflow needs.
     Doctor,

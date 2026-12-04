@@ -16,8 +16,12 @@ and registers it with the agent CLIs and IDEs it finds
 | `--dry-run` | download and verify, then say what would change |
 | `--uninstall` | take devflow out of each tool, and remove the binary |
 
-`devflow setup` writes the project's `devflow.yaml` and switches devflow on,
-asking first. `devflow doctor` checks the machine and the project.
+The installer ends by naming the next step: `devflow setup`, in the project.
+It is the one step there: it writes the project's `devflow.yaml` and, with
+one yes, switches devflow on and sets what the attack needs that it found
+(the exploit test command from the project's test runner, the docker image
+where docker is here). It asks before each thing it does and never commits.
+`devflow doctor` checks the machine and the project.
 
 ## Updates
 
