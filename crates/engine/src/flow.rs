@@ -286,6 +286,9 @@ pub(crate) fn step_json(config: &Config, step: &Step) -> Json {
             if !stages.attack.regression.is_empty() {
                 item["regression"] = json!(stages.attack.regression);
             }
+            if let Some(feedback) = stages.attack.feedback {
+                item["feedback"] = json!(feedback);
+            }
         }
         (None, Some(own)) => {
             if let Some(approve) = own.approve {

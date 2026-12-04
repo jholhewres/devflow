@@ -67,6 +67,8 @@ each trust boundary, and answers with hypotheses. Each one is `tried` with an
 exploit test that fails while the hole is there and passes once it is fixed,
 or `refuted`, or `not_run`, with its reason. devflow runs each exploit in a
 sandbox: one that fails there is `confirmed`, one that passes is `refuted`.
+Each attacker then answers once more to what the sandbox showed of its own
+exploits (see "The second turn").
 
 - **When it runs** (`stages.attack.run`; `review.attack` is its older name
   and still reads, but a devflow.yaml says it once):
@@ -108,6 +110,7 @@ stages:
     test: sh scripts/run-exploit.sh   # runs one exploit, given $DEVFLOW_EXPLOIT
     sandbox: auto                      # auto, bwrap, docker or off
     concurrency: 1                     # attackers at once, when several are declared
+    feedback: on                       # on or off: the attackers' second turn
 ```
 
 ```sh
@@ -267,6 +270,51 @@ lands, refusing a path that leads out of it (before 0.7.0 it was
 `devflow attack promote <range> <hypothesis>`). devflow refuses a vault that
 would resolve inside the checkout before it makes any folder of it.
 
+## The second turn
+
+An attacker writes its exploits blind: it runs nothing. So once the sandbox
+ran them, each attacker whose exploit was not confirmed there (it passed,
+it went red another way than it said, or its environment or build stopped
+it) is given one more turn, on the same agent and model: the same packet
+and persona, then each of those hypotheses with its exploit as written,
+how its run ended in devflow's words, and the end of what the run printed.
+What a run printed is the output of the code under test, so it is given as
+data, under a fence longer than any run of backticks in it, and devflow
+reads no status from it. The attacker answers each one way of three:
+
+- **rewrite its exploit**, when the test was wrong and the hole may still be
+  there. The new exploit is read as the first was (its path inside the
+  repository, its `fails_with`), takes its place and runs again. The
+  hypothesis says `round: 2` and keeps the first try under `tries`: how its
+  run ended, and its code in the run's `exploits/<id>/try-1/`. The next
+  attack runs again the one that stands.
+- **name the control that stops it**: the hypothesis is `refuted`, with its
+  `control` and why in the attacker's words, kept in attack.json only. A
+  refutation that names no control changes nothing.
+- **leave it**: it stays as its run left it.
+
+Nothing else of a hypothesis changes, and no new hypothesis is taken in
+this turn: an answer for one the attacker was not shown is dropped, and
+counted. A hypothesis several attackers found is shown only to the one
+whose exploit ran. There is one second turn, never a third. With no sandbox
+(the session runs the exploits) there is none: what the session's runs show
+is its own to act on. An attacker that fails, refuses or runs out of budget
+in its second turn leaves the first round as it was, saying why under its
+`feedback`; devflow asks nobody in its place.
+
+attack.json's `feedback` counts the hypotheses shown again (`asked`) and
+what came of them: `rewritten`, `controls_named`, `left`, and the answers
+`dropped`. Each attacker says its `turns`, 1 or 2, and keeps its second
+turn apart under `feedback`: its `result` (`answered` or `not_run`, with
+why), how many it was `asked` of, why each answer dropped was
+(`dropped_why`), and its cost and time, which are also added to the
+attacker's own.
+`stages.attack.feedback: off` switches the second turn off:
+
+```sh
+devflow config set stages.attack.feedback off
+```
+
 ## How to read the hypotheses
 
 | Status | Means | Effect |
@@ -328,7 +376,9 @@ usual choice. Nothing caps it unless the person sets `stages.attack.budget`
   what capped it (`run_capped_by`) and whether a cap ended a turn
   (`run_cap_hit`, each attacker's `cap_hit`; attack-report.json's
   `run_cap_hit` too, and the markdown's header), and several attackers share
-  it.
+  it. An attacker's two turns share its part: its second is capped by what
+  its first left, and one whose first spent it all has no second, its
+  `feedback` saying so.
 - `month_usd` refuses a run before it starts once the month's attacks spent
   it. A ledger devflow cannot read refuses too: it never counts as nothing
   spent.
@@ -344,7 +394,8 @@ beside its runs and never in the repository. `metrics.duration_ms` is the
 attackers' turns; `profile` says where the whole run's time went:
 `prepare_ms` before the attackers, `attackers_ms` their turns,
 `run_again_ms` the runs again (beside those turns), `proof_ms` the proofs
-of what they wrote, `timing_ms` the runs past the first of a proof by time,
+of what they wrote, `feedback_ms` their second turns and the runs of what
+those rewrote, `timing_ms` the runs past the first of a proof by time,
 and `total_ms` (the ledger's `wall_ms`); the markdown says it in one line. `devflow status --attack` adds
 them up: runs, cost, what was confirmed, what the review's security reader
 missed, and the run mode those numbers suggest.
@@ -553,7 +604,8 @@ attackers, are one, naming every attacker that found it; one attacker's own
 hypotheses stay apart. The run's budget is shared out among them. An
 attacker that refuses or fails leaves its part not run, and devflow switches
 no other agent or model in its place. Each attacker's cost and time are kept
-on the report.
+on the report, its second turn's among them. The second turns run as the
+first did, one after another unless `concurrency` says otherwise.
 
 ## What the attack knows of your project
 
@@ -768,7 +820,7 @@ end the report keeps. A name made from a template (`it.each` with `%s` or
 `$field`) is read with each placeholder standing for one case's words on
 one line. An exploit says the words its failing assertion prints
 (`fails_with`: a marker of its attacker's own in the assertion's message,
-one line of at most 120 characters), and a red run that names its test
+one line of eight to 120 characters), and a red run that names its test
 confirms only when what it printed holds them. One that does not failed
 another way, an exception before its assertion: it stays tried, `not_run`,
 "red, but not as its exploit said". A line of the output that holds a line
@@ -778,7 +830,9 @@ counts for nothing. A proof's side is held to the same words, and red
 another way there is an error. A proof by time is held to them in each of
 its runs. The words are the attack's own: attack.json keeps them, and no
 report or draft does. An exploit that says none, as one an earlier run kept
-without them, is judged by its test's name alone. A green run whose runner says no test ran (`no tests to run`,
+without them, is judged by its test's name alone; so is one whose words say
+nothing of the hole, fewer than eight characters or held by its own test's
+name, which any red run of it prints. A green run whose runner says no test ran (`no tests to run`,
 `running 0 tests`, `No tests executed`) refutes nothing: its name or place
 matched no test, and it stays tried with why. A run whose environment or
 build failed shows nothing of the hole, red or green, even when its runner

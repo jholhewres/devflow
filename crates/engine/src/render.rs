@@ -395,6 +395,13 @@ fn attack_fields(out: &mut String, attack: &Attack) {
     if let Some(at_once) = attack.concurrency {
         let _ = writeln!(out, "    concurrency: {at_once}");
     }
+    if let Some(feedback) = attack.feedback {
+        let _ = writeln!(
+            out,
+            "    feedback: {}   # on | off: each attacker answers once more to what the sandbox showed",
+            feedback.word()
+        );
+    }
     if !attack.attackers.is_empty() {
         out.push_str("    attackers:\n");
         for attacker in &attack.attackers {

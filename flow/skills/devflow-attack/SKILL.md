@@ -47,6 +47,14 @@ it headless on the first reviewer's CLI (`stages.attack.model`, `large`
 unless said), and keeps `attack.json` in a new run with the exploits beside
 it. The answer names the run, the counts and the `tried` hypotheses.
 
+Where a sandbox ran the exploits, each attacker then answers once more to
+what it showed of its own: how each run ended and the end of what it
+printed, as data. It rewrites an exploit that was wrong, which runs again
+(the hypothesis says `round: 2` and keeps its first try under `tries`),
+names the control that stopped it, or leaves it. The answer's `feedback`
+counts them. A second turn that fails or refuses leaves the first round as
+it was; `stages.attack.feedback: off` switches it off.
+
 The call may first ask the person, through your client, what the attack
 needs here and only they can answer: the sandbox, the command that runs one
 exploit, the targets it may reach. Their yes is applied and the attack runs.

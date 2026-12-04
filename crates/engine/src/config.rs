@@ -146,6 +146,10 @@ words!(
     SandboxChoice { Auto = "auto", Bwrap = "bwrap", Docker = "docker", Off = "off" }
 );
 words!(
+    /// A part of a stage a person switches on or off.
+    Switch { On = "on", Off = "off" }
+);
+words!(
     /// When the attack's reading runs: never, on a diff `review.scale` does
     /// not call small (past its lines, or a sensitive path), on every
     /// review, or only for a release, asked by name.
@@ -382,6 +386,18 @@ pub struct Attack {
     /// How many attackers run at once: one after another unless said.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub concurrency: Option<u8>,
+    /// Whether each attacker answers once more to what the sandbox showed
+    /// of its exploits: `on` unless said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub feedback: Option<Switch>,
+}
+
+impl Attack {
+    /// Whether an attacker is given what the sandbox showed of its exploits
+    /// and one more turn to answer it: unless `feedback: off`.
+    pub fn feeds_back(&self) -> bool {
+        self.feedback != Some(Switch::Off)
+    }
 }
 
 /// One declared attacker.
@@ -476,6 +492,7 @@ impl Default for Attack {
             regression: Vec::new(),
             attackers: Vec::new(),
             concurrency: None,
+            feedback: None,
         }
     }
 }
@@ -1658,6 +1675,10 @@ pub(crate) fn attack_in(fields: &mut Fields) -> Result<Attack, Invalid> {
         ),
         None => None,
     };
+    let feedback = match fields.get("feedback") {
+        Some((node, path)) => Some(switch(node, &path)?),
+        None => None,
+    };
     Ok(Attack {
         run: if enabled { run } else { AttackRun::Off },
         model,
@@ -1668,7 +1689,17 @@ pub(crate) fn attack_in(fields: &mut Fields) -> Result<Attack, Invalid> {
         regression,
         attackers,
         concurrency,
+        feedback,
     })
+}
+
+/// `on` or `off`, a boolean read as either.
+fn switch(node: &Node, path: &str) -> Result<Switch, Invalid> {
+    match scalar(node, path, "on or off")? {
+        ("true", true) => Ok(Switch::On),
+        ("false", true) => Ok(Switch::Off),
+        _ => word(node, path, Switch::of, Switch::ALL, Switch::word),
+    }
 }
 
 /// `analysis: true` or `false`, or a map of `enabled` and `model`.
