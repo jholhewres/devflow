@@ -290,7 +290,7 @@ reads no status from it. The attacker answers each one way of three:
   first run already printed, none at all, or new words on the same code are
   refused, since they would make the failure already seen the proof. The
   hypothesis says `round: 2` and keeps the first try under `tries`: how its
-  run ended, and its code in the run's `exploits/<id>/try-1/`. The next
+  run ended, and its code in the run's `exploits/<id>.try-1/`. The next
   attack runs again the one that stands.
 - **name the control that stops it**, for an exploit whose run ended green:
   the hypothesis, `refuted` by that run, gains its `control` and why in the

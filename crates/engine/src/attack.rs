@@ -2394,13 +2394,14 @@ fn carried_apart(folder: &Path, carried: &mut [Value]) -> Result<(), String> {
 
 /// One exploit's code kept in the run's `exploits/<id>/`, its hypothesis
 /// naming the file instead of carrying the code. An earlier try of it
-/// (`tries`) is kept beside it in `try-<round>/`: the one that stands is
-/// the one the next attack runs again.
+/// (`tries`) is kept beside that folder, in `exploits/<id>.try-<round>/`,
+/// which no id and no exploit's file can be named as: the one that stands
+/// is the one the next attack runs again.
 fn kept_as(folder: &Path, one: &mut Value, id: &str) -> Result<(), String> {
     let tries = one.get_mut("tries").and_then(Value::as_array_mut);
     for tried in tries.into_iter().flatten() {
         let round = tried["round"].as_u64().unwrap_or(1);
-        code_kept(folder, &mut tried["exploit"], &format!("{id}/try-{round}"))?;
+        code_kept(folder, &mut tried["exploit"], &format!("{id}.try-{round}"))?;
     }
     code_kept(folder, &mut one["exploit"], id)
 }

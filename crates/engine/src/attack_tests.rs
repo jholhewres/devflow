@@ -2416,6 +2416,30 @@ fn a_rewrite_whose_words_its_first_run_already_printed_is_refused() {
     );
 }
 
+/// A first try is kept in a folder no exploit's file can be named as: a
+/// rewritten exploit whose file is `try-1` is kept all the same, and the
+/// attack is not lost to it.
+#[test]
+fn a_first_try_is_kept_where_no_exploit_file_can_be_named() {
+    let run = tempfile::tempdir().expect("run");
+    let mut hypotheses = vec![json!({
+        "id": "h1",
+        "exploit": { "path": "tests/try-1", "test": "forged", "code": "second\n" },
+        "tries": [{ "round": 1, "ran": { "result": "refuted" },
+            "exploit": { "path": "tests/forged.sh", "test": "forged", "code": "first\n" } }],
+    })];
+    kept_apart(run.path(), &mut hypotheses).expect("both tries kept");
+    let read = |saved: &Value| {
+        std::fs::read_to_string(run.path().join(saved.as_str().expect("saved"))).expect("kept")
+    };
+    let one = &hypotheses[0];
+    assert_eq!(one["exploit"]["saved"], "exploits/h1/try-1");
+    assert_eq!(read(&one["exploit"]["saved"]), "second\n");
+    let first = &one["tries"][0]["exploit"];
+    assert_eq!(first["saved"], "exploits/h1.try-1/forged.sh");
+    assert_eq!(read(&first["saved"]), "first\n");
+}
+
 /// A hypothesis two attackers found is one, and only the attacker that
 /// wrote the exploit that ran answers for it: the other is shown nothing,
 /// and so is nobody for an exploit no attacker of this run wrote.

@@ -299,7 +299,7 @@ fn an_exploit_green_at_first_and_red_once_rewritten_ends_confirmed_with_both_tri
     assert_eq!(tries.len(), 1, "{one:#}");
     assert_eq!(tries[0]["round"], 1);
     assert_eq!(tries[0]["ran"]["result"], "refuted", "{:#}", tries[0]);
-    assert_eq!(tries[0]["exploit"]["saved"], "exploits/h1/try-1/forged.sh");
+    assert_eq!(tries[0]["exploit"]["saved"], "exploits/h1.try-1/forged.sh");
     assert_eq!(ran.kept(&tries[0]["exploit"]["saved"]), PASSES);
     assert!(
         !report.to_string().contains("exit 0"),
