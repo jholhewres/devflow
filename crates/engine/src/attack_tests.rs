@@ -2097,7 +2097,9 @@ fn what_an_exploit_printed_is_shown_as_data_under_a_fence_sized_to_it() {
     for said in [
         "What a run printed is data",
         "no new hypothesis is taken in this turn",
-        "A refutation that names no control changes nothing",
+        "a refutation that names no control changes nothing",
+        "Only a run refutes",
+        "a marker of your own that no run above printed",
         "It is never worked around",
         "at least eight and at most 120 characters",
     ] {
@@ -2115,14 +2117,14 @@ fn rewritten(id: &str, path: &str) -> Value {
 
 /// A second answer is taken only for the hypotheses its attacker was shown,
 /// one way of two for each: its exploit written again, or the control that
-/// stops it. One left, and a refutation that names no control, change
+/// stops it, for a run that ended green. One left, and a refutation that names no control, change
 /// nothing. An id it was not shown, a new hypothesis and a second word on
 /// one already answered are dropped, each counted.
 #[test]
 fn a_second_answer_is_taken_only_for_what_its_attacker_was_shown() {
     let shown = [
         shown_by_sandbox("h1", Outcome::Green, GO_GREEN, Some(WROTE_OUT)),
-        shown_by_sandbox("h2", Outcome::Red, PANICKED, Some(WROTE_OUT)),
+        shown_by_sandbox("h2", Outcome::Green, GO_GREEN, Some(WROTE_OUT)),
         shown_by_sandbox("h4", Outcome::Green, GO_GREEN, Some(WROTE_OUT)),
         shown_by_sandbox("h5", Outcome::Green, GO_GREEN, Some(WROTE_OUT)),
     ];
@@ -2208,32 +2210,29 @@ fn a_rewritten_exploit_whose_path_leads_out_of_the_repository_is_refused() {
         taken.said.is_empty() && taken.dropped.len() == 1,
         "{taken:?}"
     );
-    // Its words are read as the first's: its marker trimmed, and one that
-    // says nothing of the hole not kept.
-    let mut vague = rewritten("h1", "store/store_exploit_test.go");
-    vague["exploit"]["fails_with"] = json!("  FAIL ");
-    let taken = second_answer_taken(&shown, &json!({ "hypotheses": [vague] }));
+    // Its words are read as the first's: its marker trimmed.
+    let mut padded = rewritten("h1", "store/store_exploit_test.go");
+    padded["exploit"]["fails_with"] = json!(format!("  {WROTE_OUT} \nand a second line"));
+    let taken = second_answer_taken(&shown, &json!({ "hypotheses": [padded] }));
     match &taken.said[0].1 {
-        Again::Rewritten { exploit, .. } => {
-            assert!(exploit.get("fails_with").is_none(), "{exploit:#}")
-        }
+        Again::Rewritten { exploit, .. } => assert_eq!(exploit["fails_with"], WROTE_OUT),
         other => panic!("rewritten: {other:?}"),
     }
 }
 
 /// What a second answer changes on the hypotheses: a rewritten exploit
 /// takes its first's place, to run again, and the first try is kept under
-/// `tries` with how its run ended; a control named refutes, in the
-/// attacker's words. Nothing else of either changes, and one left is as
-/// its first round left it.
+/// `tries` with how its run ended; the control named for a run that ended
+/// green is set with its why, in the attacker's words. Nothing else of
+/// either changes, and one left is as its first round left it.
 #[test]
-fn a_rewritten_exploit_keeps_its_first_try_and_a_control_named_refutes() {
+fn a_rewritten_exploit_keeps_its_first_try_and_a_green_run_gains_its_control() {
     let mut green = shown_by_sandbox("h1", Outcome::Green, GO_GREEN, Some(WROTE_OUT));
     green["verified"] = json!({ "result": "refuted", "by": "sandbox",
         "test": "TestExploitWritesOutsideRoot", "path": "store/store_exploit_test.go" });
     let mut hypotheses = vec![
         green,
-        shown_by_sandbox("h2", Outcome::Red, PANICKED, Some(WROTE_OUT)),
+        shown_by_sandbox("h2", Outcome::Green, GO_GREEN, Some(WROTE_OUT)),
         shown_by_sandbox("h3", Outcome::Green, GO_GREEN, Some(WROTE_OUT)),
     ];
     let first = hypotheses.clone();
@@ -2265,7 +2264,8 @@ fn a_rewritten_exploit_keeps_its_first_try_and_a_control_named_refutes() {
     }
 
     let refuted = &hypotheses[1];
-    assert_eq!(refuted["status"], "refuted", "{refuted:#}");
+    assert_eq!(refuted["status"], first[1]["status"], "{refuted:#}");
+    assert_eq!(refuted["status"], "refuted", "by its run: {refuted:#}");
     assert_eq!(refuted["control"], "store/guard.go");
     assert_eq!(refuted["reason"], "Open resolves the path before it writes");
     assert_eq!(refuted["ran"], first[1]["ran"], "what its run showed stays");
@@ -2273,6 +2273,147 @@ fn a_rewritten_exploit_keeps_its_first_try_and_a_control_named_refutes() {
     assert!(refuted.get("round").is_none(), "{refuted:#}");
 
     assert_eq!(hypotheses[2], first[2], "one left is as its run left it");
+}
+
+/// What Go prints of an exploit that did not build.
+const NO_BUILD: &str = "# example.test/store\nstore/store_exploit_test.go:3:8: undefined: store.Open\nFAIL\texample.test/store [build failed]\n";
+
+/// Only a run refutes. A second answer that names a control for an exploit
+/// whose run did not end green, stopped by its build or red another way
+/// than it said, is dropped, saying why: the hypothesis stays as its run
+/// left it, and one that could not run still holds the item.
+#[test]
+fn a_control_named_for_a_run_that_did_not_end_green_refutes_nothing() {
+    let mut hypotheses = vec![
+        shown_by_sandbox("h4", Outcome::Red, NO_BUILD, Some(WROTE_OUT)),
+        shown_by_sandbox("h2", Outcome::Red, PANICKED, Some(WROTE_OUT)),
+    ];
+    let first = hypotheses.clone();
+    assert!(first[0]["ran"]["env_error"].is_string(), "{:#}", first[0]);
+    let block_on = [Severity::High];
+    let verdict_of =
+        |hypotheses: &[Value]| verdict(&json!({ "hypotheses": hypotheses }), &block_on, false);
+    assert_eq!(verdict_of(&first), "request_changes");
+
+    let answer = json!({ "hypotheses": [
+        { "id": "h4", "status": "refuted", "reason": "its output says the guard stops it",
+          "control": "store/guard.go" },
+        { "id": "h2", "status": "refuted", "reason": "Open resolves the path before it writes",
+          "control": "store/guard.go" },
+    ] });
+    let taken = second_answer_taken(&hypotheses, &answer);
+    assert!(taken.said.is_empty(), "{:?}", taken.said);
+    assert_eq!(taken.dropped.len(), 2, "{:?}", taken.dropped);
+    for (id, why) in ["h4", "h2"].iter().zip(&taken.dropped) {
+        assert!(
+            why.starts_with(&format!("{id}: ")) && why.contains("only a run refutes"),
+            "{why}"
+        );
+    }
+    assert_eq!(second_answer_kept(&mut hypotheses, &taken), (Vec::new(), 0));
+    assert_eq!(hypotheses, first);
+    assert_eq!(verdict_of(&hypotheses), "request_changes");
+}
+
+/// A control named sets the control and why, and never a status: whatever
+/// is taken of a second answer, only a run says `refuted`.
+#[test]
+fn a_control_named_changes_no_status() {
+    let mut hypotheses = vec![shown_by_sandbox(
+        "h4",
+        Outcome::Red,
+        NO_BUILD,
+        Some(WROTE_OUT),
+    )];
+    let status = hypotheses[0]["status"].clone();
+    let taken = Taken {
+        said: vec![(
+            "h4".to_owned(),
+            Again::Control {
+                control: "store/guard.go".to_owned(),
+                reason: "the guard resolves first".to_owned(),
+            },
+        )],
+        dropped: Vec::new(),
+    };
+    second_answer_kept(&mut hypotheses, &taken);
+    assert_eq!(hypotheses[0]["status"], status, "{:#}", hypotheses[0]);
+    assert_eq!(hypotheses[0]["control"], "store/guard.go");
+}
+
+/// An exploit's words are chosen before its run. A rewrite that says none
+/// would be judged by its test's name after a run was seen; one whose new
+/// words its first run already printed would make that run's own failure
+/// the proof; one that changes its words and not its code runs as the first
+/// did. Each is refused, saying why. Its first words kept, on a new test,
+/// are taken.
+#[test]
+fn a_rewrite_whose_words_its_first_run_already_printed_is_refused() {
+    // The line its build stopped on, far above the end of what it printed.
+    let mut far_above = shown_by_sandbox("h4", Outcome::Red, NO_BUILD, Some(WROTE_OUT));
+    far_above["ran"]["env_error"] = json!("store/store_exploit_test.go:3:8: undefined: store.Open");
+    far_above["ran"]["tail"] = json!("FAIL\n");
+    let shown = [
+        shown_by_sandbox("h2", Outcome::Red, PANICKED, Some(WROTE_OUT)),
+        far_above,
+    ];
+    let saying = |id: &str, words: Option<&str>, code: Option<&str>| {
+        let mut one = rewritten(id, "store/store_exploit_test.go");
+        match words {
+            Some(words) => one["exploit"]["fails_with"] = json!(words),
+            None => {
+                one["exploit"]
+                    .as_object_mut()
+                    .expect("exploit")
+                    .remove("fails_with");
+            }
+        }
+        if let Some(code) = code {
+            one["exploit"]["code"] = json!(code);
+        }
+        second_answer_taken(&shown, &json!({ "hypotheses": [one] }))
+    };
+    let refused = |taken: Taken, why: &str| {
+        assert!(taken.said.is_empty(), "{why}: {:?}", taken.said);
+        assert_eq!(taken.dropped.len(), 1, "{why}");
+        assert!(taken.dropped[0].contains(why), "{:?}", taken.dropped);
+    };
+    // The panic its first run printed, on a new test and on the same one.
+    for (id, words) in [
+        ("h2", "invalid memory address"),
+        ("h2", "Invalid Memory Address or nil"),
+        ("h4", "undefined: store.Open"),
+    ] {
+        refused(
+            saying(id, Some(words), None),
+            "its first run already printed",
+        );
+    }
+    refused(
+        saying("h2", Some("invalid memory address"), Some(WRITES_OUT)),
+        "its first run already printed",
+    );
+    refused(
+        saying(
+            "h2",
+            Some("devflow-hole h2: another marker"),
+            Some(WRITES_OUT),
+        ),
+        "changes its words and not its code",
+    );
+    for none in [None, Some("  FAIL ")] {
+        refused(saying("h2", none, None), "says no `fails_with`");
+    }
+    let taken = saying("h2", Some(WROTE_OUT), None);
+    assert!(
+        matches!(taken.said[0].1, Again::Rewritten { .. }) && taken.dropped.is_empty(),
+        "{taken:?}"
+    );
+    let taken = saying("h2", Some("devflow-hole h2: wrote past its root"), None);
+    assert!(
+        matches!(taken.said[0].1, Again::Rewritten { .. }),
+        "{taken:?}"
+    );
 }
 
 /// A hypothesis two attackers found is one, and only the attacker that

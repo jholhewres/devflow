@@ -285,12 +285,19 @@ reads no status from it. The attacker answers each one way of three:
 - **rewrite its exploit**, when the test was wrong and the hole may still be
   there. The new exploit is read as the first was (its path inside the
   repository, its `fails_with`), takes its place and runs again. The
+  attacker has now seen a run, so its words are held to more: it keeps the
+  first's, or says a marker of its own with the code changed. Words the
+  first run already printed, none at all, or new words on the same code are
+  refused, since they would make the failure already seen the proof. The
   hypothesis says `round: 2` and keeps the first try under `tries`: how its
   run ended, and its code in the run's `exploits/<id>/try-1/`. The next
   attack runs again the one that stands.
-- **name the control that stops it**: the hypothesis is `refuted`, with its
-  `control` and why in the attacker's words, kept in attack.json only. A
-  refutation that names no control changes nothing.
+- **name the control that stops it**, for an exploit whose run ended green:
+  the hypothesis, `refuted` by that run, gains its `control` and why in the
+  attacker's words, kept in attack.json only. The answer refutes nothing by
+  itself: a control named for a run that did not end green (red another
+  way, stopped by its environment or build) is dropped, and the hypothesis
+  holds what it held. A refutation that names no control changes nothing.
 - **leave it**: it stays as its run left it.
 
 Nothing else of a hypothesis changes, and no new hypothesis is taken in
