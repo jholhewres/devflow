@@ -88,6 +88,15 @@ pub struct Given<'a> {
 
 /// How long one exploit test may run in the sandbox.
 pub const EXPLOIT_TIME: Duration = Duration::from_secs(5 * 60);
+
+/// What one exploit test's run may take in the sandbox.
+pub fn limits() -> sandbox::Limits {
+    sandbox::Limits {
+        time: EXPLOIT_TIME,
+        ..sandbox::Limits::default()
+    }
+}
+
 /// The most of a run's output kept on its hypothesis.
 const MOST_TAIL: usize = 800;
 
@@ -1384,10 +1393,7 @@ fn proven(
             return 0;
         }
     };
-    let limits = sandbox::Limits {
-        time: EXPLOIT_TIME,
-        ..sandbox::Limits::default()
-    };
+    let limits = limits();
     // Its dependencies built once, not again for each exploit: offline in
     // the sandbox, from HEAD with no exploit in it.
     if warm.is_none() && tried.len() >= 2 && command.contains("cargo ") {
@@ -1632,6 +1638,24 @@ fn ended(ran: &sandbox::Ran) -> (&'static str, &'static str, String) {
         Outcome::TimedOut => ("tried", "not_run", "it ran past its time".to_owned()),
         Outcome::Failed(why) => ("tried", "not_run", why.clone()),
     }
+}
+
+/// How a run in the sandbox ended, as an exploit's is read, for what judges
+/// a run outside an attack: the canary of `devflow doctor --attack`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ended {
+    /// `confirmed`, `refuted` or `not_run`.
+    pub result: &'static str,
+    /// Why, in devflow's words: of a run its environment or build stopped,
+    /// it starts with [`ENV_ERROR`].
+    pub why: String,
+}
+
+/// How `ran` ended ([`ended`]): red that names its test is `confirmed`,
+/// green that ran a test `refuted`, anything else `not_run`.
+pub fn ended_of(ran: &sandbox::Ran) -> Ended {
+    let (_, result, why) = ended(ran);
+    Ended { result, why }
 }
 
 /// What a harness says when a test never ran to its assertion: a file that
@@ -3356,10 +3380,7 @@ pub fn prove_into(given: &Proving, ledger: Option<(&Path, &str)>) -> Result<Valu
     }
     let base = report["head"].as_str().unwrap_or_default().to_owned();
     let stamp = crate::runs::stamp(given.at);
-    let limits = sandbox::Limits {
-        time: EXPLOIT_TIME,
-        ..sandbox::Limits::default()
-    };
+    let limits = limits();
     let trees = given.scratch.join(format!("{stamp}-proof"));
     for one in report["hypotheses"]
         .as_array_mut()

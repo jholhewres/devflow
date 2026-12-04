@@ -82,7 +82,13 @@ enum Command {
     /// yes, and offer Decisions. Asks before each step.
     Setup(setup_cli::Wizard),
     /// Check this machine and this project for what devflow needs.
-    Doctor,
+    Doctor {
+        /// Prove the attack's sandbox and exploit test command instead: a
+        /// canary of two tests, one red and one green, run at HEAD in a
+        /// throwaway worktree, with no model called.
+        #[arg(long)]
+        attack: bool,
+    },
     /// Register devflow with the agent CLIs and IDEs installed here.
     Register(Registering),
     /// Take devflow out of them again.
@@ -308,7 +314,7 @@ fn main() -> ExitCode {
             flow.as_deref(),
         ),
         Command::Setup(how) => setup_cli::run(&root, &how),
-        Command::Doctor => doctor::run(&root),
+        Command::Doctor { attack } => doctor::run(&root, attack),
         Command::Register(how) => register_cli::registering(&how, true, &root),
         Command::Unregister(how) => register_cli::registering(&how, false, &root),
         Command::Hook { event, agent } => hook::run(event, &agent, &root),

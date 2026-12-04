@@ -9,6 +9,7 @@ project on devpit's Devflow, read where it is). `devflow setup` writes it;
 | Command | Does |
 |---|---|
 | `devflow setup` · `doctor` | set up this machine and project · check them |
+| `devflow doctor --attack` | prove the attack's sandbox and exploit test command with a canary of two tests, one red and one green, no model called ([security](security.md)) |
 | `devflow config get` · `set <path> <value>` | read or change `devflow.yaml` |
 | `devflow status` | each stage's and reviewer's model, where it came from, and what the newest review spent (`spent`) |
 | `devflow status --attack` | what the attacks cost and confirmed, and the run mode they suggest |

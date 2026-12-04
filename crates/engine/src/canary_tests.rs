@@ -1,0 +1,854 @@
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+use super::*;
+use crate::config::SandboxChoice;
+use crate::sandbox::{Kind, Limits, Outcome, Ran, Sandbox};
+
+fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    for (name, body) in files {
+        let path = dir.path().join(name);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("folder");
+        std::fs::write(path, body).expect("write");
+    }
+    dir
+}
+
+/// The command devflow's setup writes for each runner it knows is one the
+/// canary has a test for; a command of anything else has none.
+#[test]
+fn each_runner_is_told_from_the_exploit_test_command() {
+    let cases: [(&[(&str, &str)], Runner); 7] = [
+        (
+            &[(
+                "package.json",
+                "{ \"devDependencies\": { \"jest\": \"29\" } }",
+            )],
+            Runner::Jest,
+        ),
+        (
+            &[(
+                "package.json",
+                "{ \"devDependencies\": { \"vitest\": \"2\" } }",
+            )],
+            Runner::Vitest,
+        ),
+        (
+            &[("Cargo.toml", "[package]\nname = \"x\"\n")],
+            Runner::Cargo,
+        ),
+        (&[("go.mod", "module example.com/x\n")], Runner::Go),
+        (
+            &[
+                ("pyproject.toml", "[tool.pytest.ini_options]\n"),
+                ("uv.lock", ""),
+            ],
+            Runner::Pytest,
+        ),
+        (
+            &[(
+                "composer.json",
+                "{ \"require-dev\": { \"phpunit/phpunit\": \"10\" } }",
+            )],
+            Runner::Phpunit,
+        ),
+        (
+            &[(
+                "composer.json",
+                "{ \"require-dev\": { \"pestphp/pest\": \"3\" } }",
+            )],
+            Runner::Pest,
+        ),
+    ];
+    for (files, runner) in cases {
+        let dir = project(files);
+        let detected = crate::detect::detected(dir.path(), crate::detect::Machine::default());
+        let found = crate::detect::exploit_test_at(dir.path(), &detected)
+            .unwrap_or_else(|| panic!("an exploit command for {runner:?}"));
+        assert_eq!(
+            Runner::of(&found.command),
+            Some(runner),
+            "{}",
+            found.command
+        );
+    }
+    // Go's build tags, set by hand or found in a Makefile, are still Go's.
+    assert_eq!(
+        Runner::of("go test -tags sqlite_fts5 -run \"$DEVFLOW_EXPLOIT_TEST\" ./..."),
+        Some(Runner::Go)
+    );
+    // `cargo test` holds the letters of `go test`, and is not Go.
+    assert_eq!(
+        Runner::of("cargo test -- \"$DEVFLOW_EXPLOIT_TEST\""),
+        Some(Runner::Cargo)
+    );
+    for unknown in [
+        "sh \"$DEVFLOW_EXPLOIT\"",
+        "make exploit",
+        "bundle exec rspec \"$DEVFLOW_EXPLOIT\"",
+        "./gradlew test --tests \"$DEVFLOW_EXPLOIT_TEST\"",
+        "",
+    ] {
+        assert_eq!(Runner::of(unknown), None, "{unknown}");
+    }
+}
+
+/// What each runner prints of a canary that failed on its assertion, with
+/// `{path}` where it names the file and `{name}` where it names the test.
+fn printed_red(runner: Runner) -> &'static str {
+    match runner {
+        Runner::Jest => "FAIL ./{path}\n  ✕ {name} (2 ms)\n\n  ● {name}\n\n    expect(received).toBe(expected) // Object.is equality\n",
+        Runner::Vitest => " FAIL  {path} > {name}\nAssertionError: expected 2 to be 3 // Object.is equality\n",
+        Runner::Cargo => "     Running tests/devflow_canary.rs (target/debug/deps/devflow_canary-0f)\n\nrunning 1 test\ntest {name} ... FAILED\n\nfailures:\n    {name}\n",
+        Runner::Go => "=== RUN   {name}\n    devflow_canary_test.go:11: devflow canary: 1 + 1 is 2, not 3\n--- FAIL: {name} (0.00s)\nFAIL\n",
+        Runner::Pytest => "FAILED {path}::{name} - assert (1 + 1) == 3\n",
+        Runner::Phpunit => "There was 1 failure:\n\n1) DevflowCanaryRedTest::{name}\nFailed asserting that 2 is identical to 3.\n",
+        Runner::Pest => "   FAILED  Tests\\DevflowCanaryRedTest > {name}\n  Failed asserting that 2 is identical to 3.\n",
+    }
+}
+
+/// Each runner's canary is a red test and a green one, each declared under
+/// the name its runner prints, so a red run is read as naming its test; the
+/// file's own path never names it.
+#[test]
+fn each_runners_canary_names_its_two_tests_as_the_runner_prints_them() {
+    let declared = |runner: Runner, name: &str| match runner {
+        Runner::Jest | Runner::Vitest => format!("test(\"{name}\", "),
+        Runner::Cargo => format!("#[test]\nfn {name}() {{"),
+        Runner::Go => format!("func {name}(t *testing.T) {{"),
+        Runner::Pytest => format!("def {name}():"),
+        Runner::Phpunit => format!("public function {name}(): void"),
+        Runner::Pest => format!("test('{name}', function () {{"),
+    };
+    for runner in Runner::ALL {
+        let (red, green) = pair(runner, &Place::usual());
+        for (one, other) in [(&red, &green), (&green, &red)] {
+            assert!(
+                crate::attack::exploit_path(&one.path).is_ok(),
+                "{runner:?}: {}",
+                one.path
+            );
+            assert!(
+                one.code.contains(&declared(runner, &one.name)),
+                "{runner:?} declares {}: {}",
+                one.name,
+                one.code
+            );
+            assert_ne!(one.name, other.name, "{runner:?}");
+            // Naming the file is not naming the test.
+            assert!(
+                !crate::attack::reached(&format!("FAIL {}\n", one.path), &one.name),
+                "{runner:?}: {} names {}",
+                one.path,
+                one.name
+            );
+        }
+        let said = printed_red(runner)
+            .replace("{path}", &red.path)
+            .replace("{name}", &red.name);
+        assert!(
+            crate::attack::reached(&said, &red.name),
+            "{runner:?}: {said}"
+        );
+        assert!(
+            !crate::attack::reached(&said, &green.name),
+            "{runner:?}: the green canary is not named by the red one's run"
+        );
+        // A runner that runs a whole file gets a file for each; one that
+        // runs a test by its name gets both in one.
+        let by_name = matches!(runner, Runner::Cargo | Runner::Go);
+        assert_eq!(red.path == green.path, by_name, "{runner:?}");
+        if by_name {
+            assert_eq!(red.code, green.code, "{runner:?}");
+        } else {
+            assert!(!red.code.contains(&green.name), "{runner:?}");
+        }
+    }
+}
+
+/// The canary goes where the runner finds a test of the project: in a
+/// package of a Rust workspace, in a folder of its own of the Go module,
+/// beside a JavaScript project's own tests and named as they are.
+#[test]
+fn each_runners_canary_has_a_usual_place() {
+    let paths = |runner: Runner, place: &Place| {
+        let (red, green) = pair(runner, place);
+        (red.path, green.path)
+    };
+    let usual = |runner: Runner| paths(runner, &Place::usual());
+    assert_eq!(
+        usual(Runner::Jest),
+        (
+            "devflow_canary_red.test.js".to_owned(),
+            "devflow_canary_green.test.js".to_owned()
+        )
+    );
+    assert_eq!(usual(Runner::Vitest), usual(Runner::Jest));
+    assert_eq!(usual(Runner::Cargo).0, "tests/devflow_canary.rs");
+    assert_eq!(usual(Runner::Go).0, "devflow_canary/devflow_canary_test.go");
+    assert_eq!(
+        usual(Runner::Pytest),
+        (
+            "tests/test_devflow_canary_red.py".to_owned(),
+            "tests/test_devflow_canary_green.py".to_owned()
+        )
+    );
+    assert_eq!(
+        usual(Runner::Phpunit),
+        (
+            "tests/DevflowCanaryRedTest.php".to_owned(),
+            "tests/DevflowCanaryGreenTest.php".to_owned()
+        )
+    );
+    assert_eq!(usual(Runner::Pest), usual(Runner::Phpunit));
+    let beside = Place {
+        folder: "packages/api/src".to_owned(),
+        suffix: ".spec.ts".to_owned(),
+    };
+    assert_eq!(
+        paths(Runner::Vitest, &beside).0,
+        "packages/api/src/devflow_canary_red.spec.ts"
+    );
+    let member = Place {
+        folder: "crates/engine".to_owned(),
+        suffix: String::new(),
+    };
+    assert_eq!(
+        paths(Runner::Cargo, &member).0,
+        "crates/engine/tests/devflow_canary.rs"
+    );
+    assert_eq!(
+        paths(Runner::Go, &member).0,
+        "crates/engine/devflow_canary/devflow_canary_test.go"
+    );
+}
+
+/// A run as the sandbox judges what it printed.
+fn ran_of(outcome: Outcome, exit: Option<i32>, said: &str, test: &str) -> Ran {
+    let green = matches!(outcome, Outcome::Green);
+    let (tail, reached, none_ran, env_error) = crate::sandbox::judged(said, test, green);
+    Ran {
+        outcome,
+        exit,
+        tail,
+        reached,
+        none_ran,
+        env_error,
+        duration_ms: 1,
+    }
+}
+
+/// The attack is ready only when the red canary came back red naming its
+/// test and the green one green with a test run, as an exploit's run is
+/// read. Anything else says why, the line that stopped it and the field of
+/// `stages.attack` to change.
+#[test]
+fn a_canary_is_read_as_an_exploits_run_is() {
+    let (red, green) = pair(Runner::Go, &Place::usual());
+    let failed = format!("=== RUN   {0}\n    devflow_canary_test.go:11: devflow canary: 1 + 1 is 2, not 3\n--- FAIL: {0} (0.00s)\nFAIL\n", red.name);
+    let passed = format!(
+        "=== RUN   {0}\n--- PASS: {0} (0.00s)\nPASS\nok  \texample.test/devflow_canary\t0.002s\n",
+        green.name
+    );
+    let fine = judged(
+        Wanted::Red,
+        Kind::Docker,
+        &ran_of(Outcome::Red, Some(1), &failed, &red.name),
+    );
+    assert_eq!(
+        (fine.ok, fine.why.as_str(), fine.line, fine.field),
+        (true, "red, naming its test", None, None)
+    );
+    let fine = judged(
+        Wanted::Green,
+        Kind::Docker,
+        &ran_of(Outcome::Green, Some(0), &passed, &green.name),
+    );
+    assert_eq!(
+        (fine.ok, fine.why.as_str(), fine.line, fine.field),
+        (true, "green, its test run", None, None)
+    );
+
+    // Each way a canary does not come back as it should: the canary, the
+    // sandbox, how the run ended, what it printed; then part of why, the
+    // line that stopped it and the field to change.
+    type Case<'a> = (
+        Wanted,
+        Kind,
+        Outcome,
+        Option<i32>,
+        &'a str,
+        &'a str,
+        Option<&'a str>,
+        &'a str,
+    );
+    let cases: [Case; 9] = [
+        // A command that swallows its test's failure proves no hole.
+        (
+            Wanted::Red,
+            Kind::Bwrap,
+            Outcome::Green,
+            Some(0),
+            &passed.replace(&green.name, &red.name),
+            "green: the command passes when its test fails",
+            Some("ok   example.test/devflow_canary 0.002s"),
+            "stages.attack.test",
+        ),
+        // One that runs more than the test it was given fails on the rest.
+        (
+            Wanted::Green,
+            Kind::Bwrap,
+            Outcome::Red,
+            Some(1),
+            &format!("--- FAIL: {} (0.00s)\nFAIL\n", green.name),
+            "red: the command fails when its test passes",
+            Some("FAIL"),
+            "stages.attack.test",
+        ),
+        (
+            Wanted::Red,
+            Kind::Docker,
+            Outcome::Red,
+            Some(1),
+            "# example.test/store [example.test/store.test]\n./store_test.go:9:2: undefined: OpenSearch\nFAIL\texample.test/store [build failed]\n",
+            "its environment or build failed, not its assertion",
+            Some("FAIL example.test/store [build failed]"),
+            "stages.attack.test",
+        ),
+        (
+            Wanted::Green,
+            Kind::Docker,
+            Outcome::Green,
+            Some(0),
+            "ok  \texample.test/devflow_canary\t0.002s [no tests to run]\n",
+            "green, but the output says no test ran",
+            Some("ok   example.test/devflow_canary 0.002s [no tests to run]"),
+            "stages.attack.test",
+        ),
+        // Docker's own exit codes: the image is not there, or holds no
+        // such program.
+        (
+            Wanted::Red,
+            Kind::Docker,
+            Outcome::Red,
+            Some(125),
+            "Unable to find image 'golang:9' locally\ndocker: Error response from daemon: manifest for golang:9 not found\n\nRun 'docker run --help' for more information\n",
+            "it failed before its assertion",
+            Some("docker: Error response from daemon: manifest for golang:9 not found"),
+            "stages.attack.image",
+        ),
+        (
+            Wanted::Red,
+            Kind::Docker,
+            Outcome::Red,
+            Some(127),
+            "sh: 1: go: not found\n",
+            "it failed before its assertion",
+            Some("sh: 1: go: not found"),
+            "stages.attack.image",
+        ),
+        // Under bwrap the programs are this machine's: the command names
+        // one that is not here.
+        (
+            Wanted::Red,
+            Kind::Bwrap,
+            Outcome::Red,
+            Some(127),
+            "sh: 1: go: not found\n",
+            "it failed before its assertion",
+            Some("sh: 1: go: not found"),
+            "stages.attack.test",
+        ),
+        (
+            Wanted::Green,
+            Kind::Docker,
+            Outcome::TimedOut,
+            None,
+            "=== RUN   TestDevflowCanaryPasses\n",
+            "it ran past its time",
+            Some("=== RUN   TestDevflowCanaryPasses"),
+            "stages.attack.test",
+        ),
+        (
+            Wanted::Red,
+            Kind::Docker,
+            Outcome::Failed("/usr/bin/docker: No such file or directory (os error 2)".to_owned()),
+            None,
+            "",
+            "/usr/bin/docker: No such file or directory",
+            None,
+            "stages.attack.sandbox",
+        ),
+    ];
+    for (wanted, kind, outcome, exit, said, why, line, field) in cases {
+        let name = match wanted {
+            Wanted::Red => &red.name,
+            Wanted::Green => &green.name,
+        };
+        let verdict = judged(wanted, kind, &ran_of(outcome, exit, said, name));
+        assert!(!verdict.ok, "{said}");
+        assert!(verdict.why.contains(why), "{}: {said}", verdict.why);
+        assert_eq!(verdict.line.as_deref(), line, "{said}");
+        assert_eq!(verdict.field, Some(field), "{said}");
+    }
+    // What a run printed is kept short, and moves no terminal's cursor.
+    let long = format!("error: \u{1b}[2J{}\n", "x".repeat(2_000));
+    let cut = judged(
+        Wanted::Red,
+        Kind::Bwrap,
+        &ran_of(Outcome::Red, Some(1), &long, &red.name),
+    );
+    let line = cut.line.expect("a line");
+    assert_eq!(line.chars().count(), MOST_LINE);
+    assert!(line.starts_with("error:  [2Jxxx"), "{line}");
+}
+
+fn git(repo: &Path, args: &[&str]) -> String {
+    let done = Command::new("git")
+        .args(args)
+        .current_dir(repo)
+        .output()
+        .expect("git");
+    assert!(done.status.success(), "git {args:?}");
+    String::from_utf8_lossy(&done.stdout).into_owned()
+}
+
+/// A repository of `files`, committed, and its HEAD.
+fn repo(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf, String) {
+    let dir = tempfile::tempdir().expect("dir");
+    let root = dir.path().canonicalize().expect("real").join("checkout");
+    for (name, body) in files {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("folder");
+        std::fs::write(path, body).expect("write");
+    }
+    crate::git::fixture::repo(&root);
+    crate::git::fixture::commit(&root, "first");
+    let head = git(&root, &["rev-parse", "HEAD"]).trim().to_owned();
+    (dir, root, head)
+}
+
+/// A stand-in for docker at `at`: it wants the canary in the worktree it is
+/// given (`-w`), writes that worktree's path to `at`.log, and answers as a
+/// runner would, red for the canary that fails and green for the other.
+#[cfg(unix)]
+fn stand_in(at: &Path) -> Sandbox {
+    use std::os::unix::fs::PermissionsExt;
+    let script = format!(
+        "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = -w ] && tree=$2; shift; done\n\
+         [ -f \"$tree/$DEVFLOW_EXPLOIT\" ] || {{ echo \"no canary at $tree/$DEVFLOW_EXPLOIT\"; exit 2; }}\n\
+         echo \"$tree\" >> '{}.log'\n\
+         case \"$DEVFLOW_EXPLOIT_TEST\" in\n\
+         *[Ff]ails) echo \"--- FAIL: $DEVFLOW_EXPLOIT_TEST (0.00s)\"; exit 1 ;;\n\
+         *) echo \"--- PASS: $DEVFLOW_EXPLOIT_TEST (0.00s)\"; exit 0 ;;\nesac\n",
+        at.display()
+    );
+    std::fs::write(at, script).expect("script");
+    std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    Sandbox {
+        kind: Kind::Docker,
+        program: at.to_path_buf(),
+        image: Some("golang:1".to_owned()),
+        prlimit: None,
+        network: None,
+        env: Vec::new(),
+    }
+}
+
+/// Every file and folder under `root`, `.git` left out.
+fn listed(root: &Path) -> Vec<PathBuf> {
+    let mut all = Vec::new();
+    let mut folders = vec![root.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).expect("read").flatten() {
+            if entry.file_name() == ".git" {
+                continue;
+            }
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                folders.push(entry.path());
+            }
+            all.push(entry.path());
+        }
+    }
+    all.sort();
+    all
+}
+
+fn short() -> Limits {
+    Limits {
+        time: Duration::from_secs(60),
+        ..Limits::default()
+    }
+}
+
+/// Abuse case: the canary is written in a throwaway worktree of HEAD and
+/// run there. The checkout has no new or changed file afterwards, and the
+/// worktree is gone.
+#[cfg(unix)]
+#[test]
+fn the_canary_lives_only_in_a_throwaway_worktree() {
+    let (dir, root, head) = repo(&[
+        ("go.mod", "module example.test/app\n\ngo 1.22\n"),
+        ("app.go", "package app\n"),
+        (".gitignore", "ignored/\n"),
+    ]);
+    // What the person has not committed stays as it is.
+    std::fs::write(root.join("app.go"), "package app\n\n// mine\n").expect("edit");
+    std::fs::create_dir_all(root.join("ignored")).expect("ignored");
+    std::fs::write(root.join("ignored/kept"), "kept\n").expect("kept");
+    let status = |root: &Path| git(root, &["status", "--porcelain", "--ignored"]);
+    let before = (status(&root), listed(&root));
+    let sandbox = stand_in(&dir.path().join("docker"));
+    let scratch = dir.path().join("scratch");
+    let canary = run(
+        &root,
+        &head,
+        crate::detect::GO_EXPLOIT,
+        &sandbox,
+        &scratch,
+        short(),
+    )
+    .expect("ran");
+    assert!(canary.ready(), "{canary:?}");
+    assert_eq!(canary.red.why, "red, naming its test");
+    assert_eq!(canary.green.why, "green, its test run");
+    assert_eq!((status(&root), listed(&root)), before);
+    assert_eq!(
+        std::fs::read_to_string(root.join("app.go")).expect("app"),
+        "package app\n\n// mine\n"
+    );
+    // Both ran in one worktree under the scratch folder, gone now.
+    let log = std::fs::read_to_string(dir.path().join("docker.log")).expect("log");
+    let trees: Vec<&str> = log.lines().collect();
+    assert_eq!(trees.len(), 2, "{log}");
+    assert_eq!(trees[0], trees[1]);
+    assert!(Path::new(trees[0]).starts_with(&scratch), "{log}");
+    assert!(!Path::new(trees[0]).exists(), "{log}");
+    assert_eq!(
+        crate::git::worktrees(&root).expect("worktrees").len(),
+        1,
+        "git keeps no record of it"
+    );
+    assert!(
+        listed(&scratch).iter().all(|at| at.is_dir()),
+        "nothing left"
+    );
+}
+
+/// Abuse case: a commit that holds a link where the canary goes, leading
+/// out of the worktree, gets no canary: it is refused and nothing is
+/// written where the link leads.
+#[cfg(unix)]
+#[test]
+fn a_canary_path_that_leads_out_of_the_worktree_is_refused() {
+    let cases = [
+        ("uv run python -m pytest \"$DEVFLOW_EXPLOIT\"", "tests"),
+        ("vendor/bin/phpunit \"$DEVFLOW_EXPLOIT\"", "tests"),
+        (crate::detect::GO_EXPLOIT, "devflow_canary"),
+        (
+            "cargo test --offline --test \"$(basename \"$DEVFLOW_EXPLOIT\" .rs)\" -- \"$DEVFLOW_EXPLOIT_TEST\"",
+            "tests",
+        ),
+    ];
+    for (command, link) in cases {
+        let (dir, root, _) = repo(&[
+            ("go.mod", "module example.test/app\n"),
+            ("Cargo.toml", "[package]\nname = \"app\"\n"),
+        ]);
+        let outside = dir.path().canonicalize().expect("real").join("outside");
+        std::fs::create_dir_all(&outside).expect("outside");
+        std::os::unix::fs::symlink(&outside, root.join(link)).expect("link");
+        crate::git::fixture::commit(&root, "a link out");
+        let head = git(&root, &["rev-parse", "HEAD"]).trim().to_owned();
+        let sandbox = stand_in(&dir.path().join("docker"));
+        let refused = run(
+            &root,
+            &head,
+            command,
+            &sandbox,
+            &dir.path().join("scratch"),
+            short(),
+        )
+        .expect_err("refused");
+        assert!(
+            refused.contains("leads out of the worktree"),
+            "{command}: {refused}"
+        );
+        assert_eq!(listed(&outside), Vec::<PathBuf>::new(), "{command}");
+        assert!(
+            !dir.path().join("docker.log").exists(),
+            "{command}: nothing ran"
+        );
+        assert_eq!(crate::git::worktrees(&root).expect("worktrees").len(), 1);
+    }
+}
+
+/// The canary goes where the runner finds a test of the project: in the
+/// first package of a Rust workspace, in the Go module, beside a
+/// JavaScript project's own tests and named as they are. What the project
+/// installs or builds is not searched, and no link is followed.
+#[cfg(unix)]
+#[test]
+fn the_canary_goes_beside_the_projects_own_tests() {
+    let place = |files: &[(&str, &str)], runner: Runner| {
+        let dir = project(files);
+        place_in(dir.path(), runner)
+    };
+    let at = |folder: &str, suffix: &str| Place {
+        folder: folder.to_owned(),
+        suffix: suffix.to_owned(),
+    };
+    let workspace = [
+        ("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n"),
+        ("crates/mcp/Cargo.toml", "[package]\nname = \"mcp\"\n"),
+        ("crates/engine/Cargo.toml", "[package]\nname = \"engine\"\n"),
+        ("target/package/x/Cargo.toml", "[package]\nname = \"x\"\n"),
+    ];
+    assert_eq!(
+        place(&workspace, Runner::Cargo),
+        at("crates/engine", ".test.js")
+    );
+    assert_eq!(
+        place(
+            &[("Cargo.toml", "[package]\nname = \"x\"\n\n[workspace]\n")],
+            Runner::Cargo
+        ),
+        Place::usual()
+    );
+    assert_eq!(
+        place(
+            &[
+                ("README.md", ""),
+                ("services/api/go.mod", "module example.test/api\n"),
+                ("vendor/dep/go.mod", "module example.test/dep\n"),
+            ],
+            Runner::Go
+        ),
+        at("services/api", ".test.js")
+    );
+    let web = [
+        ("package.json", "{}"),
+        ("node_modules/dep/index.test.js", ""),
+        (".cache/x.test.js", ""),
+        ("packages/web/src/deep/more.test.tsx", ""),
+        ("packages/web/src/app.spec.ts", ""),
+        ("packages/web/src/app.ts", ""),
+        ("packages/web/src/latest.json", ""),
+    ];
+    for runner in [Runner::Jest, Runner::Vitest] {
+        assert_eq!(place(&web, runner), at("packages/web/src", ".spec.ts"));
+    }
+    // A name that only looks like a test's is not one.
+    assert_eq!(
+        place(
+            &[("docs/how.test.md", ""), ("a.test.json", "")],
+            Runner::Jest
+        ),
+        Place::usual()
+    );
+    // Python's and PHP's go in `tests`, wherever the project's own are.
+    assert_eq!(
+        place(&[("src/test_app.py", "")], Runner::Pytest),
+        Place::usual()
+    );
+    // A folder that is a link is not the project's own.
+    let linked = project(&[("package.json", "{}")]);
+    let outside = project(&[("app.test.js", "")]);
+    std::os::unix::fs::symlink(outside.path(), linked.path().join("src")).expect("link");
+    assert_eq!(place_in(linked.path(), Runner::Jest), Place::usual());
+}
+
+/// Whether `program` runs here with `args`, said when it does not.
+fn here(program: &str, args: &[&str]) -> bool {
+    let runs = Command::new(program)
+        .args(args)
+        .output()
+        .is_ok_and(|out| out.status.success());
+    if !runs {
+        eprintln!("not run here: no {program}");
+    }
+    runs
+}
+
+/// `runner`'s canary run by `command` as it stands in `project`, with no
+/// sandbox: how each of the two came back.
+fn directly(runner: Runner, command: &str, project: &Path, env: &[(&str, &Path)]) -> Canary {
+    let (red, green) = pair(runner, &place_in(project, runner));
+    for test in [&red, &green] {
+        let at = project.join(&test.path);
+        std::fs::create_dir_all(at.parent().expect("parent")).expect("folder");
+        std::fs::write(at, &test.code).expect("canary");
+    }
+    let ran = |wanted: Wanted, test: &Test| {
+        let out = Command::new("sh")
+            .args(["-c", command])
+            .current_dir(project)
+            .env(crate::sandbox::EXPLOIT, &test.path)
+            .env(crate::sandbox::EXPLOIT_TEST, &test.name)
+            .envs(env.iter().copied())
+            .output()
+            .expect("sh");
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let outcome = if out.status.success() {
+            Outcome::Green
+        } else {
+            Outcome::Red
+        };
+        let verdict = judged(
+            wanted,
+            Kind::Bwrap,
+            &ran_of(outcome, out.status.code(), &said, &test.name),
+        );
+        assert!(verdict.ok, "{runner:?} {wanted:?}: {verdict:?}\n{said}");
+        verdict
+    };
+    Canary {
+        red: ran(Wanted::Red, &red),
+        green: ran(Wanted::Green, &green),
+    }
+}
+
+/// Go's canary, run by the command devflow writes for a Go project: red
+/// naming its test, and green with its test run.
+#[test]
+fn the_go_canary_fails_and_passes_as_go_test_says() {
+    if !here("go", &["version"]) {
+        return;
+    }
+    let dir = project(&[
+        ("go.mod", "module example.test/app\n\ngo 1.21\n"),
+        ("app.go", "package main\n\nfunc main() {}\n"),
+    ]);
+    let (cache, path) = (dir.path().join(".cache"), dir.path().join(".gopath"));
+    let canary = directly(
+        Runner::Go,
+        crate::detect::GO_EXPLOIT,
+        dir.path(),
+        &[("GOCACHE", &cache), ("GOPATH", &path)],
+    );
+    assert!(canary.ready());
+}
+
+/// Rust's canary, in the first package of a workspace whose root holds
+/// none, run by the command devflow writes for a Rust project.
+#[test]
+fn the_cargo_canary_fails_and_passes_as_cargo_test_says() {
+    if !here("cargo", &["--version"]) {
+        return;
+    }
+    let dir = project(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"crates/app\"]\nresolver = \"2\"\n",
+        ),
+        (
+            "crates/app/Cargo.toml",
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        ),
+        ("crates/app/src/lib.rs", "pub fn one() -> u8 {\n    1\n}\n"),
+    ]);
+    let target = dir.path().join("target");
+    let canary = directly(
+        Runner::Cargo,
+        "cargo test --offline --test \"$(basename \"$DEVFLOW_EXPLOIT\" .rs)\" -- \"$DEVFLOW_EXPLOIT_TEST\"",
+        dir.path(),
+        &[("CARGO_TARGET_DIR", &target)],
+    );
+    assert!(canary.ready());
+}
+
+/// Python's canary, each of its two files run whole by pytest.
+#[test]
+fn the_pytest_canary_fails_and_passes_as_pytest_says() {
+    if !here("python3", &["-m", "pytest", "--version"]) {
+        return;
+    }
+    let dir = project(&[("app.py", "ONE = 1\n")]);
+    let cache = dir.path().join(".cache");
+    let canary = directly(
+        Runner::Pytest,
+        "python3 -m pytest -p no:cacheprovider \"$DEVFLOW_EXPLOIT\"",
+        dir.path(),
+        &[("PYTHONPYCACHEPREFIX", &cache)],
+    );
+    assert!(canary.ready());
+}
+
+/// Where a sandbox that holds Go is (bwrap with this machine's `go`, or
+/// docker with the image `DEVFLOW_SANDBOX_IMAGE` names when it holds one),
+/// the canary of a Go project comes back ready from the real sandbox, and
+/// one whose command does not build says the line that stopped it; the
+/// checkout is as it was.
+#[cfg(unix)]
+#[test]
+fn the_canary_proves_a_real_sandbox() {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let image = std::env::var("DEVFLOW_SANDBOX_IMAGE").ok();
+    let sandbox = match crate::sandbox::found(SandboxChoice::Auto, image.as_deref(), &path) {
+        Ok(sandbox) => sandbox,
+        Err(why) => {
+            eprintln!("not run here: {why}");
+            return;
+        }
+    };
+    let has_go = match (sandbox.kind, &sandbox.image) {
+        (Kind::Docker, Some(image)) => here(
+            "docker",
+            &["run", "--rm", "--network", "none", image, "go", "version"],
+        ),
+        _ => here("go", &["version"]),
+    };
+    if !has_go {
+        return;
+    }
+    let (dir, root, head) = repo(&[
+        ("go.mod", "module example.test/app\n\ngo 1.21\n"),
+        ("app.go", "package main\n\nfunc main() {}\n"),
+    ]);
+    let before = (
+        git(&root, &["status", "--porcelain", "--ignored"]),
+        listed(&root),
+    );
+    let scratch = dir.path().join("scratch");
+    let limits = Limits {
+        time: Duration::from_secs(180),
+        ..Limits::default()
+    };
+    let canary = run(
+        &root,
+        &head,
+        crate::detect::GO_EXPLOIT,
+        &sandbox,
+        &scratch,
+        limits,
+    )
+    .expect("ran");
+    assert!(canary.ready(), "{canary:?}");
+    // A command that names a package the project has not: Go's own error.
+    let broken = run(
+        &root,
+        &head,
+        "go test -run \"$DEVFLOW_EXPLOIT_TEST\" ./no_such_folder",
+        &sandbox,
+        &scratch,
+        limits,
+    )
+    .expect("ran");
+    assert!(!broken.ready(), "{broken:?}");
+    assert!(!broken.red.ok && broken.red.line.is_some(), "{broken:?}");
+    assert_eq!(broken.red.field, Some("stages.attack.test"), "{broken:?}");
+    assert_eq!(
+        (
+            git(&root, &["status", "--porcelain", "--ignored"]),
+            listed(&root)
+        ),
+        before
+    );
+    assert_eq!(crate::git::worktrees(&root).expect("worktrees").len(), 1);
+}

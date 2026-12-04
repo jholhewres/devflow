@@ -26,6 +26,8 @@ pub mod brief;
 pub mod calibrate;
 #[doc(hidden)]
 pub mod call;
+#[doc(hidden)]
+pub mod canary;
 pub mod config;
 pub mod criteria;
 pub mod detect;

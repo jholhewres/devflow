@@ -811,6 +811,30 @@ which one runs here, and why bwrap does not.
 Where neither sandbox works (docker needs the image), or the command is not
 set, the exploit stays `tried` with the reason, and the session runs it.
 
+`devflow doctor --attack` proves the sandbox and the command before an
+attack is paid for, with no model called, and only in a project the person
+switched on, as an attack runs: the command and the image are the file's.
+It runs a canary of two tests devflow writes itself, one that fails on its
+assertion and one that passes, through `stages.attack.test` in the attack's
+sandbox at HEAD, and reads each run as an exploit's is read: the attack is
+ready when the red one came back red naming its test and the green one
+green with a test run. Otherwise it ends non-zero and says, for each, why,
+the line that stopped it and the field to change: `stages.attack.image`
+when docker could not run the image or the image holds no such program,
+`stages.attack.sandbox` when the sandbox could not start,
+`stages.attack.test` for anything else (a build that fails, no test run, a
+command that passes when its test fails). The canary lives only in a
+throwaway worktree, placed as an exploit is: the checkout is never written,
+and a place a link takes out of the worktree is refused. It goes where the
+runner finds a test of the project: a folder of its own in the Go module,
+the `tests` of the first Rust package (a workspace's root holds none),
+beside a JavaScript project's first test file and named as it is, `tests`
+for Python and PHP. With no sandbox here, or no command set, it says the
+session would run the exploits and fails nothing. It has a canary for jest,
+vitest, cargo, go, pytest, PHPUnit and Pest; of a command of any other
+runner it says so, and fails nothing. The plain `devflow doctor` names it
+beside the sandbox it found, and says when `stages.attack.test` is not set.
+
 ### Languages
 
 What each language devflow detects needs beyond its dependency folders is

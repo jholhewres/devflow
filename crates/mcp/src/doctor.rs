@@ -329,36 +329,7 @@ fn project(root: &Path, consent: &Consent) -> Vec<Said> {
             if layout.dir == devflow_engine::folder::LEGACY {
                 said.push(ok("the project is on devpit's layout, read where it is"));
             }
-            let how = format!(
-                "`{}` in a terminal switches it on and readies the attack with one yes; an MCP \
-                 client that can ask (elicitation) asks you when its `setup` or `attack` tool \
-                 needs it (`{}` and `devflow config set enabled true` switch it on too)",
-                crate::flow::setup::SWITCH_ON,
-                crate::ready::COMMAND
-            );
-            let made = consent.made(&project.root, Ask::Enable);
-            match (config.enabled, made) {
-                (true, true) => {
-                    said.push(ok(match consent.made_where(&project.root, Ask::Enable) {
-                        Some(crate::consent::Made::Main(main)) => format!(
-                            "devflow is on here: this worktree takes the switch of its \
-                             repository's main checkout, {}",
-                            main.display()
-                        ),
-                        _ => "devflow is on here".to_owned(),
-                    }))
-                }
-                (true, false) => said.push(bad(format!(
-                    "devflow is not on here: {} says `enabled: true` (devpit's switch, or the \
-                     file's), but devflow's own switch for this project is kept on this machine, \
-                     and it is off: {how}",
-                    layout.file
-                ))),
-                (false, _) => said.push(bad(format!(
-                    "devflow is not on here: {} says `enabled: false`: {how}",
-                    layout.file
-                ))),
-            }
+            said.push(switch(&project, &config, consent));
             said.extend(consented(&project.root, consent));
             let filled =
                 crate::ready::prefilled(&project.root, consent, config.stages.attack.budget);
@@ -374,6 +345,14 @@ fn project(root: &Path, consent: &Consent) -> Vec<Said> {
             let path = std::env::var_os("PATH").unwrap_or_default();
             if config.stages_on().contains(&"attack") {
                 said.push(sandbox(&config.stages.attack, &path));
+                if !test_set(&config.stages.attack) {
+                    said.push(maybe(format!(
+                        "stages.attack.test is not set, the command that runs one exploit: the \
+                         session runs each exploit itself. `{}` sets it as the project runs its \
+                         tests, and `{PROVE}` then proves it and the sandbox",
+                        crate::flow::setup::SWITCH_ON
+                    )));
+                }
                 said.extend(env_errors(&project, config.stages.attack.test.as_deref()));
             }
             for check in config.stages.execution.every_check() {
@@ -401,6 +380,38 @@ fn project(root: &Path, consent: &Consent) -> Vec<Said> {
         )));
     }
     said
+}
+
+/// Whether devflow is on here: the file's `enabled` and the person's own
+/// switch for the project, kept on this machine; when not, how the person
+/// switches it on.
+fn switch(project: &Project, config: &devflow_engine::config::Config, consent: &Consent) -> Said {
+    let file = project.layout().file;
+    let how = format!(
+        "`{}` in a terminal switches it on and readies the attack with one yes; an MCP client \
+         that can ask (elicitation) asks you when its `setup` or `attack` tool needs it (`{}` \
+         and `devflow config set enabled true` switch it on too)",
+        crate::flow::setup::SWITCH_ON,
+        crate::ready::COMMAND
+    );
+    match (config.enabled, consent.made(&project.root, Ask::Enable)) {
+        (true, true) => ok(match consent.made_where(&project.root, Ask::Enable) {
+            Some(crate::consent::Made::Main(main)) => format!(
+                "devflow is on here: this worktree takes the switch of its repository's main \
+                 checkout, {}",
+                main.display()
+            ),
+            _ => "devflow is on here".to_owned(),
+        }),
+        (true, false) => bad(format!(
+            "devflow is not on here: {file} says `enabled: true` (devpit's switch, or the \
+             file's), but devflow's own switch for this project is kept on this machine, and it \
+             is off: {how}"
+        )),
+        (false, _) => bad(format!(
+            "devflow is not on here: {file} says `enabled: false`: {how}"
+        )),
+    }
 }
 
 /// The person's yeses kept for the project, how and when each came, and the
@@ -499,8 +510,21 @@ fn env_errors(project: &Project, set: Option<&str>) -> Option<Said> {
     )))
 }
 
+/// The command that proves the attack's sandbox and exploit test command
+/// with a canary.
+pub const PROVE: &str = "devflow doctor --attack";
+
+/// Whether the attack has its exploit test command.
+fn test_set(attack: &devflow_engine::config::Attack) -> bool {
+    attack
+        .test
+        .as_deref()
+        .is_some_and(|test| !test.trim().is_empty())
+}
+
 /// Where the attack's exploits run here, and why bwrap does not when
-/// `auto` fell back to docker.
+/// `auto` fell back to docker; with a command to run them, what proves
+/// both.
 fn sandbox(attack: &devflow_engine::config::Attack, path: &std::ffi::OsStr) -> Said {
     use devflow_engine::config::SandboxChoice;
     use devflow_engine::sandbox::{self, Kind};
@@ -521,6 +545,12 @@ fn sandbox(attack: &devflow_engine::config::Attack, path: &std::ffi::OsStr) -> S
                 return maybe(format!(
                     "{what}, in php:8: that image has no mbstring, and PHPUnit and Pest need it: \
                      `devflow config set stages.attack.image composer:2`"
+                ));
+            }
+            if test_set(attack) {
+                what.push_str(&format!(
+                    "; `{PROVE}` proves it and stages.attack.test with a canary exploit, no \
+                     model called"
                 ));
             }
             ok(what)
@@ -552,26 +582,250 @@ fn decisions() -> Vec<Said> {
     said
 }
 
-pub fn run(root: &Path) -> ExitCode {
-    let machine = Machine::here();
-    let bin = std::env::current_exe()
-        .and_then(|path| path.canonicalize().or(Ok(path)))
-        .map(|path| path.display().to_string())
-        .unwrap_or_else(|_| register::NAME.to_owned());
-    let said = findings(root, &machine, &Consent::of_user(), &bin, &ancestors());
-    let mut failed = false;
-    for one in &said {
-        let mark = match (one.ok, one.optional) {
-            (true, _) => "ok  ",
-            (false, true) => "--  ",
-            (false, false) => {
-                failed = true;
-                "FIX "
+/// What `devflow doctor --attack` runs its canary with: the attack's own
+/// sandbox and exploit test command, at the checkout's HEAD.
+struct Trial {
+    root: PathBuf,
+    head: String,
+    command: String,
+    sandbox: devflow_engine::sandbox::Sandbox,
+}
+
+/// The trial of the project at `root`, the sandbox found on `path`; or,
+/// said as the one finding, why no canary runs here and how to have one.
+/// An invalid devflow.yaml and a project the person did not switch on are
+/// to fix; with no sandbox the session would run the exploits, which is how
+/// the attack runs there.
+fn trial(root: &Path, consent: &Consent, path: &std::ffi::OsStr) -> Result<Trial, Said> {
+    use devflow_engine::canary::Runner;
+    use devflow_engine::config::SandboxChoice;
+    let project = Project::at(root);
+    let layout = project.layout();
+    let config = match project.read() {
+        State::Missing => {
+            return Err(maybe(format!(
+                "{}: no devflow.yaml: `{}` makes one and readies the attack",
+                project.root.display(),
+                crate::flow::setup::SWITCH_ON
+            )))
+        }
+        State::Invalid(_, invalid) => {
+            return Err(bad(format!("{} is invalid: {invalid}", layout.file)))
+        }
+        State::Valid(_, config) => config,
+    };
+    // The canary runs the file's own command, in the image the file names:
+    // only for a project the person switched on, as an attack does.
+    let on = switch(&project, &config, consent);
+    if !on.ok {
+        return Err(on);
+    }
+    if !config.stages_on().contains(&"attack") {
+        return Err(maybe(format!(
+            "the attack stage is off here, so it has no sandbox to prove: `{}` in a terminal \
+             switches it on",
+            crate::ready::COMMAND
+        )));
+    }
+    let attack = &config.stages.attack;
+    let Some(command) = attack.test.as_deref().filter(|_| test_set(attack)) else {
+        return Err(maybe(format!(
+            "stages.attack.test is not set, so the session would run each exploit itself and \
+             no canary runs: `{}` sets it as the project runs its tests",
+            crate::flow::setup::SWITCH_ON
+        )));
+    };
+    let choice = attack.sandbox.unwrap_or(SandboxChoice::Auto);
+    let sandbox =
+        devflow_engine::sandbox::found(choice, attack.image.as_deref(), path).map_err(|why| {
+            maybe(format!(
+                "the attack has no sandbox here ({why}): the session would run each exploit \
+                 itself, so no canary runs"
+            ))
+        })?;
+    if Runner::of(command).is_none() {
+        let known: Vec<&str> = Runner::ALL.iter().map(|runner| runner.word()).collect();
+        return Err(maybe(format!(
+            "the canary has no test for the runner of stages.attack.test (`{command}`): it has \
+             one for {}. The attack runs its exploits with that command all the same",
+            known.join(", ")
+        )));
+    }
+    let head = devflow_engine::git::head_of(&project.root).map_err(|_| {
+        maybe(format!(
+            "the canary runs at HEAD, and {} has no commit yet",
+            project.root.display()
+        ))
+    })?;
+    Ok(Trial {
+        root: project.root.clone(),
+        head,
+        command: command.to_owned(),
+        sandbox,
+    })
+}
+
+impl Trial {
+    /// What the canary runs with, said before it runs: it may take as long
+    /// as the project's tests take to build.
+    fn said(&self) -> Vec<Said> {
+        let image = match &self.sandbox.image {
+            Some(image) => format!(", image {image}"),
+            None => String::new(),
+        };
+        vec![
+            ok(format!(
+                "the attack's exploits run in {}{image}",
+                self.sandbox.kind.word()
+            )),
+            ok(format!(
+                "its exploit test command is `{}`: the canary runs with it at HEAD {}, no \
+                 model called",
+                self.command,
+                self.short()
+            )),
+        ]
+    }
+
+    /// HEAD as a report says a commit.
+    fn short(&self) -> String {
+        self.head.chars().take(12).collect()
+    }
+
+    /// The canary run in a throwaway worktree under `scratch`: how each of
+    /// its two tests came back, and whether the attack is ready.
+    fn ran(&self, scratch: &Path, limits: devflow_engine::sandbox::Limits) -> Vec<Said> {
+        let canary = match devflow_engine::canary::run(
+            &self.root,
+            &self.head,
+            &self.command,
+            &self.sandbox,
+            scratch,
+            limits,
+        ) {
+            Ok(canary) => canary,
+            Err(why) => {
+                return vec![bad(format!(
+                    "the canary could not be written in a throwaway worktree of HEAD {}: {why}",
+                    self.short()
+                ))]
             }
         };
-        println!("{mark}{}", one.what);
+        let mut said = vec![
+            came_back("red", "red, naming its test", &canary.red),
+            came_back("green", "green, its test run", &canary.green),
+        ];
+        if canary.ready() {
+            said.push(ok(
+                "the attack is ready here: its sandbox and its command ran an exploit test, \
+                 red on its assertion and green without it",
+            ));
+        }
+        said
     }
-    if failed {
+}
+
+/// How one canary came back: as it should, or why not, with the line that
+/// stopped it and the field of `stages.attack` to change.
+fn came_back(colour: &str, wanted: &str, verdict: &devflow_engine::canary::Verdict) -> Said {
+    if verdict.ok {
+        return ok(format!("the {colour} canary came back {}", verdict.why));
+    }
+    let line = match &verdict.line {
+        Some(line) => format!(
+            ". The line that stopped it: `{}`",
+            crate::flow::redact(line)
+        ),
+        None => String::new(),
+    };
+    let change = match verdict.field {
+        Some("stages.attack.image") => {
+            "stages.attack.image, to an image this machine has that holds the project's \
+             runner: `devflow config set stages.attack.image <image>`"
+        }
+        Some("stages.attack.sandbox") => {
+            "stages.attack.sandbox, to a sandbox that runs here: `devflow config set \
+             stages.attack.sandbox <auto|bwrap|docker>`"
+        }
+        _ => {
+            "stages.attack.test, to the command that runs one test of the project: `devflow \
+             config set stages.attack.test '<command>'`"
+        }
+    };
+    bad(format!(
+        "the {colour} canary did not come back {wanted}: {}{line}. Change {change}",
+        verdict.why
+    ))
+}
+
+/// `devflow doctor --attack`: every finding of the attack's canary, run in
+/// the attack's sandbox at HEAD under `scratch`, or why none ran. Each is
+/// given to `say` as soon as it is known: the canary's two runs take as long
+/// as the project's tests take to build.
+pub fn proved(
+    root: &Path,
+    consent: &Consent,
+    path: &std::ffi::OsStr,
+    scratch: &Path,
+    limits: devflow_engine::sandbox::Limits,
+    say: &mut dyn FnMut(&Said),
+) -> Vec<Said> {
+    let trial = match trial(root, consent, path) {
+        Ok(trial) => trial,
+        Err(why) => {
+            say(&why);
+            return vec![why];
+        }
+    };
+    let mut said = trial.said();
+    said.iter().for_each(&mut *say);
+    let ran = trial.ran(scratch, limits);
+    ran.iter().for_each(say);
+    said.extend(ran);
+    said
+}
+
+/// Whether a finding is one to fix: the doctor then fails.
+pub fn failed(said: &[Said]) -> bool {
+    said.iter().any(|one| !one.ok && !one.optional)
+}
+
+/// A finding on a line of its own, marked ok, optional or to fix.
+fn printed(one: &Said) {
+    let mark = match (one.ok, one.optional) {
+        (true, _) => "ok  ",
+        (false, true) => "--  ",
+        (false, false) => "FIX ",
+    };
+    println!("{mark}{}", one.what);
+}
+
+/// `devflow doctor`, or with `attack` its canary alone: non-zero when a
+/// finding is to fix.
+pub fn run(root: &Path, attack: bool) -> ExitCode {
+    let said = if attack {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let scratch = Project::at(root).cache().join("trees");
+        let limits = devflow_engine::attack::limits();
+        proved(
+            root,
+            &Consent::of_user(),
+            &path,
+            &scratch,
+            limits,
+            &mut printed,
+        )
+    } else {
+        let machine = Machine::here();
+        let bin = std::env::current_exe()
+            .and_then(|path| path.canonicalize().or(Ok(path)))
+            .map(|path| path.display().to_string())
+            .unwrap_or_else(|_| register::NAME.to_owned());
+        let said = findings(root, &machine, &Consent::of_user(), &bin, &ancestors());
+        said.iter().for_each(printed);
+        said
+    };
+    if failed(&said) {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
