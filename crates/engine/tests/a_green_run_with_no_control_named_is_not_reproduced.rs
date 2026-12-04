@@ -165,19 +165,22 @@ fn listed(prompt: &str, heading: &str) -> Vec<Value> {
         .collect()
 }
 
-/// Each exploit ran green in the session's run. One whose attacker named
-/// no control, and one whose control names no file at HEAD, are not
-/// reproduced: attack.json says a run alone refuted them, the reports list
-/// them apart with their estimated severity, and the next attack lists
-/// them to be tried another way, never as refuted before. One with its
-/// control named, and one refuted reading the code, are refuted before.
+/// Each exploit ran green in the session's run, its attacker naming no
+/// control for that run (one said beside the exploit before it ran counts
+/// for nothing): not reproduced. attack.json says a run alone refuted
+/// them, the reports list them apart with their estimated severity, and the
+/// next attack lists them to be tried another way, never as refuted before.
+/// What the attacker refuted reading the code is refuted before, its
+/// control kept only when it names a file at HEAD.
 #[test]
 fn a_green_run_with_no_control_named_is_listed_not_reproduced_and_tried_again() {
     let project = project();
     let answered = json!([
         tried("h1", "a forged cookie is accepted", ""),
         tried("h2", "a replayed cookie is taken again", &format!("{GUARD}:1")),
-        tried("h3", "an expired cookie is taken", "the session guard"),
+        { "id": "h3", "title": "an expired cookie is taken", "class": "authn",
+          "file": SESSION, "line": 1, "severity": "low", "status": "refuted",
+          "reason": "expiry is checked", "control": "the session guard" },
         { "id": "h4", "title": "a cookie of another user is taken", "class": "authz",
           "file": SESSION, "line": 1, "severity": "medium", "status": "refuted",
           "reason": "each cookie is bound to its user", "control": GUARD },
@@ -186,8 +189,7 @@ fn a_green_run_with_no_control_named_is_listed_not_reproduced_and_tried_again() 
     let folder = Path::new(&done.folder);
     let config: Config = config::parse(YAML).expect("config");
     let green = |id: &str| json!({ "hypothesis": id, "result": "refuted", "evidence": "green in the session's run" });
-    let report = attack::verified(folder, &config, &[green("h1"), green("h2"), green("h3")])
-        .expect("verified");
+    let report = attack::verified(folder, &config, &[green("h1"), green("h2")]).expect("verified");
 
     let by: Vec<(String, Value)> = report["hypotheses"]
         .as_array()
@@ -204,11 +206,15 @@ fn a_green_run_with_no_control_named_is_listed_not_reproduced_and_tried_again() 
         by,
         [
             ("h1".to_owned(), json!("run")),
-            ("h2".to_owned(), json!("control")),
-            ("h3".to_owned(), json!("run")),
+            ("h2".to_owned(), json!("run")),
+            ("h3".to_owned(), json!("control")),
             ("h4".to_owned(), json!("control")),
         ],
         "{report:#}"
+    );
+    assert_eq!(
+        report["hypotheses"][1]["control"], "",
+        "said before its run"
     );
     assert_eq!(report["hypotheses"][2]["control"], "");
     assert_eq!(report["hypotheses"][2]["control_said"], "the session guard");
@@ -224,7 +230,7 @@ fn a_green_run_with_no_control_named_is_listed_not_reproduced_and_tried_again() 
     let shown = &json_report["hypotheses"];
     assert_eq!(shown[0]["refutation"], "run", "{json_report:#}");
     assert_eq!(shown[0]["estimated_severity"], "high");
-    assert_eq!(shown[1]["refutation"], "control");
+    assert_eq!(shown[3]["refutation"], "control");
     assert_eq!(json_report["counts"]["not_reproduced"], 2);
     assert!(
         !json_report.to_string().contains("the session guard"),
@@ -239,7 +245,10 @@ fn a_green_run_with_no_control_named_is_listed_not_reproduced_and_tried_again() 
         .next()
         .unwrap_or_default();
     assert!(
-        apart.contains("h1") && apart.contains("h3") && !apart.contains("h2"),
+        apart.contains("h1")
+            && apart.contains("h2")
+            && !apart.contains("h3")
+            && !apart.contains("h4"),
         "{markdown}"
     );
     assert!(apart.contains("est. high"), "{apart}");
@@ -247,16 +256,12 @@ fn a_green_run_with_no_control_named_is_listed_not_reproduced_and_tried_again() 
         apart.contains("its exploit ran green; no control was named"),
         "{apart}"
     );
-    assert!(
-        apart.contains("the control named is no file at HEAD"),
-        "{apart}"
-    );
 
     let (_, prompt) = project.attack(&json!([]), 1_792_000_060);
     let refuted = listed(&prompt, "## Refuted before");
-    assert_eq!(ids(&json!(refuted)), ["h2", "h4"], "{prompt}");
+    assert_eq!(ids(&json!(refuted)), ["h3", "h4"], "{prompt}");
     let not_reproduced = listed(&prompt, "## Not reproduced before");
-    assert_eq!(ids(&json!(not_reproduced)), ["h1", "h3"], "{prompt}");
+    assert_eq!(ids(&json!(not_reproduced)), ["h1", "h2"], "{prompt}");
     assert_eq!(not_reproduced[0]["run"], report["run"]);
     assert_eq!(not_reproduced[0]["severity"], "high", "its estimate");
 }

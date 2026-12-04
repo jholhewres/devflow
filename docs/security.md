@@ -301,7 +301,8 @@ reads no status from it. The attacker answers each one way of three:
   A control counts only when it names a file of the checkout at HEAD (the
   file, with a `:line`, a symbol or an anchor after it if said); one that
   names none is kept apart as `control_said` and is no control named, in
-  either turn.
+  either turn. A control said in the first turn beside an exploit not run
+  yet is dropped: it was named for no run.
 - **leave it**: it stays as its run left it.
 
 Nothing else of a hypothesis changes, and no new hypothesis is taken in

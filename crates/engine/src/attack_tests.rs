@@ -2912,6 +2912,8 @@ fn a_control_that_names_no_file_at_head_is_no_control_named() {
         "store/guard.go#L12",
         "`store/guard.go`",
         "store/guard.go (resolve)",
+        "`store/guard.go`:12",
+        "\"store/guard.go\", line 12",
     ] {
         assert_eq!(control_file(said), "store/guard.go", "{said}");
     }
@@ -2927,6 +2929,11 @@ fn a_control_that_names_no_file_at_head_is_no_control_named() {
         with_control("h3", "../outside/guard.go"),
         with_control("h4", ""),
     ];
+    // Said beside an exploit not run yet, a control refutes nothing: it
+    // was not named for a run that ended green.
+    let mut before_its_run = json!({ "id": "h5", "status": "tried", "control": "store/guard.go" });
+    controls_at_head(std::slice::from_mut(&mut before_its_run), &at_head);
+    assert_eq!(before_its_run["control"], "", "{before_its_run:#}");
     controls_at_head(&mut hypotheses, &at_head);
     assert_eq!(hypotheses[0]["control"], "store/guard.go:12");
     assert!(hypotheses[0].get("control_said").is_none());
@@ -2968,4 +2975,25 @@ fn a_control_that_names_no_file_at_head_is_no_control_named() {
     let mut report = json!({ "hypotheses": shown });
     settled(&mut report, &[Severity::High]);
     assert_eq!(report["hypotheses"][0]["refutation"], "run");
+}
+
+/// What changed since an earlier attack is compared as git names it: a
+/// path with a space or a colon in it is a file of its own, never cut as
+/// an attacker's control is, so a refutation whose file changed does not
+/// stand.
+#[test]
+fn a_changed_path_is_compared_whole() {
+    let earlier = json!({ "run": "r", "hypotheses": [
+        { "id": "h1", "title": "a login without its token", "class": "csrf",
+          "file": "app/My Views/login.php", "status": "refuted", "control": "app/guard.php" },
+    ] });
+    assert_eq!(still_refuted(Some(&earlier), Since::Earlier(&[])).len(), 1);
+    assert!(
+        still_refuted(
+            Some(&earlier),
+            Since::Earlier(&["app/My Views/login.php".to_owned()])
+        )
+        .is_empty(),
+        "its file changed"
+    );
 }

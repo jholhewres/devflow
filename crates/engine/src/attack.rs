@@ -204,19 +204,33 @@ const MOST_THREAT_MODEL: u64 = 64 * 1024;
 /// writes it: no quotes, no `./`, and nothing after the file (a `:line`, a
 /// symbol, an anchor, a word in brackets).
 fn control_file(said: &str) -> String {
-    let said = said
-        .trim()
-        .trim_matches(|ch: char| matches!(ch, '`' | '"' | '\''));
+    let quoted = |ch: char| matches!(ch, '`' | '"' | '\'' | ',');
     let file = said.split_whitespace().next().unwrap_or_default();
+    let file = file.trim_matches(quoted);
     let file = file.split('#').next().unwrap_or_default();
     let file = file.split_once(':').map_or(file, |(file, _)| file);
-    file.trim_start_matches("./").to_owned()
+    file.trim_matches(quoted)
+        .trim_start_matches("./")
+        .to_owned()
 }
 
-/// Each hypothesis's control kept only when it names a file of the
-/// checkout at HEAD ([`control_file`]).
+/// A changed file as git names it, compared whole: no `./`.
+fn changed_file(said: &str) -> &str {
+    said.trim_start_matches("./")
+}
+
+/// Each first answer's control kept only on a hypothesis its attacker
+/// refuted, and only when it names a file of the checkout at HEAD
+/// ([`control_file`]): one said beside an exploit not run yet was named
+/// for no run, and refutes nothing when that run ends green.
 fn controls_at_head(hypotheses: &mut [Value], at_head: &dyn Fn(&str) -> bool) {
     for one in hypotheses.iter_mut() {
+        if one["status"] != "refuted" {
+            if one["control"].is_string() {
+                one["control"] = json!("");
+            }
+            continue;
+        }
         control_at_head(one, at_head);
     }
 }
@@ -310,7 +324,7 @@ pub fn still_refuted(earlier: Option<&Value>, since: Since) -> Vec<Value> {
             .unwrap_or_default();
         let file = hypothesis_file(one);
         let unchanged = |files: &[String], path: &str| {
-            !path.is_empty() && !files.iter().any(|changed| control_file(changed) == path)
+            !path.is_empty() && !files.iter().any(|changed| changed_file(changed) == path)
         };
         let stands = match since {
             Since::Earlier(files) if control.is_empty() => files.is_empty(),
