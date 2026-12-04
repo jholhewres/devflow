@@ -119,10 +119,17 @@ fn the_files_switch_and_devflows_own_are_told_apart() {
         "enabled: true",
         "on this machine",
         "asks you",
+        "`devflow setup` in a terminal",
         "`devflow setup --attack`",
     ] {
         assert!(off.what.contains(part), "{part}: {}", off.what);
     }
+    // The one command that does it all is named before the others.
+    assert!(
+        off.what.find("`devflow setup` in a terminal") < off.what.find("`devflow setup --attack`"),
+        "{}",
+        off.what
+    );
     std::fs::write(folder.join("devflow.yaml"), "version: 2\nenabled: false\n").unwrap();
     consent.remember(root.path(), Ask::Enable, true).unwrap();
     let said = findings(

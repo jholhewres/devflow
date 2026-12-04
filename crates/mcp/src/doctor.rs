@@ -330,9 +330,10 @@ fn project(root: &Path, consent: &Consent) -> Vec<Said> {
                 said.push(ok("the project is on devpit's layout, read where it is"));
             }
             let how = format!(
-                "an MCP client that can ask (elicitation) asks you when its `attack` tool needs \
-                 it; else `{}` in a terminal sets the attack up too, or `devflow config set \
-                 enabled true`",
+                "`{}` in a terminal switches it on and readies the attack with one yes; an MCP \
+                 client that can ask (elicitation) asks you when its `setup` or `attack` tool \
+                 needs it (`{}` and `devflow config set enabled true` switch it on too)",
+                crate::flow::setup::SWITCH_ON,
                 crate::ready::COMMAND
             );
             let made = consent.made(&project.root, Ask::Enable);
