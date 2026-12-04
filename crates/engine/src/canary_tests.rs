@@ -228,7 +228,8 @@ fn each_runners_canary_has_a_usual_place() {
 /// A run as the sandbox judges what it printed.
 fn ran_of(outcome: Outcome, exit: Option<i32>, said: &str, test: &str) -> Ran {
     let green = matches!(outcome, Outcome::Green);
-    let (tail, reached, none_ran, env_error) = crate::sandbox::judged(said, test, green);
+    let (tail, reached, none_ran, env_error, as_said) =
+        crate::sandbox::judged(said, test, green, None);
     Ran {
         outcome,
         exit,
@@ -236,6 +237,7 @@ fn ran_of(outcome: Outcome, exit: Option<i32>, said: &str, test: &str) -> Ran {
         reached,
         none_ran,
         env_error,
+        as_said,
         duration_ms: 1,
     }
 }

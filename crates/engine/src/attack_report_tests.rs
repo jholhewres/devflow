@@ -516,6 +516,58 @@ fn why_a_hypothesis_was_not_run_is_said_in_devflows_words() {
     assert_eq!(not_run(&report)[0].1, "stages.attack.test is not set");
 }
 
+/// A red run that did not fail as its exploit said is told so, in devflow's
+/// words: the words an exploit says it fails with are its attacker's own,
+/// kept in attack.json and in no report, draft or CI log.
+#[test]
+fn a_red_run_not_as_its_exploit_said_is_told_without_the_exploits_words() {
+    let another_way = crate::sandbox::Ran {
+        outcome: crate::sandbox::Outcome::Red,
+        exit: Some(1),
+        tail: SAID[0].to_owned(),
+        reached: true,
+        none_ran: false,
+        env_error: None,
+        as_said: Some(false),
+        duration_ms: 1,
+    };
+    let ended = crate::attack::ended_of(&another_way);
+    assert_eq!(ended.result, "not_run", "{}", ended.why);
+    let mut report = report();
+    report["hypotheses"][0]["exploit"]["fails_with"] = json!(SAID[4]);
+    report["hypotheses"][1]["status"] = json!("tried");
+    report["hypotheses"][1]["exploit"] = json!({ "path": "tests/b.test.ts", "test": SAID[3],
+        "saved": "exploits/h2/b.test.ts", "fails_with": SAID[2] });
+    report["hypotheses"][1]["ran"] =
+        json!({ "by": "docker", "result": "not_run", "reason": ended.why, "tail": SAID[0] });
+    assert_eq!(
+        not_run(&report),
+        [(
+            "h2".to_owned(),
+            "red, but not as its exploit said: it failed another way, before its assertion"
+                .to_owned()
+        )]
+    );
+    let mut shown = vec![
+        markdown(&report, &none()),
+        serde_json::to_string(&json_of(&report, &none())).expect("json"),
+        serde_json::to_string(&sarif(&report, &none())).expect("sarif"),
+        junit(&report, &[crate::config::Severity::High]),
+    ];
+    shown.extend(not_run(&report).into_iter().map(|(_, why)| why));
+    shown.extend(
+        drafts(&report, &none())
+            .iter()
+            .map(|draft| format!("{}\n{}", draft["title"], draft["body"])),
+    );
+    for said in &shown {
+        assert!(!said.contains("fails_with"), "{said}");
+        for leak in LEAKS {
+            assert!(!said.contains(leak), "{leak} in: {said}");
+        }
+    }
+}
+
 #[test]
 fn a_proposed_threat_model_is_named_by_where_the_project_keeps_it_and_nothing_else() {
     let mut report = report();

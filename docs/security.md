@@ -766,7 +766,19 @@ subtest with `_` for a space), and no harness error says the test never ran
 package, test target, fixture or class): all of it is read, not only the
 end the report keeps. A name made from a template (`it.each` with `%s` or
 `$field`) is read with each placeholder standing for one case's words on
-one line. A green run whose runner says no test ran (`no tests to run`,
+one line. An exploit says the words its failing assertion prints
+(`fails_with`: a marker of its attacker's own in the assertion's message,
+one line of at most 120 characters), and a red run that names its test
+confirms only when what it printed holds them. One that does not failed
+another way, an exception before its assertion: it stays tried, `not_run`,
+"red, but not as its exploit said". A line of the output that holds a line
+of the exploit's own code with the words in it is the runner showing the
+code around a failure (jest's and vitest's frame, pytest's source), and
+counts for nothing. A proof's side is held to the same words, and red
+another way there is an error. A proof by time is held to them in each of
+its runs. The words are the attack's own: attack.json keeps them, and no
+report or draft does. An exploit that says none, as one an earlier run kept
+without them, is judged by its test's name alone. A green run whose runner says no test ran (`no tests to run`,
 `running 0 tests`, `No tests executed`) refutes nothing: its name or place
 matched no test, and it stays tried with why. A run whose environment or
 build failed shows nothing of the hole, red or green, even when its runner

@@ -130,6 +130,11 @@ pub struct Ran {
     /// compile error, a module, extension or library missing, a panic before
     /// its test began. Such a run shows nothing of the hole.
     pub env_error: Option<String>,
+    /// Whether all it printed holds the words its exploit said its failing
+    /// assertion prints ([`crate::attack::as_said`]); `None` when it was
+    /// held to none. A red run that names its test without them failed
+    /// another way.
+    pub as_said: Option<bool>,
     pub duration_ms: u64,
 }
 
@@ -1066,6 +1071,21 @@ pub fn run(
     exploit: (&str, &str),
     limits: Limits,
 ) -> Ran {
+    run_saying(sandbox, tree, command, exploit, None, limits)
+}
+
+/// [`run`], of an exploit held to how it said it fails: `fails` is the
+/// words its failing assertion prints and its code, and the run says
+/// whether what it printed holds them ([`Ran::as_said`]). Neither reaches
+/// the command.
+pub fn run_saying(
+    sandbox: &Sandbox,
+    tree: &Tree,
+    command: &str,
+    exploit: (&str, &str),
+    fails: Option<(&str, &str)>,
+    limits: Limits,
+) -> Ran {
     let began = Instant::now();
     let path = std::env::var_os("PATH").unwrap_or_default();
     let home = std::env::var_os("HOME").map(PathBuf::from);
@@ -1142,6 +1162,7 @@ pub fn run(
         reached: false,
         none_ran: false,
         env_error: None,
+        as_said: None,
         duration_ms: began.elapsed().as_millis() as u64,
     };
     let mut child = match child.spawn() {
@@ -1184,7 +1205,7 @@ pub fn run(
         Some(status) => (Outcome::Red, status.code()),
     };
     let green = matches!(outcome, Outcome::Green);
-    let (tail, reached, none_ran, env_error) = judged(&said, exploit.1, green);
+    let (tail, reached, none_ran, env_error, as_said) = judged(&said, exploit.1, green, fails);
     Ran {
         outcome,
         exit,
@@ -1192,16 +1213,24 @@ pub fn run(
         reached,
         none_ran,
         env_error,
+        as_said,
         duration_ms: began.elapsed().as_millis() as u64,
     }
 }
 
 /// What a run printed, as its report keeps it (its end) and as it is judged
-/// (all of it): whether it names `test`, whether it says no test ran, and
-/// the line that says its environment or build failed (of a `green` run,
-/// only one that kept the test from running). A runner prints the failing
-/// test's name first and its stack after, so the end alone may not name it.
-pub(crate) fn judged(said: &str, test: &str, green: bool) -> (String, bool, bool, Option<String>) {
+/// (all of it): whether it names `test`, whether it says no test ran, the
+/// line that says its environment or build failed (of a `green` run, only
+/// one that kept the test from running), and whether it holds the words its
+/// exploit fails with (`fails`: the words and the exploit's code). A runner
+/// prints the failing test's name first and its stack after, so the end
+/// alone may not name it.
+pub(crate) fn judged(
+    said: &str,
+    test: &str,
+    green: bool,
+    fails: Option<(&str, &str)>,
+) -> (String, bool, bool, Option<String>, Option<bool>) {
     let chars: Vec<char> = said.chars().collect();
     let tail = chars[chars.len().saturating_sub(TAIL)..].iter().collect();
     (
@@ -1209,6 +1238,7 @@ pub(crate) fn judged(said: &str, test: &str, green: bool) -> (String, bool, bool
         crate::attack::reached(said, test),
         crate::attack::none_ran(said),
         crate::attack::env_failed(said, test, green),
+        fails.map(|(words, code)| crate::attack::as_said(said, words, code)),
     )
 }
 

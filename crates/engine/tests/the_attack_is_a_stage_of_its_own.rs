@@ -606,6 +606,64 @@ fn in_the_sandbox_each_exploit_comes_back_confirmed_or_refuted() {
     assert!(attack::unproven(&hypotheses[0]).is_some());
 }
 
+/// Where a sandbox is, a red exploit confirms only when what it printed
+/// holds the words it said its failing assertion prints: one that names its
+/// test and fails another way stays tried, saying so. One that said no
+/// words confirms by its test's name, as before.
+#[cfg(unix)]
+#[test]
+fn in_the_sandbox_a_red_exploit_confirms_only_when_it_fails_as_it_said() {
+    let image = std::env::var("DEVFLOW_SANDBOX_IMAGE").unwrap_or_default();
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    if let Err(why) =
+        devflow_engine::sandbox::found(config::SandboxChoice::Auto, Some(&image), &path)
+    {
+        eprintln!("not run here: {why}");
+        return;
+    }
+    let yaml = format!(
+        "version: 1\nstages:\n  attack: {{ run: sensitive, test: 'sh \"$DEVFLOW_EXPLOIT\"', image: '{image}' }}\n"
+    );
+    let tried = |id: &str, line: u64, name: &str, code: &str| {
+        json!({ "id": id, "title": format!("{name} is accepted"), "file": SENSITIVE, "line": line, "severity": "high",
+          "status": "tried", "reason": "never checked",
+          "exploit": { "path": format!("tests/{name}.sh"), "test": name, "code": code } })
+    };
+    let said = "devflow-hole: a cookie signed with any key is accepted";
+    let mut as_said = tried(
+        "h1",
+        1,
+        "forged-cookie",
+        "echo 'FAIL forged-cookie'; echo 'devflow-hole: a cookie signed with any key is accepted'; exit 1",
+    );
+    as_said["exploit"]["fails_with"] = json!(format!("  {said}\n"));
+    let mut another_way = tried(
+        "h2",
+        20,
+        "replayed-cookie",
+        "echo 'FAIL replayed-cookie'; echo 'unexpected end of input'; exit 1",
+    );
+    another_way["exploit"]["fails_with"] = json!(said);
+    let no_words = tried(
+        "h3",
+        40,
+        "stolen-cookie",
+        "echo 'FAIL stolen-cookie'; exit 1",
+    );
+    let report = attacked_with(json!([as_said, another_way, no_words]), &yaml);
+    let hypotheses = report["hypotheses"].as_array().expect("hypotheses");
+    assert_eq!(hypotheses[0]["status"], "confirmed", "{:#}", hypotheses[0]);
+    assert_eq!(hypotheses[0]["exploit"]["fails_with"], said);
+    let other = &hypotheses[1];
+    assert_eq!(other["status"], "tried", "{other:#}");
+    assert_eq!(other["ran"]["result"], "not_run", "{other:#}");
+    let why = other["ran"]["reason"].as_str().expect("why");
+    assert!(why.starts_with(attack::NOT_AS_SAID), "{why}");
+    assert!(other.get("verified").is_none(), "{other:#}");
+    assert_eq!(hypotheses[2]["status"], "confirmed", "{:#}", hypotheses[2]);
+    assert!(hypotheses[2]["exploit"].get("fails_with").is_none());
+}
+
 /// A repository whose first commit has the hole the exploit shows and whose
 /// second shuts it, with the exploit kept in an attack's run as confirmed.
 #[cfg(unix)]
@@ -631,6 +689,15 @@ fn fixed_repo() -> (tempfile::TempDir, std::path::PathBuf, String, String) {
 /// already fixed, proven at HEAD (the fixed one) where a sandbox is.
 #[cfg(unix)]
 fn proven_report(on_fixed: bool) -> (tempfile::TempDir, std::path::PathBuf, Value) {
+    proven_saying(on_fixed, None)
+}
+
+/// [`proven_report`], its exploit saying the words it fails with.
+#[cfg(unix)]
+fn proven_saying(
+    on_fixed: bool,
+    fails_with: Option<&str>,
+) -> (tempfile::TempDir, std::path::PathBuf, Value) {
     use std::time::{Duration, SystemTime};
     let (dir, root, holed, fixed) = fixed_repo();
     let confirmed_on = if on_fixed { &fixed } else { &holed };
@@ -641,10 +708,13 @@ fn proven_report(on_fixed: bool) -> (tempfile::TempDir, std::path::PathBuf, Valu
         "grep -q 'check the key' src/auth/session.rs && exit 0; echo 'FAIL forged-cookie'; exit 1\n",
     )
     .expect("exploit");
-    let report = json!({ "version": 1, "head": confirmed_on, "mode": "item", "hypotheses": [{
+    let mut report = json!({ "version": 1, "head": confirmed_on, "mode": "item", "hypotheses": [{
         "id": "h1", "title": "a forged cookie is accepted", "file": SENSITIVE, "line": 1, "severity": "high",
         "status": "confirmed", "reason": "never checked", "verified": { "by": "sandbox", "result": "confirmed", "evidence": "red" },
         "exploit": { "path": "tests/forged.sh", "test": "forged-cookie", "saved": "exploits/h1/forged.sh" } }] });
+    if let Some(words) = fails_with {
+        report["hypotheses"][0]["exploit"]["fails_with"] = json!(words);
+    }
     std::fs::write(folder.join(attack::REPORT), report.to_string()).expect("report");
     let image = std::env::var("DEVFLOW_SANDBOX_IMAGE").unwrap_or_default();
     let config = parsed(&format!(
@@ -702,6 +772,34 @@ fn a_confirmed_exploit_is_proven_red_at_its_base_and_green_at_head() {
         .expect("reason")
         .contains("does not reproduce"));
     assert!(one.get("verified").is_none());
+}
+
+/// A proof's base counts red only when the exploit fails as it said: red
+/// another way there shows nothing of the hole, an error side, and the
+/// hole stays unproven.
+#[cfg(unix)]
+#[test]
+fn a_proofs_base_that_is_red_another_way_than_its_exploit_said_is_an_error() {
+    let image = std::env::var("DEVFLOW_SANDBOX_IMAGE").unwrap_or_default();
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    if let Err(why) =
+        devflow_engine::sandbox::found(config::SandboxChoice::Auto, Some(&image), &path)
+    {
+        eprintln!("not run here: {why}");
+        return;
+    }
+    let (_dir, _, proved) = proven_saying(false, Some("FAIL forged-cookie"));
+    let one = &proved["hypotheses"][0];
+    assert_eq!(one["proof"]["base"]["result"], "red", "{one:#}");
+    assert_eq!(one["proof"]["head"]["result"], "green", "{one:#}");
+    let (_dir, _, proved) = proven_saying(false, Some("devflow-hole: any key signs a cookie"));
+    let one = &proved["hypotheses"][0];
+    assert_eq!(one["proof"]["base"]["result"], "error", "{one:#}");
+    let why = one["proof"]["base"]["reason"].as_str().expect("why");
+    assert!(why.starts_with(attack::NOT_AS_SAID), "{why}");
+    assert_eq!(one["proof"]["head"]["result"], "green", "{one:#}");
+    assert_eq!(one["status"], "confirmed", "{one:#}");
+    assert!(attack::unproven(one).is_some(), "{one:#}");
 }
 
 /// The proof runs at HEAD's commit: a fix left uncommitted is refused

@@ -114,9 +114,11 @@ With `stages.attack.test` set (the command that runs one exploit test, given
 its path as `$DEVFLOW_EXPLOIT` and its name as `$DEVFLOW_EXPLOIT_TEST`) and a
 sandbox here, devflow already ran each exploit at HEAD in a throwaway worktree:
 bwrap with a network namespace of its own, or docker with no network
-(`stages.attack.image`), the checkout read-only. Red that names its test is
-`confirmed`, green is `refuted`, and each says so under `ran`. An exploit it
-could not run stays `tried`, with why under `ran`, and is yours.
+(`stages.attack.image`), the checkout read-only. Red that names its test and
+prints the words its exploit said it fails with (`fails_with`) is `confirmed`,
+green is `refuted`, and each says so under `ran`. An exploit it could not
+run, or that went red another way, stays `tried`, with why under `ran`, and
+is yours.
 
 For each hypothesis the answer still lists under `tried`:
 

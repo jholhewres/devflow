@@ -1365,8 +1365,19 @@ fn an_attackers_variant_beside_a_hole_run_again_is_another_one() {
 
 /// A run as the sandbox judges what it printed.
 fn ran_of(outcome: Outcome, said: &str, test: &str) -> sandbox::Ran {
+    ran_saying(outcome, said, test, None)
+}
+
+/// [`ran_of`], of an exploit held to the words it said it fails with and
+/// its code (`fails`).
+fn ran_saying(
+    outcome: Outcome,
+    said: &str,
+    test: &str,
+    fails: Option<(&str, &str)>,
+) -> sandbox::Ran {
     let green = matches!(outcome, Outcome::Green);
-    let (tail, reached, none_ran, env_error) = sandbox::judged(said, test, green);
+    let (tail, reached, none_ran, env_error, as_said) = sandbox::judged(said, test, green, fails);
     sandbox::Ran {
         outcome,
         exit: None,
@@ -1374,8 +1385,260 @@ fn ran_of(outcome: Outcome, said: &str, test: &str) -> sandbox::Ran {
         reached,
         none_ran,
         env_error,
+        as_said,
         duration_ms: 1,
     }
+}
+
+/// A Go exploit that writes outside its root and says so in its assertion.
+const WRITES_OUT: &str = "package store
+
+import \"testing\"
+
+func TestExploitWritesOutsideRoot(t *testing.T) {
+	kept := Open(t.TempDir())
+	if at := kept.Write(\"../out\", \"x\"); escaped(at) {
+		t.Fatalf(\"devflow-hole h1: wrote outside root: %s\", at)
+	}
+}
+";
+/// The words it says it fails with.
+const WROTE_OUT: &str = "devflow-hole h1: wrote outside root";
+
+/// What Go prints of that test when it breaks before its assertion: it
+/// names the test, and never the exploit's words.
+const PANICKED: &str = "=== RUN   TestExploitWritesOutsideRoot\n--- FAIL: TestExploitWritesOutsideRoot (0.00s)\npanic: runtime error: invalid memory address or nil pointer dereference [recovered]\n\tpanic: runtime error: invalid memory address or nil pointer dereference\n\ngoroutine 7 [running]:\ntesting.tRunner.func1.2({0x5211a0, 0x6f3c50})\nFAIL\texample.test/store\t0.006s\nFAIL\n";
+
+/// A red run whose output holds the words its exploit said its failing
+/// assertion prints is the hole, shown: confirmed. All it printed is read,
+/// not only the end the report keeps.
+#[test]
+fn a_red_run_that_holds_its_exploits_words_is_confirmed() {
+    let test = "TestExploitWritesOutsideRoot";
+    let failed = "=== RUN   TestExploitWritesOutsideRoot\n    store_exploit_test.go:8: devflow-hole h1: wrote outside root: /tmp/out\n--- FAIL: TestExploitWritesOutsideRoot (0.00s)\nFAIL\nFAIL\texample.test/store\t0.004s\n";
+    let ran = ran_saying(Outcome::Red, failed, test, Some((WROTE_OUT, WRITES_OUT)));
+    assert_eq!(ran.as_said, Some(true));
+    assert_eq!(
+        ended(&ran),
+        ("confirmed", "confirmed", "red, naming its test".to_owned())
+    );
+    let long = format!("{failed}{}", "    at store.go:9\n".repeat(400));
+    let ran = ran_saying(Outcome::Red, &long, test, Some((WROTE_OUT, WRITES_OUT)));
+    assert!(
+        !ran.tail.contains(WROTE_OUT),
+        "the end alone does not hold them"
+    );
+    assert_eq!(ended(&ran).0, "confirmed");
+}
+
+/// A red run that names its test and never prints the words its exploit
+/// said its failing assertion prints failed another way, an exception
+/// before the assertion: it stays tried, not run, saying so.
+#[test]
+fn a_red_run_that_names_its_test_without_its_exploits_words_stays_tried() {
+    let test = "TestExploitWritesOutsideRoot";
+    let ran = ran_saying(Outcome::Red, PANICKED, test, Some((WROTE_OUT, WRITES_OUT)));
+    assert!(ran.reached, "Go names the test");
+    assert_eq!(ran.as_said, Some(false));
+    let (status, result, why) = ended(&ran);
+    assert_eq!((status, result), ("tried", "not_run"), "{why}");
+    assert!(why.starts_with(NOT_AS_SAID), "{why}");
+    assert!(
+        !why.contains(WROTE_OUT),
+        "devflow's words, never its exploit's: {why}"
+    );
+}
+
+/// The attacker is asked for the words its exploit's failing assertion
+/// prints, a marker of its own, and told what a red run without them is.
+#[test]
+fn the_attacker_is_asked_for_the_words_its_exploit_fails_with() {
+    for said in [
+        "put a marker of your own in the assertion's message",
+        "`expect(escaped, \"devflow-hole h1: wrote outside root\")`",
+        "never a runner's own generic words",
+        "a red run confirms only when what it printed holds them",
+        "\"fails_with\": \"<the words its failing assertion prints",
+        "`exploit` is required for `tried`, with its `fails_with`,",
+    ] {
+        assert!(ASK.contains(said), "{said}: {ASK}");
+    }
+}
+
+/// An exploit keeps the words its attacker says its failing assertion
+/// prints, as given: trimmed, one line, at most 120 characters. One that
+/// says none keeps none, and is judged as before.
+#[test]
+fn an_exploit_keeps_the_words_it_says_it_fails_with() {
+    let tried = |fails_with: Value| {
+        json!({ "id": "h1", "title": "a", "severity": "medium", "status": "tried", "reason": "r",
+                "exploit": { "path": "tests/a.test.ts", "test": "t", "code": "c", "fails_with": fails_with } })
+    };
+    let said = json!({ "hypotheses": [
+        tried(json!("  devflow-hole h1: wrote outside root \n")),
+        tried(json!("Devflow-Hole  h2: as given\nand a second line")),
+        tried(json!("x".repeat(130))),
+        tried(json!("   ")),
+        tried(json!(7)),
+        tried(Value::Null),
+    ] });
+    let read = read_answer(&said.to_string()).expect("read");
+    let kept: Vec<Value> = read["hypotheses"]
+        .as_array()
+        .expect("hypotheses")
+        .iter()
+        .map(|one| one["exploit"]["fails_with"].clone())
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            json!("devflow-hole h1: wrote outside root"),
+            json!("Devflow-Hole  h2: as given"),
+            json!("x".repeat(120)),
+            Value::Null,
+            Value::Null,
+            Value::Null,
+        ]
+    );
+    let none = &read["hypotheses"][5]["exploit"];
+    assert!(none.get("fails_with").is_none(), "{none:#}");
+    assert_eq!(
+        fails_with(&read["hypotheses"][0]["exploit"]).as_deref(),
+        Some("devflow-hole h1: wrote outside root")
+    );
+}
+
+/// An exploit an earlier run kept with the words it fails with is run
+/// again held to them, read back as an answer's are.
+#[test]
+fn an_earlier_exploit_is_run_again_held_to_the_words_it_fails_with() {
+    let run = tempfile::tempdir().expect("run");
+    std::fs::create_dir_all(run.path().join("exploits/h1")).expect("folder");
+    std::fs::write(
+        run.path().join("exploits/h1/store_exploit_test.go"),
+        WRITES_OUT,
+    )
+    .expect("code");
+    let kept = |fails_with: &str| {
+        json!({ "id": "h1", "status": "tried", "title": "a write leaves its root", "class": "traversal",
+            "file": "store/store.go", "line": 4,
+            "exploit": { "path": "store/store_exploit_test.go", "test": "TestExploitWritesOutsideRoot",
+                         "saved": "exploits/h1/store_exploit_test.go", "fails_with": fails_with } })
+    };
+    let again =
+        left_open(&kept(WROTE_OUT), run.path(), "card_1", "20261121T031245Z").expect("open");
+    assert_eq!(again["exploit"]["fails_with"], WROTE_OUT, "{again:#}");
+    let long = format!("{WROTE_OUT}\n{}", "x".repeat(400));
+    let again = left_open(&kept(&long), run.path(), "card_1", "20261121T031245Z").expect("open");
+    assert_eq!(again["exploit"]["fails_with"], WROTE_OUT, "{again:#}");
+}
+
+/// A runner that shows the code around a failure prints the assertion's
+/// own line when the test breaks just before it (vitest's and jest's frame,
+/// pytest's source): the exploit's words echoed in a line of its own code
+/// are not the assertion failing. Printed by the assertion, they are.
+#[test]
+fn the_words_echoed_in_the_exploits_own_code_are_not_its_assertion_failing() {
+    let test = "a write leaves its root";
+    let words = "devflow-hole h1: wrote outside root";
+    let code = "import { expect, test } from \"vitest\";\ntest(\"a write leaves its root\", () => {\n  const kept = open(dir);\n  const wrote = kept.write(\"../out\", \"x\");\n  const at = wrote.body.path;\n  expect(escaped(at), \"devflow-hole h1: wrote outside root\").toBe(false);\n});\n";
+    let frame = "      5|   const at = wrote.body.path;\n       |                       ^\n      6|   expect(escaped(at), \"devflow-hole h1: wrote outside root\").toBe(false);\n      7| });\n";
+    let broke = format!(" FAIL  tests/store.exploit.test.ts > a write leaves its root\nTypeError: Cannot read properties of undefined (reading 'path')\n \u{276f} tests/store.exploit.test.ts:5:23\n{frame}");
+    let ran = ran_saying(Outcome::Red, &broke, test, Some((words, code)));
+    assert!(ran.reached && broke.contains(words));
+    let (status, result, why) = ended(&ran);
+    assert_eq!((status, result), ("tried", "not_run"), "{why}");
+    assert!(why.starts_with(NOT_AS_SAID), "{why}");
+    let asserted = format!(" FAIL  tests/store.exploit.test.ts > a write leaves its root\nAssertionError: devflow-hole h1: wrote outside root: expected true to be false // Object.is equality\n \u{276f} tests/store.exploit.test.ts:6:62\n{frame}");
+    let ran = ran_saying(Outcome::Red, &asserted, test, Some((words, code)));
+    assert_eq!(ended(&ran).0, "confirmed");
+    // pytest shows the failing line (`>`), then what the assertion said (`E`).
+    let python = "def test_a_write_leaves_its_root():\n    at = write(\"../out\")\n    assert not escaped(at), \"devflow-hole h1: wrote outside root\"\n";
+    let failed = "    def test_a_write_leaves_its_root():\n        at = write(\"../out\")\n>       assert not escaped(at), \"devflow-hole h1: wrote outside root\"\nE       AssertionError: devflow-hole h1: wrote outside root\nE       assert not True\n";
+    assert!(as_said(failed, words, python));
+    // A line of the code that is the words alone tells no echo apart.
+    assert!(as_said(
+        "AssertionError: devflow-hole h1: wrote outside root\n",
+        words,
+        "message = \"\"\"\ndevflow-hole h1: wrote outside root\n\"\"\"\n"
+    ));
+    assert!(!as_said("all it printed\n", words, code));
+}
+
+/// A proof's side counts red only when its exploit fails as it said: red
+/// another way shows neither the hole nor its fix, an error side. An
+/// exploit that said no words is red by its test's name, as before.
+#[test]
+fn a_proofs_side_is_red_only_when_its_exploit_fails_as_it_said() {
+    let test = "TestExploitWritesOutsideRoot";
+    let held = Some((WROTE_OUT, WRITES_OUT));
+    let failed = "    store_exploit_test.go:8: devflow-hole h1: wrote outside root: /tmp/out\n--- FAIL: TestExploitWritesOutsideRoot (0.00s)\nFAIL\n";
+    let as_said = side_of(&ran_saying(Outcome::Red, failed, test, held));
+    assert_eq!(side_result(as_said.1), "red", "{}", as_said.2);
+    let (status, result, why) = side_of(&ran_saying(Outcome::Red, PANICKED, test, held));
+    assert_eq!((status, side_result(result)), ("tried", "error"), "{why}");
+    assert!(why.starts_with(NOT_AS_SAID), "{why}");
+    assert!(!why.contains(WROTE_OUT), "{why}");
+    let before = side_of(&ran_of(Outcome::Red, PANICKED, test));
+    assert_eq!(side_result(before.1), "red", "{}", before.2);
+    let shut = side_of(&ran_saying(Outcome::Green, "ok\n", test, held));
+    assert_eq!(side_result(shut.1), "green");
+}
+
+/// A proof by time is held to its exploit's words in every run, and its
+/// runs must still agree: red as said, then red another way, is not steady.
+#[test]
+fn a_proof_by_timing_is_held_to_its_exploits_words_in_every_run() {
+    let test = "TestExploitWritesOutsideRoot";
+    let held = Some((WROTE_OUT, WRITES_OUT));
+    let failed = "    store_exploit_test.go:8: devflow-hole h1: wrote outside root: /tmp/out\n--- FAIL: TestExploitWritesOutsideRoot (0.00s)\nFAIL\n";
+    let mut printed = [failed, PANICKED].into_iter();
+    let (_, unsteady, counted) = steady(true, || {
+        let said = printed.next().expect("one more run than asked");
+        ((), ended(&ran_saying(Outcome::Red, said, test, held)))
+    });
+    assert_eq!(
+        (unsteady.0, unsteady.1, counted),
+        ("tried", "not_run", (2, 1))
+    );
+    assert!(
+        unsteady.2.contains("does not hold steady"),
+        "{}",
+        unsteady.2
+    );
+    let mut runs = 0;
+    let (_, first, counted) = steady(true, || {
+        runs += 1;
+        ((), ended(&ran_saying(Outcome::Red, PANICKED, test, held)))
+    });
+    assert_eq!((runs, counted), (1, (1, 0)), "it is not run again");
+    assert!(first.2.starts_with(NOT_AS_SAID), "{}", first.2);
+}
+
+/// An exploit that said no such words, as one an earlier run kept, is
+/// judged as before: red that names its test confirms, however it failed.
+#[test]
+fn an_exploit_that_said_no_words_is_confirmed_as_before() {
+    let run = tempfile::tempdir().expect("run");
+    std::fs::create_dir_all(run.path().join("exploits/h1")).expect("folder");
+    std::fs::write(
+        run.path().join("exploits/h1/store_exploit_test.go"),
+        WRITES_OUT,
+    )
+    .expect("code");
+    let kept = json!({ "id": "h1", "status": "confirmed", "title": "a write leaves its root", "class": "traversal",
+        "file": "store/store.go", "line": 4,
+        "exploit": { "path": "store/store_exploit_test.go", "test": "TestExploitWritesOutsideRoot",
+                     "saved": "exploits/h1/store_exploit_test.go" } });
+    let again = left_open(&kept, run.path(), "card_1", "20261121T031245Z").expect("open");
+    assert_eq!(again["exploit"]["code"], WRITES_OUT);
+    assert_eq!(fails_with(&again["exploit"]), None, "{again:#}");
+    let ran = ran_of(Outcome::Red, PANICKED, "TestExploitWritesOutsideRoot");
+    assert_eq!(ran.as_said, None);
+    assert_eq!(
+        ended(&ran),
+        ("confirmed", "confirmed", "red, naming its test".to_owned())
+    );
 }
 
 /// An exploit whose environment or build failed shows nothing of the hole,

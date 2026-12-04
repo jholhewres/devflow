@@ -1958,6 +1958,8 @@ pub fn not_run(report: &Value) -> Vec<(String, String)> {
             let said = text(&one["ran"], "reason");
             let why = if said.starts_with(crate::attack::ENV_ERROR) {
                 "env_error: its environment or build failed, not its assertion (fix stages.attack.test, or run it in the session)"
+            } else if said.starts_with(crate::attack::NOT_AS_SAID) {
+                "red, but not as its exploit said: it failed another way, before its assertion"
             } else if said.contains("stages.attack.test") {
                 "stages.attack.test is not set"
             } else if said.contains("bwrap") || said.contains("docker") {
