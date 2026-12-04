@@ -9,6 +9,8 @@
 //! person wrote, and each yes kept in consent.json with how it came. A
 //! budget is never asked: the attack runs on the person's own CLI, most
 //! often a subscription, and `stages.attack.budget` is theirs to set.
+//! The `setup` tool asks a part of it, the same way, once it wrote its
+//! files: the switch, and what devflow found for a stage the file has on.
 
 use std::ffi::OsStr;
 use std::path::Path;
@@ -35,12 +37,31 @@ pub const COMMAND: &str = "devflow setup --attack";
 /// in with, in cents: per attack, and per calendar month.
 const PREFILLED_RUN_CENTS: u64 = 500;
 const PREFILLED_MONTH_CENTS: u64 = 5_000;
-/// What the attack was asked for, as consent.json keeps it.
-const FOR: &str = "attack";
+
+/// What a question is asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    /// Before an attack: everything it needs.
+    Attack,
+    /// Once the `setup` tool wrote its files: the switch, and what devflow
+    /// found for an attack stage the file has on.
+    Setup,
+}
+
+impl Purpose {
+    /// The purpose, as consent.json keeps it with each yes.
+    pub fn word(self) -> &'static str {
+        match self {
+            Purpose::Attack => "attack",
+            Purpose::Setup => "setup",
+        }
+    }
+}
 
 /// What the attack needs from the person in a project.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wanted {
+    pub purpose: Purpose,
     /// There is no devflow.yaml: the recommended setup is written.
     pub setup: bool,
     /// devflow is off here: the file's `enabled`, devflow's switch on this
@@ -73,6 +94,25 @@ pub struct Wanted {
 }
 
 impl Wanted {
+    /// `self` as the `setup` tool asks it, once its files are written. The
+    /// setup keeps what the preset wrote, so a stage that is off stays off;
+    /// and the question is a yes or a no, so what devflow did not find, and
+    /// the targets, are no part of it.
+    pub fn for_setup(self) -> Wanted {
+        let on = !self.stage;
+        let test = self.test.filter(|found| on && found.is_some());
+        let image = self.image.filter(|image| on && !image.is_empty());
+        Wanted {
+            purpose: Purpose::Setup,
+            stage: false,
+            sandbox: self.sandbox.filter(|_| test.is_some() || image.is_some()),
+            test,
+            image,
+            targets: Vec::new(),
+            ..self
+        }
+    }
+
     /// Without these the attack does not run.
     pub fn needed(&self) -> bool {
         self.setup || self.switch || self.stage
@@ -144,7 +184,13 @@ impl Wanted {
             ));
         }
         if self.switch {
-            doing.push("switches devflow on here".to_owned());
+            doing.push(
+                match self.purpose {
+                    Purpose::Attack => "switches devflow on here",
+                    Purpose::Setup => "switches devflow on in this project on this machine",
+                }
+                .to_owned(),
+            );
         }
         if self.stage {
             doing.push("turns the attack stage on, for attacks asked by name".to_owned());
@@ -162,10 +208,20 @@ impl Wanted {
             || project.root.display().to_string(),
             |name| name.to_string_lossy().into_owned(),
         );
+        let (asking, declined) = match self.purpose {
+            Purpose::Attack => (
+                format!("devflow's attack on {name}"),
+                "declining changes nothing",
+            ),
+            Purpose::Setup => (
+                format!("devflow's setup in {name} is written"),
+                "declining leaves devflow off",
+            ),
+        };
         let mut said = vec![if doing.is_empty() {
-            format!("devflow's attack on {name} needs your answer.")
+            format!("{asking} needs your answer.")
         } else {
-            format!("devflow's attack on {name}: accepting {}.", listed(&doing))
+            format!("{asking}: accepting {}.", listed(&doing))
         }];
         match self.sandbox.as_deref() {
             Some("nothing") => {
@@ -174,7 +230,7 @@ impl Wanted {
             Some(found) => said.push(format!("Exploits run in {found}, offline.")),
             None => {}
         }
-        said.push("Nothing is committed; declining changes nothing.".to_owned());
+        said.push(format!("Nothing is committed; {declined}."));
         let mut fields = Map::new();
         if let Some(None) = &self.test {
             fields.insert(
@@ -265,6 +321,7 @@ pub fn wanted(
     };
     let open = |part: &str| !answered.contains(part);
     Ok(Wanted {
+        purpose: Purpose::Attack,
         setup,
         switch: setup || !config.enabled || !consent.made(root, Ask::Enable),
         file_off: !setup && !config.enabled,
@@ -370,6 +427,52 @@ pub fn before_attack(
                 capitalized(&wanted.summary())
             ),
         }))),
+    }
+}
+
+/// Once the `setup` tool wrote its files: where devflow is not on here, the
+/// person is asked once through the client, and their yes switches it on
+/// and writes what devflow found for the attack stage. What the yes set, or
+/// `None` when devflow was on already; or why it stays off, as a sentence:
+/// their no, which stands as it does for the attack, or a client that
+/// cannot ask. The files stay written either way: the person said yes to
+/// them in the chat.
+pub fn after_setup(server: &Server, project: &Project) -> Result<Option<Applied>, String> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let wanted = wanted(project, &server.consent, &path, false)?.for_setup();
+    if !wanted.switch {
+        return Ok(None);
+    }
+    if let Some(since) = server.person.no_stands() {
+        return Err(format!(
+            "The person said no to devflow's question {} ago, and is not asked again in this \
+             session for {} minutes.",
+            minutes(since),
+            crate::person::NO_STANDS.as_secs() / 60
+        ));
+    }
+    let (message, schema) = wanted.question(project);
+    let answer = server.ask(&message, schema);
+    if matches!(answer, Answer::Declined | Answer::Cancelled) {
+        server.person.heard_no();
+    }
+    match answer {
+        Answer::Accepted(content) => apply(
+            project,
+            &server.consent,
+            &wanted,
+            &content,
+            How::Elicitation,
+            SystemTime::now(),
+        )
+        .map(Some)
+        .map_err(|not| {
+            server.person.heard_no();
+            format!("The person's yes was not applied ({not}).")
+        }),
+        Answer::Declined => Err("The person declined devflow's question.".to_owned()),
+        Answer::Cancelled => Err("The person did not answer devflow's question.".to_owned()),
+        Answer::Unasked(why) => Err(format!("{}.", capitalized(&why))),
     }
 }
 
@@ -617,7 +720,7 @@ pub fn apply(
                 yeses: &yeses,
                 parts: &parts,
                 how,
-                asked_for: FOR,
+                asked_for: wanted.purpose.word(),
                 at,
             },
         )

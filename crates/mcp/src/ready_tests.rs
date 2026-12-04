@@ -551,3 +551,83 @@ fn a_docker_sandbox_set_with_no_image_asks_for_one() {
     assert!(schema["properties"]["image"].is_object(), "{schema}");
     assert!(message.contains("Exploits run in docker"), "{message}");
 }
+
+#[test]
+fn the_setups_question_keeps_an_attack_stage_that_is_off() {
+    let off = devpits().replace("    run: sensitive\n", "    run: off\n");
+    let (dir, project) = repo(&[
+        (".devpit/devflow/devflow.yaml", &off),
+        (
+            "package.json",
+            "{ \"devDependencies\": { \"jest\": \"29\" } }",
+        ),
+    ]);
+    let consent = Consent::at(&dir.path().join("home"));
+    let wanted = wanted(&project, &consent, OsStr::new(NOTHING), false)
+        .unwrap()
+        .for_setup();
+    assert!(wanted.switch && !wanted.stage, "{wanted:?}");
+    let (message, schema) = wanted.question(&project);
+    assert!(
+        message.contains("switches devflow on in this project on this machine"),
+        "{message}"
+    );
+    assert!(!message.contains("attack stage"), "{message}");
+    assert!(!message.to_lowercase().contains("exploit"), "{message}");
+    assert_eq!(schema["properties"], json!({}));
+    let applied = apply(
+        &project,
+        &consent,
+        &wanted,
+        &Map::new(),
+        How::Elicitation,
+        at(),
+    )
+    .unwrap();
+    assert!(applied.switched && applied.set.is_empty(), "{applied:?}");
+    let attack = config(&project).stages.attack;
+    assert_eq!(attack.run, devflow_engine::config::AttackRun::Off);
+    assert_eq!(attack.test, None);
+    let given = consent.given(&project.root);
+    assert_eq!(given.len(), 1, "{given:?}");
+    assert_eq!(
+        (given[0].what.as_str(), given[0].asked_for.as_str()),
+        ("enabled", "setup")
+    );
+}
+
+#[test]
+fn the_setups_question_reads_no_field_and_allows_no_target() {
+    // No runner devflow knows, and a target listed: the attack asks both,
+    // the setup neither.
+    let yaml = format!(
+        "{}security:\n  targets:\n    - http://127.0.0.1:8080\n",
+        devpits()
+    );
+    let (dir, project) = repo(&[(".devpit/devflow/devflow.yaml", &yaml)]);
+    let consent = Consent::at(&dir.path().join("home"));
+    let wanted = wanted(&project, &consent, OsStr::new(NOTHING), false)
+        .unwrap()
+        .for_setup();
+    let (message, schema) = wanted.question(&project);
+    assert_eq!(schema["properties"], json!({}), "{message}");
+    assert!(!message.contains("127.0.0.1"), "{message}");
+    // A reply that fills in what was not asked sets none of it.
+    apply(
+        &project,
+        &consent,
+        &wanted,
+        &answer(json!({ "test": "sh \"$DEVFLOW_EXPLOIT\"", "image": "node:22", "targets": true })),
+        How::Elicitation,
+        at(),
+    )
+    .unwrap();
+    let attack = config(&project).stages.attack;
+    assert_eq!((attack.test, attack.image), (None, None));
+    assert!(consent.confirmed_targets(&project.root).is_empty());
+    // The attack still asks them: the setup's yes answered neither.
+    let later = super::wanted(&project, &consent, OsStr::new(NOTHING), false).unwrap();
+    assert_eq!(later.test, Some(None));
+    assert_eq!(later.targets, ["http://127.0.0.1:8080"]);
+    assert!(!later.switch);
+}

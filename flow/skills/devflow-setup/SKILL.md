@@ -10,7 +10,8 @@ Set [[devflow]] up for a project through [[its MCP tools. devflow]] detects what
 (test commands, E2E tooling, the agent CLIs signed in, a Decisions key, the
 glossary and ADRs) and recommends a setup; you show the preview, ask only what
 detection left open, and write the file once the person says yes. Switching
-[[devflow]] **on** is the person's [[command in a terminal,]] never yours.
+[[devflow]] **on** is the person's [[own yes::own yes, to the one question the tool asks them or in
+a terminal,]] never yours.
 
 ## Ground rules
 
@@ -27,10 +28,12 @@ detection left open, and write the file once the person says yes. Switching
   about, the preview or the restate, is still shown as text first. Without
   one, ask as text, as shown below.
 - [[**devflow#2::**devflow]] does not commit.** The files it writes are the person's to commit.
-- **Activation is a [[command.**]] Writing the file leaves [[devflow]] off; turning it
-  [[on (`devflow config set enabled true`),]] and moving Decisions from `shadow` to
-  [[`enforce` (`devflow config set decisions.mode enforce`),]] wait for the person[[run them::
-  to run them in a terminal.]]
+- **Activation is [[a yes.**::the person's yes.**]] Writing the file leaves [[devflow]] off; [[the yes::once
+  it is written, {{tool:setup}} asks the person one question through the
+  client, and their yes to it switches devflow on. Where the client cannot
+  ask, they run `devflow setup` in a terminal. Nothing you pass a tool is
+  their yes. Moving Decisions from `shadow` to `enforce` waits for their
+  command in a terminal (`devflow config set decisions.mode enforce`).]]
 
 ## Steps
 
@@ -123,16 +126,24 @@ An answer with `"applied": false` wrote nothing: the setup changed since the
 preview the person saw (a [[`devflow config` command run,]] a key saved). Show
 them the new preview and ask again.
 
-Reply with the files [[devflow wrote (`.devflow/devflow.yaml`,]] `scripts/`,
+[[the one question::The call that writes the files then asks the person one question through
+the client, when devflow is not on here yet. Its text says what their yes does: it switches
+devflow on in this project on this machine and, when the attack stage is on,
+sets the exploit test command and the image devflow found. The answer is
+theirs alone: an argument of yours is never a yes, and after their no the
+question is not asked again for five minutes, so do not call again to ask.
+
+]]Reply with the files [[devflow wrote (`.devflow/devflow.yaml`,]] `scripts/`,
 `.gitignore` ignoring `runs/`) and any check script it removed (`remove`: one
 it wrote that no check runs) or left (`unused`: one the person changed), that
 they are theirs to commit on the default branch, and whether
-[[devflow]] is on as the tool's note says: unless the person already switched it
-on, [[**devflow]] is still off until they [[activate::run `devflow config set enabled true` in
-a terminal]]**. End the turn.
+[[devflow]] is on as the tool's note says: [[unless on::with `switched_on` true it is on,
+and nothing is left for them to run; otherwise (their no, or a client that
+cannot ask, as the note says)]] [[**devflow]] is still off until they [[activate::run
+`devflow setup` in a terminal]]**[[for the person::, the one command in `for_the_person`]]. End the turn.
 
-Done when the tool reported the files written and the reply says that
-activation waits for their [[command.]]
+Done when the tool reported the files written and the reply says [[how activation stands::whether
+devflow is on and, when it is not, the command it waits for.]]
 
 ### 5. Change one field
 
@@ -209,8 +220,9 @@ and worktrees, and the one holding it is given [[`$DEVFLOW_LOCK_POSTGRES_TEST`.]
 
 Show the before and after, ask for a yes (through the question tool when
 there is one), then call it again with `"apply": true`. `enabled` and `decisions.mode: enforce` go through the
-person's [[command,]] like activation: tell them [[which `devflow config set` to run]]
-instead of setting them.
+person's [[command,]] like activation: tell them [[which to run::which to run in a terminal
+(`devflow setup` to switch devflow on, `devflow config set decisions.mode
+enforce`)]] instead of setting them.
 
 Done when the tool reported the change written, or the reply says which [[command]]
 the change waits for.

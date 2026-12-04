@@ -52,9 +52,9 @@ the one command for it.
 
 1. `devflow setup` in the project (or ask the agent: it calls `status`, then
    `setup`, and writes only after your yes). Switching devflow on is yours:
-   `devflow config set enabled true`, on a terminal, or your yes when the
-   `attack` tool asks you through a client with MCP elicitation, which sets
-   the attack up in the same question.
+   your yes to the one question the `setup` tool asks once it wrote the
+   files, through a client with MCP elicitation (the `attack` tool asks the
+   same before it runs), or `devflow setup` on a terminal.
 2. Ask for the work: the agent briefs it (`brief`, an epic in
    `.devflow/work/`), gathers context, and plans it (`plan`) into items, each
    with its acceptance criteria — made after your yes.

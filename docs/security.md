@@ -151,6 +151,14 @@ call. A no, or a dismissed question, writes nothing and the attack does not
 run. Once answered, a part is not asked again through the client; a new
 target list is.
 
+The `setup` tool asks the same way. Once it wrote the files the person said
+yes to in the chat, and devflow is not on here, it asks **one** question,
+Accept or Decline: a yes switches devflow on in the project on this machine
+and, when the file has the attack stage on, writes the exploit test command
+and the image devflow found. It turns no stage on, asks no field and allows
+no target: those stay the attack's question. A no, or a dismissed question,
+leaves the files written and devflow off, and the answer says so.
+
 Only the person consents:
 
 - Only the client's reply to the question devflow sent counts. A tool's
@@ -183,9 +191,9 @@ Only the person consents:
   `gitdir` that names the worktree back), never from a command. Keep the
   link out of git: `.devpit` in `.gitignore` without a trailing slash, which
   ignores a link too.
-- Where the client cannot ask, the attack answers with one command for the
-  person, which does the same on a terminal with one yes (and a second for
-  targets):
+- Where the client cannot ask, the `setup` tool answers with one command
+  for the person, `devflow setup`, and the attack with one of its own, which
+  does the same on a terminal with one yes (and a second for targets):
 
 ```sh
 devflow setup --attack                       # what was found, shown, one yes

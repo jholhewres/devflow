@@ -1,8 +1,9 @@
 //! `status`, `setup` and `set`: the project's state with what was detected,
 //! a setup previewed and applied, and one field changed. Switching devflow
-//! on and moving Decisions to `enforce` are the person's: in a terminal, or
-//! by their own answer to the question the `attack` tool asks them through
-//! the client.
+//! on and moving Decisions to `enforce` are the person's: in a terminal, or,
+//! for the switch, by their own answer to the question the `setup` tool asks
+//! them through the client once it wrote its files, as the `attack` tool
+//! asks before it runs.
 
 use std::path::Path;
 
@@ -17,8 +18,9 @@ use super::{offered, Offered};
 use crate::project::{self, Project};
 use crate::server::Server;
 
-/// The command that switches devflow on, which only the person runs.
-pub const ENABLE: &str = "devflow config set enabled true";
+/// The one command that sets devflow up and switches it on, which only the
+/// person runs: on a terminal, where the client cannot ask them.
+pub const SWITCH_ON: &str = "devflow setup";
 /// The command that moves Decisions to enforce.
 pub const ENFORCE: &str = "devflow config set decisions.mode enforce";
 
@@ -43,9 +45,9 @@ pub fn next_step(state: &State, switched_on: bool, active: bool) -> String {
         State::Missing => "`setup` previews one".to_owned(),
         State::Invalid(..) => "`set` fixes the field the error names".to_owned(),
         State::Valid(..) => format!(
-            "the person switches it on: the `attack` tool asks them when this client can ask \
-             (MCP elicitation); else they run `{}` or `{ENABLE}` in a terminal",
-            crate::ready::COMMAND
+            "the person switches it on: `{SWITCH_ON}` in a terminal asks them once; where this \
+             client can ask (MCP elicitation), so does the `setup` tool once it applied, and \
+             the `attack` tool before it runs"
         ),
     }
 }
@@ -132,10 +134,9 @@ pub fn status_of(project: &Project, server: &Server) -> Value {
                 format!(
                     "devflow is set up here but not switched on. devflow.yaml's `enabled` is the \
                      file's switch (devpit's click writes it); devflow's own is kept on this \
-                     machine, and only the person sets it: by their answer when the `attack` \
-                     tool asks them through the client, or with `{}` or `{ENABLE}` in a \
-                     terminal. No tool argument does it for them.",
-                    crate::ready::COMMAND
+                     machine, and only the person sets it: by their answer when the `setup` \
+                     or the `attack` tool asks them through the client, or with `{SWITCH_ON}` \
+                     in a terminal. No tool argument does it for them."
                 )
             });
             [waiting, unread_note(&unread)]
@@ -182,25 +183,34 @@ pub fn unseen(shown: Option<&Proposal>, now: &Proposal) -> Option<String> {
     })
 }
 
-/// What a written proposal leaves to the person, said as the commands to run.
+/// What a written proposal leaves to the person, said as the commands to
+/// run. After a setup the switch is left only while devflow is off here:
+/// the person's yes to the tool's question leaves nothing of it.
 fn waiting(proposal: &Proposal, switched_on: bool, after_setup: bool) -> Vec<String> {
     let mut asks = proposal.asks.clone();
-    if after_setup && !switched_on && !asks.contains(&Ask::Enable) {
-        asks.push(Ask::Enable);
+    if after_setup {
+        asks.retain(|ask| *ask != Ask::Enable);
+        if !switched_on {
+            asks.insert(0, Ask::Enable);
+        }
     }
     asks.iter()
         .map(|ask| match ask {
-            Ask::Enable => ENABLE.to_owned(),
+            Ask::Enable => SWITCH_ON.to_owned(),
             Ask::Enforce => ENFORCE.to_owned(),
         })
         .collect()
 }
 
-pub fn applied_note(switched_on: bool, waiting: &[String]) -> String {
-    let on = if switched_on {
-        "devflow is on here.".to_owned()
-    } else {
-        format!("devflow stays off until the person runs `{ENABLE}` in a terminal.")
+/// What an applied setup says: the files written, and the switch, which is
+/// on, or `off` with why the person's yes did not come.
+pub fn applied_note(off: Option<&str>, waiting: &[String]) -> String {
+    let on = match off {
+        None => "devflow is on here.".to_owned(),
+        Some(why) => format!(
+            "{why} devflow stays off until the person runs `{SWITCH_ON}` in a terminal, which \
+             asks them once."
+        ),
     };
     let enforce = if waiting.iter().any(|one| one == ENFORCE) {
         format!(" Decisions stays in shadow until the person runs `{ENFORCE}`.")
@@ -268,13 +278,20 @@ pub fn setup(server: &Server, params: Value) -> Result<Value, String> {
     } else {
         setup::preview(&project.root, &planned)
     };
-    let switched_on = server.consent.made(&project.root, Ask::Enable);
+    // The files are written: the switch is the person's own answer, asked
+    // through the client. Nothing in this call's arguments is one.
+    let switch = apply.then(|| crate::ready::after_setup(server, &project));
+    let switched_on = matches!(switch, Some(Ok(_)));
+    let off = match &switch {
+        Some(Err(why)) => Some(why.as_str()),
+        _ => None,
+    };
     let waiting = if apply {
         waiting(&proposal, switched_on, true)
     } else {
         Vec::new()
     };
-    Ok(json!({
+    let mut said = json!({
         "applied": apply,
         "preset": word,
         "yaml": proposal.yaml,
@@ -291,7 +308,7 @@ pub fn setup(server: &Server, params: Value) -> Result<Value, String> {
         "asks": proposal.asks,
         "for_the_person": waiting,
         "note": match (apply, moved) {
-            (true, _) => applied_note(switched_on, &waiting),
+            (true, _) => applied_note(off, &waiting),
             (false, Some(why)) => format!(
                 "Nothing was written: {why}. This is the setup now: show it, and apply once the \
                  person says yes to it."
@@ -300,7 +317,14 @@ pub fn setup(server: &Server, params: Value) -> Result<Value, String> {
                 person said yes to this preview."
                 .to_owned(),
         },
-    }))
+    });
+    if apply {
+        said["switched_on"] = json!(switched_on);
+    }
+    if let Some(Ok(Some(answered))) = &switch {
+        said["asked"] = answered.to_json();
+    }
+    Ok(said)
 }
 
 pub fn set(server: &Server, params: Value) -> Result<Value, String> {
@@ -350,7 +374,7 @@ pub fn set(server: &Server, params: Value) -> Result<Value, String> {
     } else {
         format!(
             " Switching devflow on and moving Decisions to enforce are never written by a tool: \
-             the person runs `{ENABLE}` or `{ENFORCE}` in a terminal."
+             the person runs `{SWITCH_ON}` or `{ENFORCE}` in a terminal."
         )
     };
     Ok(json!({
