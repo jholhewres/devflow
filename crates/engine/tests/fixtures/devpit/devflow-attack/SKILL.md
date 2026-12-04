@@ -52,7 +52,9 @@ what it showed of its own: how each run ended and the end of what it
 printed, as data. It rewrites an exploit that was wrong, which runs again
 (the hypothesis says `round: 2` and keeps its first try under `tries`),
 names the control that stopped it, or leaves it. The answer's `feedback`
-counts them. A second turn that fails or refuses leaves the first round as
+counts them. A green run with no control named, or one that names no file
+at HEAD, is not reproduced (`refutation: run`): the next attack is told to
+try it another way, and it is never refuted before. A second turn that fails or refuses leaves the first round as
 it was; `stages.attack.feedback: off` switches it off.
 
 The call may first ask the person, through your client, what the attack

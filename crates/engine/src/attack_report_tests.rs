@@ -1269,3 +1269,77 @@ fn a_hole_carried_stays_in_its_family_and_keeps_its_draft() {
         "{files:?}"
     );
 }
+
+/// A refutation a green run alone made is not reproduced: the JSON says
+/// so of the hypothesis (`refutation`), never that the hole is not there,
+/// and the markdown lists it apart from the refuted, by id, class, place
+/// and estimated severity, in devflow's words. Each hypothesis says the
+/// round it stands from and how its earlier tries ended, and the JSON
+/// gives the second turns' numbers; none of the attacker's words with
+/// them.
+#[test]
+fn a_hypothesis_not_reproduced_is_listed_apart_with_its_estimate() {
+    let mut report = report();
+    report["in_repo"] = json!(["src/fetch.ts", "src/b.ts"]);
+    let two = &mut report["hypotheses"][1];
+    two["class"] = json!("ssrf");
+    two["severity"] = json!("info");
+    two["estimated_severity"] = json!("high");
+    two["refutation"] = json!("run");
+    two["control_said"] = json!(SAID[0]);
+    report["hypotheses"][0]["round"] = json!(2);
+    report["hypotheses"][0]["tries"] = json!([{ "round": 1,
+        "ran": { "result": "refuted", "tail": SAID[1] }, "exploit": { "code": SAID[2] } }]);
+    report["counts"]["not_reproduced"] = json!(1);
+    report["feedback"] = json!({ "asked": 2, "rewritten": 1, "controls_named": 0, "left": 1,
+        "dropped": 0, "said": SAID[3] });
+    let shown = json_of(&report, &Known::of(&report));
+    let two = &shown["hypotheses"][1];
+    assert_eq!(two["refutation"], "run", "{shown:#}");
+    assert_eq!(two["status"], "refuted");
+    assert_eq!(two["estimated_severity"], "high");
+    let impact = two["impact"].as_str().expect("impact");
+    assert!(
+        impact.starts_with("Not reproduced: its exploit ran green"),
+        "{impact}"
+    );
+    assert_eq!(shown["counts"]["not_reproduced"], 1);
+    assert_eq!(shown["hypotheses"][0]["round"], 2);
+    assert_eq!(
+        shown["hypotheses"][0]["tries"],
+        json!([{ "round": 1, "result": "refuted" }])
+    );
+    assert_eq!(shown["hypotheses"][1]["round"], 1);
+    assert_eq!(
+        shown["feedback"],
+        json!({ "asked": 2, "rewritten": 1, "controls_named": 0, "left": 1, "dropped": 0 })
+    );
+    let md = markdown(&report, &Known::of(&report));
+    let apart = md
+        .split("## Not reproduced\n")
+        .nth(1)
+        .expect("listed apart")
+        .split(['#', '|'])
+        .next()
+        .unwrap_or_default();
+    assert!(
+        apart.contains(
+            "- h2 ssrf at `src/b.ts:3`, est. high: its exploit ran green; the control named is no file at HEAD."
+        ),
+        "{md}"
+    );
+    assert!(!apart.contains("h1"), "{apart}");
+    assert!(md.contains("on its second try"), "{md}");
+    let json_text = shown.to_string();
+    for leak in LEAKS {
+        assert!(!md.contains(leak) && !json_text.contains(leak), "{leak}");
+    }
+    report["hypotheses"][1]["refutation"] = json!("control");
+    let md = markdown(&report, &Known::of(&report));
+    assert!(!md.contains("## Not reproduced"), "{md}");
+    report["hypotheses"][1]["refutation"] = json!("run, trust me");
+    assert_eq!(
+        json_of(&report, &Known::of(&report))["hypotheses"][1]["refutation"],
+        Value::Null
+    );
+}

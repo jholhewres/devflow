@@ -52,6 +52,8 @@ pub fn of_report(report: &Value) -> Value {
         "env_error": report["counts"]["env_error"].as_u64().unwrap_or_default(),
         "env_repeated": crate::attack::env_repeated(report),
         "env_held": report["counts"]["env_held"].as_u64().unwrap_or_default(),
+        // Of the refuted, those a green run alone refuted, no control named.
+        "not_reproduced": report["counts"]["not_reproduced"].as_u64().unwrap_or_default(),
         "wall_ms": report["profile"]["total_ms"].as_u64(),
         "cost_per_confirmed": (confirmed > 0).then(|| cost / confirmed as f64),
         "missed_by_review": missed,
@@ -161,7 +163,8 @@ pub fn project(runs: &[Value], run_on: AttackRun) -> Value {
     let mut said = json!({
         "runs": runs.len(), "cost_usd": cost, "duration_ms": sum("duration_ms"),
         "tried": sum("tried"), "confirmed": confirmed, "refuted": sum("refuted"),
-        "not_run": sum("not_run"), "missed_by_review": sum("missed_by_review"),
+        "not_run": sum("not_run"), "not_reproduced": sum("not_reproduced"),
+        "missed_by_review": sum("missed_by_review"),
         "cost_per_confirmed": (confirmed > 0).then(|| cost / confirmed as f64),
     });
     if let Some(suggested) = suggestion(runs.len(), confirmed, sum("missed_by_review"), run_on) {

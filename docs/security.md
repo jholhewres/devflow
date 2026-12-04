@@ -298,6 +298,10 @@ reads no status from it. The attacker answers each one way of three:
   itself: a control named for a run that did not end green (red another
   way, stopped by its environment or build) is dropped, and the hypothesis
   holds what it held. A refutation that names no control changes nothing.
+  A control counts only when it names a file of the checkout at HEAD (the
+  file, with a `:line`, a symbol or an anchor after it if said); one that
+  names none is kept apart as `control_said` and is no control named, in
+  either turn.
 - **leave it**: it stays as its run left it.
 
 Nothing else of a hypothesis changes, and no new hypothesis is taken in
@@ -328,8 +332,17 @@ devflow config set stages.attack.feedback off
 |---|---|---|
 | `confirmed` | the exploit test failed as the hypothesis said, in the sandbox or in the session's recorded run | holds the item when its severity is in `block_on`, until proven; its test must then stay green |
 | `refuted` | the exploit ran and the hole is not there, or the attacker found the control that stops it | holds nothing; not tried again while no code in its path changed (`refuted_before`) |
+| `refuted`, `refutation: run` | not reproduced: the exploit ran green and no control that stops it was named | holds nothing, its severity at `info` with its estimate apart; listed to the next attack under "Not reproduced before", to try another way, never as refuted before |
 | `tried` | an exploit test is written but no sandbox ran it, with why | followed up: the session runs it and records it with `run` and `verified` |
 | `not_run` | the attacker could not try it here, with why (no target, a destructive step) | followed up, holds nothing |
+
+A refuted hypothesis says what refuted it in `refutation`: `control`, a
+control named (after a green run, or the attacker reading the code), or
+`run`, a green run alone. The reports list the second kind apart as not
+reproduced, with its estimated severity, and count it as `not_reproduced`
+(also in the ledger's metrics); attack-report.json gives each hypothesis
+its `refutation`, its `round` and its earlier `tries` (each round's
+result), and the second turns' `feedback` counts.
 
 Each run of an exploit is kept on its hypothesis as `verified`: its
 result, who ran it (`sandbox` or `session`), the test and the path it ran,
@@ -770,7 +783,8 @@ only as the same hole (below); anything else said there leaves it carried. A hol
 brought back by an older run that confirmed it, unless a run newer still
 showed it again. A hole once confirmed is run again, carried with why, or
 shown shut by a green run: it never leaves the lineage.
-What the newest earlier attack refuted, and what it carried as refuted, is
+What the newest earlier attack refuted with a control named (or read in
+the code), and what it carried as refuted, is
 read against the files whose code changed since its head, work not
 committed yet included: one stands while
 neither its file nor its control changed (one with no control named, only

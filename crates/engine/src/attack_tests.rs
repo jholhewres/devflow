@@ -2243,7 +2243,7 @@ fn a_rewritten_exploit_keeps_its_first_try_and_a_green_run_gains_its_control() {
         { "id": "h3", "status": "not_run", "reason": "it needs the running store" },
     ] });
     let taken = second_answer_taken(&hypotheses, &answer);
-    let (rewrote, controls) = second_answer_kept(&mut hypotheses, &taken);
+    let (rewrote, controls) = second_answer_kept(&mut hypotheses, &taken, &|_| true);
     assert_eq!((rewrote, controls), (vec!["h1".to_owned()], 1));
 
     let again = &hypotheses[0];
@@ -2310,7 +2310,10 @@ fn a_control_named_for_a_run_that_did_not_end_green_refutes_nothing() {
             "{why}"
         );
     }
-    assert_eq!(second_answer_kept(&mut hypotheses, &taken), (Vec::new(), 0));
+    assert_eq!(
+        second_answer_kept(&mut hypotheses, &taken, &|_| true),
+        (Vec::new(), 0)
+    );
     assert_eq!(hypotheses, first);
     assert_eq!(verdict_of(&hypotheses), "request_changes");
 }
@@ -2336,7 +2339,7 @@ fn a_control_named_changes_no_status() {
         )],
         dropped: Vec::new(),
     };
-    second_answer_kept(&mut hypotheses, &taken);
+    second_answer_kept(&mut hypotheses, &taken, &|_| true);
     assert_eq!(hypotheses[0]["status"], status, "{:#}", hypotheses[0]);
     assert_eq!(hypotheses[0]["control"], "store/guard.go");
 }
@@ -2780,4 +2783,189 @@ fn a_second_answer_is_taken_into_the_run_and_its_turn_counted_with_the_first() {
             .starts_with("h2: "),
         "{attacker:#}"
     );
+}
+
+/// A refuted hypothesis says what refuted it: a green run alone, its
+/// attacker naming no control (`run`, not reproduced), or a control named,
+/// by the attacker reading the code or after a green run (`control`). The
+/// one not reproduced keeps its estimate apart as any refuted one, and is
+/// counted, in the report and its metrics. Run again to `tried`, a
+/// hypothesis is refuted by nothing.
+#[test]
+fn a_green_run_with_no_control_named_is_not_reproduced() {
+    let green = shown_by_sandbox("h1", Outcome::Green, GO_GREEN, Some(WROTE_OUT));
+    assert_eq!(green["ran"]["result"], "refuted", "{green:#}");
+    let mut named = shown_by_sandbox("h2", Outcome::Green, GO_GREEN, Some(WROTE_OUT));
+    named["control"] = json!("store/guard.go");
+    let read = json!({ "id": "h3", "title": "a read", "status": "refuted", "severity": "high",
+        "reason": "the guard resolves first", "control": "" });
+    let session = json!({ "id": "h4", "title": "a session run", "status": "refuted",
+        "severity": "medium", "control": "",
+        "verified": { "result": "refuted", "by": "session", "evidence": "green" } });
+    let unsettled = shown_by_sandbox("h5", Outcome::Red, PANICKED, Some(WROTE_OUT));
+    let mut report = json!({ "hypotheses": [green, named, read, session, unsettled] });
+    settled(&mut report, &[Severity::High]);
+    let refutations: Vec<Value> = report["hypotheses"]
+        .as_array()
+        .expect("hypotheses")
+        .iter()
+        .map(|one| one["refutation"].clone())
+        .collect();
+    assert_eq!(
+        refutations,
+        [
+            json!("run"),
+            json!("control"),
+            json!("control"),
+            json!("run"),
+            Value::Null
+        ],
+        "{report:#}"
+    );
+    let not_reproduced = &report["hypotheses"][0];
+    assert_eq!(not_reproduced["status"], "refuted");
+    assert_eq!(not_reproduced["severity"], "info");
+    assert_eq!(not_reproduced["estimated_severity"], "high");
+    assert_eq!(report["counts"]["refuted"], 4);
+    assert_eq!(report["counts"]["not_reproduced"], 2);
+    assert_eq!(report["metrics"]["not_reproduced"], 2);
+    assert_eq!(report["verdict"], "approve");
+
+    report["hypotheses"][0]["status"] = json!("tried");
+    settled(&mut report, &[Severity::High]);
+    assert!(
+        report["hypotheses"][0].get("refutation").is_none(),
+        "{:#}",
+        report["hypotheses"][0]
+    );
+    assert_eq!(report["counts"]["not_reproduced"], 1);
+}
+
+/// Only a refutation with its control named is listed as refuted before;
+/// one a green run alone refuted is listed apart as not reproduced, by its
+/// run and id with its estimated severity, to be tried another way. An
+/// older report, which says no `refutation`, is read by the same rule, and
+/// what it carried counts only with a control named.
+#[test]
+fn a_not_reproduced_hypothesis_is_not_listed_as_refuted_before() {
+    let mut green = shown_by_sandbox("h1", Outcome::Green, GO_GREEN, Some(WROTE_OUT));
+    green["control"] = json!("");
+    let mut named = shown_by_sandbox("h2", Outcome::Green, GO_GREEN, Some(WROTE_OUT));
+    named["control"] = json!("store/guard.go");
+    let mut report =
+        json!({ "run": "20261201T000000Z", "head": "he4d", "hypotheses": [green, named] });
+    settled(&mut report, &[Severity::High]);
+    let refuted = still_refuted(Some(&report), Since::Earlier(&[]));
+    let ids: Vec<&str> = refuted
+        .iter()
+        .filter_map(|one| one["id"].as_str())
+        .collect();
+    assert_eq!(ids, ["h2"], "{refuted:#?}");
+    assert_eq!(refuted[0]["refutation"], "control");
+    let listed = not_reproduced_before(Some(&report));
+    assert_eq!(listed.len(), 1, "{listed:#?}");
+    assert_eq!(listed[0]["run"], "20261201T000000Z");
+    assert_eq!(listed[0]["id"], "h1");
+    assert_eq!(listed[0]["severity"], "high", "its estimate");
+    assert_eq!(listed[0]["file"], "store/store.go");
+
+    // An older report: the same rule read from how each was refuted.
+    let mut older = report.clone();
+    for one in older["hypotheses"].as_array_mut().expect("hypotheses") {
+        one.as_object_mut().expect("object").remove("refutation");
+    }
+    let ids: Vec<String> = still_refuted(Some(&older), Since::Earlier(&[]))
+        .iter()
+        .map(|one| text(one, "id"))
+        .collect();
+    assert_eq!(ids, ["h2"]);
+    assert_eq!(not_reproduced_before(Some(&older)).len(), 1);
+
+    // What a report carried: one said refuted by its control, or an older
+    // one with a control named; not an older one with none.
+    let carried = json!({ "run": "20261202T000000Z", "hypotheses": [], "refuted_before": [
+        { "title": "kept", "file": "a.rs", "control": "", "refutation": "control", "run": "r1", "id": "h1" },
+        { "title": "older, named", "file": "b.rs", "control": "b.rs", "run": "r1", "id": "h2" },
+        { "title": "older, none named", "file": "c.rs", "control": "", "run": "r1", "id": "h3" },
+    ] });
+    let ids: Vec<String> = still_refuted(Some(&carried), Since::Earlier(&[]))
+        .iter()
+        .map(|one| text(one, "id"))
+        .collect();
+    assert_eq!(ids, ["h1", "h2"]);
+}
+
+/// A control counts only when it names a file of the checkout at HEAD, as
+/// the attacker writes one: the file, with or without `./`, a `:line`, a
+/// symbol or an anchor. One that names no file is no control named: the
+/// green run alone refuted it, so it is not reproduced, and what the
+/// attacker said is kept apart. In a second answer it is not counted.
+#[test]
+fn a_control_that_names_no_file_at_head_is_no_control_named() {
+    for said in [
+        "store/guard.go",
+        "./store/guard.go",
+        "store/guard.go:12",
+        "store/guard.go:12-20",
+        "store/guard.go:resolve",
+        "store/guard.go::resolve",
+        "store/guard.go#L12",
+        "`store/guard.go`",
+        "store/guard.go (resolve)",
+    ] {
+        assert_eq!(control_file(said), "store/guard.go", "{said}");
+    }
+    let at_head = |file: &str| file == "store/guard.go";
+    let with_control = |id: &str, control: &str| {
+        let mut one = shown_by_sandbox(id, Outcome::Green, GO_GREEN, Some(WROTE_OUT));
+        one["control"] = json!(control);
+        one
+    };
+    let mut hypotheses = vec![
+        with_control("h1", "store/guard.go:12"),
+        with_control("h2", "the url guard"),
+        with_control("h3", "../outside/guard.go"),
+        with_control("h4", ""),
+    ];
+    controls_at_head(&mut hypotheses, &at_head);
+    assert_eq!(hypotheses[0]["control"], "store/guard.go:12");
+    assert!(hypotheses[0].get("control_said").is_none());
+    for at in [1, 2] {
+        assert_eq!(hypotheses[at]["control"], "", "{:#}", hypotheses[at]);
+        assert!(hypotheses[at]["control_said"].is_string());
+    }
+    assert!(hypotheses[3].get("control_said").is_none());
+    let mut report = json!({ "hypotheses": hypotheses });
+    settled(&mut report, &[Severity::High]);
+    let refutations: Vec<Value> = report["hypotheses"]
+        .as_array()
+        .expect("hypotheses")
+        .iter()
+        .map(|one| one["refutation"].clone())
+        .collect();
+    assert_eq!(
+        refutations,
+        [json!("control"), json!("run"), json!("run"), json!("run")]
+    );
+
+    // Named in a second answer, a control that is no file is not taken.
+    let mut shown = vec![shown_by_sandbox(
+        "h1",
+        Outcome::Green,
+        GO_GREEN,
+        Some(WROTE_OUT),
+    )];
+    let answer = json!({ "hypotheses": [
+        { "id": "h1", "status": "refuted", "reason": "it is guarded", "control": "src/nowhere.go" },
+    ] });
+    let taken = second_answer_taken(&shown, &answer);
+    assert_eq!(
+        second_answer_kept(&mut shown, &taken, &at_head),
+        (Vec::new(), 0)
+    );
+    assert_eq!(shown[0]["control"], "", "{:#}", shown[0]);
+    assert_eq!(shown[0]["control_said"], "src/nowhere.go");
+    let mut report = json!({ "hypotheses": shown });
+    settled(&mut report, &[Severity::High]);
+    assert_eq!(report["hypotheses"][0]["refutation"], "run");
 }

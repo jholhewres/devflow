@@ -385,6 +385,11 @@ fn with_feedback_off_or_nothing_to_show_no_second_turn_is_started() {
         "refuted",
         "as the first round left it"
     );
+    assert_eq!(
+        switched_off.hypothesis(0)["refutation"],
+        "run",
+        "green in the sandbox, no control named: not reproduced"
+    );
     let on = sandboxed("").expect("found above");
     let confirmed = attacked(
         &[Turn::Answers(json!([tried("h1", FAILS_AS_SAID)])), again()],

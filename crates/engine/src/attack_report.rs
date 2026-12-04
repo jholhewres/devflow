@@ -542,6 +542,20 @@ fn lowered(sentence: &str) -> String {
     })
 }
 
+/// How [`impact_of`] and [`fix_of`] take a refuted hypothesis that a green
+/// run alone refuted, no control named: not reproduced, never shut.
+const NOT_REPRODUCED: &str = "not_reproduced";
+
+/// Why a hypothesis is not reproduced, in devflow's words: its run ended
+/// green and its attacker named no control, or one that is no file at HEAD.
+fn not_reproduced_why(one: &Value) -> &'static str {
+    if one["control_said"].is_string() || one["control_not_at_head"] == true {
+        "its exploit ran green; the control named is no file at HEAD"
+    } else {
+        "its exploit ran green; no control was named"
+    }
+}
+
 /// What a hypothesis of `class` lets an attacker do, as its `status` allows
 /// saying it: only a confirmed one is said to be there. A class devflow
 /// does not name is said in the words of the one nearest it ([`worded_as`]).
@@ -551,6 +565,8 @@ fn impact_of(class: &str, status: &str, one: &Value) -> String {
     let other = class == "other";
     match status {
         "confirmed" => impact.to_owned(),
+        NOT_REPRODUCED if other => format!("Not reproduced: {}. What it would let an attacker do is in the run's attack.json.", not_reproduced_why(one)),
+        NOT_REPRODUCED => format!("Not reproduced: {}. Were it there, {}", not_reproduced_why(one), lowered(impact)),
         "refuted" if other => "Refuted: the hole is not there. What it would have let an attacker do is in the run's attack.json.".to_owned(),
         "refuted" => format!("Refuted: the hole is not there. Were it there, {}", lowered(impact)),
         _ if other => "Not confirmed: no exploit test showed it. What it would let an attacker do is in the run's attack.json.".to_owned(),
@@ -563,6 +579,9 @@ fn impact_of(class: &str, status: &str, one: &Value) -> String {
 /// named ([`CAUSES`]), as a family's, else its class's.
 fn fix_of(class: &str, status: &str, one: &Value) -> &'static str {
     match status {
+        NOT_REPRODUCED => {
+            "Nothing shown to fix: try it another way, or name the control that stops it."
+        }
         "refuted" => "Nothing to fix: what stops it is in the run's attack.json.",
         _ => cause_of(one["cause"].as_str().unwrap_or_default())
             .and_then(|cause| cause_fix(cause, worded_as(class, one)))
@@ -885,11 +904,30 @@ fn proof_kind(one: &Value) -> Value {
 fn shown(one: &Value, known: &Known) -> Value {
     let class = class_of(&one["class"]);
     let status = one_of(&one["status"], &STATUSES);
-    let said = status.as_str().unwrap_or("not_run");
+    let refutation = one_of(&one["refutation"], &["run", "control"]);
+    let said = match status.as_str() {
+        Some("refuted") if refutation == "run" => NOT_REPRODUCED,
+        Some(status) => status,
+        None => "not_run",
+    };
     let proof = &one["proof"];
     let timing = &one["verified"]["timing"];
+    // Its earlier tries, by round and how each run ended: the second turn
+    // rewrote the exploit that stands.
+    let tries: Vec<Value> = one["tries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|tried| {
+            json!({ "round": tried["round"].as_u64().filter(|round| *round == 1),
+                "result": one_of(&tried["ran"]["result"], &["confirmed", "refuted", "not_run"]) })
+        })
+        .collect();
     json!({
-        "id": id_of(&one["id"]), "status": status,
+        "id": id_of(&one["id"]), "status": status, "refutation": refutation,
+        "control_not_at_head": (refutation == "run" && one["control_said"].is_string()).then_some(true),
+        "round": if one["round"] == 2 { 2 } else { 1 },
+        "tries": (!tries.is_empty()).then_some(tries),
         "severity": one_of(&one["severity"], &SEVERITIES),
         "estimated_severity": one_of(&one["estimated_severity"], &SEVERITIES),
         "class": class, "class_said": class_said(&one["class_said"], &class),
@@ -1231,6 +1269,7 @@ pub fn json_of(report: &Value, known: &Known) -> Value {
         "run_again": report["run_again"].as_u64(),
         "run_again_cap": report["run_again_cap"].as_u64(),
         "run_again_capped": report["run_again_capped"].as_u64(),
+        "feedback": feedback_shown(&report["feedback"]),
         "carried": carried(report, known),
         "hypotheses": hypotheses(report, known),
         "families": families(report, known),
@@ -1240,6 +1279,20 @@ pub fn json_of(report: &Value, known: &Known) -> Value {
             "rest": scanned(report, known, false),
         },
     })
+}
+
+/// The second turns' numbers, as devflow counted them: how many
+/// hypotheses were shown again, and what their attackers answered of them.
+fn feedback_shown(feedback: &Value) -> Value {
+    if !feedback.is_object() {
+        return Value::Null;
+    }
+    let keys = ["asked", "rewritten", "controls_named", "left", "dropped"];
+    Value::Object(
+        keys.iter()
+            .map(|key| ((*key).to_owned(), json!(feedback[*key].as_u64())))
+            .collect(),
+    )
 }
 
 /// The scanner findings the attack called reachable, or the rest: the
@@ -1299,8 +1352,15 @@ fn ran_by(one: &Value) -> String {
     };
     let ran = match text(one, "status") {
         "confirmed" => format!("confirmed by {by}"),
+        "refuted" if one["refutation"] == "run" => format!("green in {by}, not reproduced"),
         "refuted" => format!("refuted by {by}"),
         _ => return "not run by devflow".to_owned(),
+    };
+    // Its exploit as its attacker wrote it again, once shown its first run.
+    let ran = if one["round"] == 2 {
+        format!("{ran}, on its second try")
+    } else {
+        ran
     };
     // A proof by time is read over several runs, and trusted less.
     match (text(one, "proof_kind"), one["timing"]["runs"].as_u64()) {
@@ -1330,6 +1390,26 @@ fn severity_cell(one: &Value) -> String {
 /// report's own: an attacker's hypothesis, named by the id it gave it.
 fn merged_in(gone: &Value, run: &str) -> bool {
     gone["said_as"].is_string() && gone["run"] == run
+}
+
+/// Each hypothesis a green run alone refuted, one line each: its id, class,
+/// place and estimated severity, and why it is not reproduced.
+fn not_reproduced_lines(shown: &[Value]) -> String {
+    shown
+        .iter()
+        .filter(|one| one["refutation"] == "run")
+        .map(|one| {
+            format!(
+                "- {} {} at `{}:{}`, est. {}: {}.\n",
+                cell(&one["id"]),
+                cell(&one["class"]),
+                cell(&one["file"]),
+                one["line"].as_u64().unwrap_or(1),
+                cell(&one["estimated_severity"]),
+                not_reproduced_why(one),
+            )
+        })
+        .collect()
 }
 
 /// Each hypothesis that took in what earlier runs kept, one line each: how
@@ -1470,8 +1550,13 @@ pub fn markdown(report: &Value, known: &Known) -> String {
     } else {
         String::new()
     };
+    // Of the refuted, those a green run alone refuted.
+    let not_reproduced_said = match counts["not_reproduced"].as_u64() {
+        Some(count) if count > 0 => format!(" ({count} not reproduced)"),
+        _ => String::new(),
+    };
     let mut out = format!(
-        "# Attack report: {}\n\nRun {}, {mode}{}..{}. Verdict: **{}**. {} confirmed, {} refuted, {} tried, {} not run{carried_said}.\n",
+        "# Attack report: {}\n\nRun {}, {mode}{}..{}. Verdict: **{}**. {} confirmed, {} refuted{not_reproduced_said}, {} tried, {} not run{carried_said}.\n",
         text(report, "item"),
         text(report, "run"),
         text(report, "base").chars().take(12).collect::<String>(),
@@ -1611,6 +1696,11 @@ pub fn markdown(report: &Value, known: &Known) -> String {
     if !here.is_empty() {
         out.push_str("\n### Merged in this run\n\nAnother attacker's hypothesis at the same place, or one an attacker named again of a hole run again: each by the number its attacker gave it, not this report's ids.\n\n");
         out.push_str(&here);
+    }
+    let not_reproduced = not_reproduced_lines(&shown);
+    if !not_reproduced.is_empty() {
+        out.push_str("\n## Not reproduced\n\nRefuted by a green run of its exploit alone, no control that stops it named: the run did not show the hole, which may still be there. The next attack may try each again.\n\n");
+        out.push_str(&not_reproduced);
     }
     let carried = carried(report, known);
     if !carried.is_empty() {
