@@ -1435,7 +1435,7 @@ fn a_scanner_finding_is_called_reachable_or_not_and_the_reachable_stand_apart() 
     assert_eq!(scanner[1]["reachable"], false);
     assert_eq!(
         attack::summary(&done)["scanner"],
-        json!({ "reachable": 1, "rest": 1 })
+        json!({ "reachable": 1, "rest": 1, "not_assessed": 0, "left_out": 0 })
     );
     let markdown = devflow_engine::attack_report::markdown(&done.report, &Default::default());
     let reachable = markdown
@@ -1451,6 +1451,94 @@ fn a_scanner_finding_is_called_reachable_or_not_and_the_reachable_stand_apart() 
     let json = devflow_engine::attack_report::json_of(&done.report, &Default::default());
     assert_eq!(json["scanner"]["reachable"][0]["package"], "example-parser");
     assert_eq!(json["scanner"]["rest"][0]["rule"], "GO-2099-0002");
+}
+
+/// A scanner finding the attacker said nothing of is not assessed, told apart
+/// from one it called unreachable; the JSON and the tool's summary say how
+/// many were past what one attack is given.
+#[cfg(unix)]
+#[test]
+fn a_scanner_finding_nobody_assessed_is_told_from_one_not_reachable() {
+    use std::time::{Duration, SystemTime};
+    let dir = tempfile::tempdir().expect("dir");
+    let root = dir.path().canonicalize().expect("root");
+    let checkout = root.join("checkout");
+    std::fs::create_dir_all(&checkout).expect("checkout");
+    let runs = devflow_engine::runs::Runs {
+        dialect: &Dialect::DEVFLOW,
+        home: root.join("home"),
+        checkout: checkout.clone(),
+    };
+    // 32 findings: 30 given to the attacker, 2 left out.
+    let findings: Vec<Value> = (0..32)
+        .map(|at| {
+            json!({ "tool": "semgrep", "rule": format!("r{at}"), "file": "src/a.ts",
+            "line": at + 1, "severity": if at < 2 { "high" } else { "low" }, "message": "m" })
+        })
+        .collect();
+    let evidence = json!({ "checks": [{ "name": "sast", "findings": findings }] });
+    let bin = root.join("bin");
+    std::fs::create_dir_all(&bin).expect("bin");
+    let claude = fake_claude(
+        &bin,
+        &json!({ "version": 1, "hypotheses": [], "scanner": [
+            { "id": "s1", "reachable": true, "path": "src/a.ts:1", "fix": "escape it" },
+            { "id": "s2", "reachable": false, "path": "never called" },
+        ] }),
+    );
+    let reach =
+        move |_: config::Agent| -> Result<String, String> { Ok(claude.display().to_string()) };
+    let redact = |text: &str| text.to_owned();
+    let files = vec![SENSITIVE.to_owned()];
+    let done = attack::attacked(&attack::Given {
+        root: &checkout,
+        runs: &runs,
+        config: &Config::default(),
+        card: devflow_engine::evidence::Card {
+            id: "card_1",
+            title: "Sessions",
+            body: "",
+        },
+        git: devflow_engine::review::Git {
+            base: "b4se",
+            head: "he4d",
+            files: &files,
+            diff: DIFF,
+        },
+        brief: None,
+        evidence: Some(&evidence),
+        review: None,
+        env: &[],
+        at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_792_000_000),
+        budget: Duration::from_secs(60),
+        reach: &reach,
+        redact: &redact,
+        personas: devflow_engine::review::Personas::default(),
+        retro: false,
+        scratch: None,
+        flow: None,
+        stack: None,
+        ledger: None,
+        lineage: None,
+    })
+    .expect("attacked");
+    let scanner = done.report["scanner"].as_array().expect("scanner");
+    assert_eq!(scanner[1]["assessed"], true, "{:?}", scanner[1]);
+    assert_eq!(scanner[2]["assessed"], false, "{:?}", scanner[2]);
+    let markdown = devflow_engine::attack_report::markdown(&done.report, &Default::default());
+    assert!(
+        markdown.contains("1 not reachable, as the attacker said; 28 not assessed: the attacker said nothing of them."),
+        "{markdown}"
+    );
+    let json = devflow_engine::attack_report::json_of(&done.report, &Default::default());
+    assert_eq!(json["scanner"]["left_out"], 2, "{}", json["scanner"]);
+    assert_eq!(json["scanner"]["not_assessed"], 28);
+    assert_eq!(json["scanner"]["rest"][0]["assessed"], true);
+    assert_eq!(json["scanner"]["rest"][1]["assessed"], false);
+    assert_eq!(
+        attack::summary(&done)["scanner"],
+        json!({ "reachable": 1, "rest": 29, "not_assessed": 28, "left_out": 2 })
+    );
 }
 
 /// The attack's packet holds the criteria under a heading the project names,

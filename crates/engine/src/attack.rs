@@ -3360,8 +3360,12 @@ fn scanner_reached(given: &[Value], said: &[Value]) -> Vec<Value> {
                     found["reachable"] = one["reachable"].clone();
                     found["path"] = one["path"].clone();
                     found["attacker_fix"] = one["fix"].clone();
+                    found["assessed"] = json!(true);
                 }
-                None => found["reachable"] = Value::Null,
+                None => {
+                    found["reachable"] = Value::Null;
+                    found["assessed"] = json!(false);
+                }
             }
             found
         })
@@ -5741,7 +5745,13 @@ pub fn summary(done: &Done) -> Value {
         .filter(|found| !found.is_empty())
     {
         let reachable = found.iter().filter(|one| one["reachable"] == true).count();
-        answer["scanner"] = json!({ "reachable": reachable, "rest": found.len() - reachable });
+        let assessed = found
+            .iter()
+            .filter(|one| one["reachable"].is_boolean())
+            .count();
+        answer["scanner"] = json!({ "reachable": reachable, "rest": found.len() - reachable,
+            "not_assessed": found.len() - assessed,
+            "left_out": report["scanner_left_out"].as_u64().unwrap_or(0) });
     }
     let cases = report["proposed_cases"].as_array().map_or(0, Vec::len);
     if cases > 0 {

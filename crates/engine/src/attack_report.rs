@@ -1524,7 +1524,9 @@ pub fn json_of(report: &Value, known: &Known) -> Value {
         "exploits": exploits_shown(report, known),
         "scanner": {
             "reachable": scanned(report, known, true),
+            "not_assessed": not_assessed(&scanned(report, known, false)),
             "rest": scanned(report, known, false),
+            "left_out": report["scanner_left_out"].as_u64().unwrap_or(0),
         },
     })
 }
@@ -1594,9 +1596,16 @@ fn scanned(report: &Value, known: &Known, reachable: bool) -> Vec<Value> {
                 "file": repo_path(&one["file"], known), "line": one["line"].as_u64(),
                 "severity": one_of(&one["severity"], &SEVERITIES),
                 "reachable": one["reachable"].as_bool(), "fix": plain(text(one, "fix")),
+                // Assessed when the attacker said reachable or not of it.
+                "assessed": one["reachable"].is_boolean(),
             })
         })
         .collect()
+}
+
+/// How many of the scanner findings `shown` the attacker said nothing of.
+fn not_assessed(shown: &[Value]) -> usize {
+    shown.iter().filter(|one| one["assessed"] != true).count()
 }
 
 /// A field as a markdown cell or line shows it.
@@ -2094,9 +2103,11 @@ pub fn markdown(report: &Value, known: &Known) -> String {
                 cell(&one["fix"])
             ));
         }
+        let unsaid = not_assessed(&rest);
         out.push_str(&format!(
-            "\nThe other {} scanner findings: not reached, or not said.\n",
-            rest.len()
+            "\nThe other {} scanner findings: {} not reachable, as the attacker said; {unsaid} not assessed: the attacker said nothing of them.\n",
+            rest.len(),
+            rest.len() - unsaid
         ));
         if let Some(left) = report["scanner_left_out"].as_u64().filter(|left| *left > 0) {
             out.push_str(&format!(
@@ -2105,12 +2116,17 @@ pub fn markdown(report: &Value, known: &Known) -> String {
         }
         for one in &rest {
             out.push_str(&format!(
-                "- {} {} `{}` at {}:{}\n",
+                "- {} {} `{}` at {}:{}{}\n",
                 cell(&one["severity"]),
                 cell(&one["rule"]),
                 cell(&one["package"]),
                 cell(&one["file"]),
-                one["line"].as_u64().unwrap_or(1)
+                one["line"].as_u64().unwrap_or(1),
+                if one["assessed"] == true {
+                    ""
+                } else {
+                    " (not assessed)"
+                }
             ));
         }
     }

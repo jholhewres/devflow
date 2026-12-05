@@ -921,7 +921,11 @@ findings at their package and place, from the report the check writes into
 "$DEVFLOW_REPORT_DIR/vuln.json"`). Such a check passes or fails by its
 report, not its exit code. The attack is given each one and says whether untrusted input reaches
 it, with the call path. Its report lists the reachable ones with their fix
-apart from the rest, the noise a scanner alone leaves you with.
+apart from the rest, the noise a scanner alone leaves you with. One the
+attacker said nothing of is `assessed: false` and counted as not assessed,
+never as not reachable. Past 30 findings the least severe are left out;
+attack-report.json's `scanner` and the tool's summary say how many
+(`left_out`, beside `not_assessed`).
 
 `devflow setup` and the `setup` tool's preview offer each scanner found on
 the PATH as an open decision, with the check it would add: gitleaks for
