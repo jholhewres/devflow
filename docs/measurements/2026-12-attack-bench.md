@@ -72,8 +72,9 @@ report's attackers spent; time is the wall clock of the attack.
 
 Run on 2026-12-05, once per version, on the same machine: A is devflow
 0.7.6, the release binary; B is 0.8.0, built from `feat/attack-0.8` at
-2e635a1. B's binary still calls itself 0.7.6, since the version was bumped
-after the run. Each folder is written as `<A>` and `<B>` here.
+2e635a1. B's binary still calls itself 0.7.6: the version moves to 0.8.0
+only in the release's own commit. Each folder is written as `<A>` and `<B>`
+here.
 
 ```sh
 cargo xtask attack-bench --devflow ~/.local/bin/devflow --out <A>
