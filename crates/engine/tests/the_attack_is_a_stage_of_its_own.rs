@@ -1892,7 +1892,6 @@ fn a_hypothesis_that_could_not_run_stays_held_until_a_run_settles_it() {
 #[cfg(unix)]
 #[test]
 fn an_attackers_dollar_cost_is_never_read_whatever_its_cli_printed() {
-    use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, SystemTime};
     let dir = tempfile::tempdir().expect("dir");
     let root = dir.path().canonicalize().expect("root");
@@ -1903,14 +1902,17 @@ fn an_attackers_dollar_cost_is_never_read_whatever_its_cli_printed() {
               "severity": "medium", "status": "refuted", "reason": "the server only listens on TLS" },
         ] }),
     );
-    // A turn that failed after its CLI said what it cost.
+    // A turn that failed after its CLI said what it cost, written by a child
+    // process: a file this one held open for writing could not be run while
+    // another test forks ("text file busy"), which would fail it another way.
     let failing = root.join("claude-failing");
-    std::fs::write(
-        &failing,
-        "#!/bin/sh\ncat > /dev/null\necho '{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"total_cost_usd\":0.37}'\nexit 1\n",
-    )
-    .expect("script");
-    std::fs::set_permissions(&failing, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    let written = std::process::Command::new("sh")
+        .args(["-c", "printf '%s' \"$1\" > \"$2\" && chmod 755 \"$2\"", "sh"])
+        .arg("#!/bin/sh\ncat > /dev/null\necho '{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"result\":\"the session ended\",\"total_cost_usd\":0.37}'\nexit 1\n")
+        .arg(&failing)
+        .status()
+        .expect("sh");
+    assert!(written.success());
     let files = vec![SENSITIVE.to_owned()];
     let redact = |text: &str| text.to_owned();
     let config = Config::default();
@@ -1960,6 +1962,8 @@ fn an_attackers_dollar_cost_is_never_read_whatever_its_cli_printed() {
             assert!(ran["duration_ms"].is_u64(), "its time is kept: {ran}");
         } else {
             assert_eq!(ran["result"], "not_run", "{ran}");
+            let why = ran["reason"].as_str().unwrap_or_default();
+            assert!(why.contains("the session ended"), "{ran}");
         }
         let report = done.report.to_string();
         assert!(!report.contains("usd"), "{report}");

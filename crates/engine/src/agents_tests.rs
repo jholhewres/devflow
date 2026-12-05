@@ -168,8 +168,45 @@ fn a_missing_cli_a_signed_out_one_and_a_hung_one_each_say_why() {
     );
 }
 
-/// A headless security reviewer cost US$ 8.54 on three PRs: every MCP server
-/// of the person's loaded, and no end to its turns.
+/// A turn that failed says why in its result object's own words, never the
+/// object: what its CLI says the turn cost is not devflow's to quote.
+#[cfg(unix)]
+#[test]
+fn a_failed_turn_never_quotes_the_result_its_cli_printed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    for (name, printed) in [
+        (
+            "is-error",
+            r#"{"type":"result","is_error":true,"result":"the session ended","total_cost_usd":0.37}"#,
+        ),
+        (
+            "no-error",
+            r#"{"type":"result","is_error":false,"result":"half an answer","total_cost_usd":0.37}"#,
+        ),
+    ] {
+        let program = fake(
+            dir.path(),
+            name,
+            &format!("cat > /dev/null; echo '{printed}'; exit 1"),
+        );
+        let failed = review(&Review {
+            agent: &Cli::Claude,
+            program: &program,
+            prompt: "p",
+            cwd: dir.path(),
+            model: None,
+            env: &[],
+            deadline: Duration::from_secs(20),
+        })
+        .expect_err("it failed");
+        let why = failed.reason();
+        assert!(why.starts_with("ended with"), "{why}");
+        assert!(!why.contains("usd") && !why.contains("0.37"), "{why}");
+    }
+}
+
+/// A headless security reviewer ran away on three PRs: every MCP server of
+/// the person's loaded, and no end to its turns.
 #[test]
 fn a_claude_reviewer_loads_no_mcp_server_and_has_a_last_turn() {
     let claude = argv(Cli::Claude, None, "the packet");

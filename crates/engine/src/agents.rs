@@ -443,10 +443,13 @@ pub fn review(asked: &Review<'_>) -> Result<Reviewed, Unreviewed> {
         if agent.signed_out(&said) {
             return Err(Unreviewed::SignedOut(first_line(&said)));
         }
-        return Err(Unreviewed::Failed(format!(
-            "ended with {status}: {}",
-            first_line(&said)
-        )));
+        // A result object says why in its own field; the object itself is
+        // never quoted, nor what it says the turn cost.
+        let why = agent.answer_of(&stdout).err().unwrap_or_else(|| {
+            let printed = serde_json::from_str::<Value>(stdout.trim()).is_ok();
+            first_line(if printed { &stderr } else { &said })
+        });
+        return Err(Unreviewed::Failed(format!("ended with {status}: {why}")));
     }
     let text = agent.answer_of(&stdout).map_err(|why| {
         if agent.signed_out(&why) {
