@@ -5,9 +5,9 @@ curl -fsSL https://raw.githubusercontent.com/jholhewres/devflow/main/install.sh 
 devflow setup
 ```
 
-`install.sh` checks the release's checksum, puts `devflow` in `~/.local/bin`
-and registers it with the agent CLIs and IDEs it finds
-([integrations](integrations.md)). Its options:
+`install.sh` checks the release's signature, when minisign is installed,
+and its checksum, puts `devflow` in `~/.local/bin` and registers it with the
+agent CLIs and IDEs it finds ([integrations](integrations.md)). Its options:
 
 | Option | Does |
 |---|---|
@@ -29,8 +29,12 @@ devflow keeps itself current. Each time an agent CLI starts `devflow mcp`, a
 background thread asks GitHub for the latest release and installs a newer
 one over the binary:
 
-- the archive must match the release's `checksums.txt`, and the new binary
-  must run before it replaces the old one, which is kept as `devflow.prev`;
+- the release's `checksums.txt` must carry a minisign signature by devflow's
+  release key, which is built into the binary, before anything in it is
+  read; a release with no signature, or another key's, is refused and the
+  binary stays as it was;
+- the archive must match that `checksums.txt`, and the new binary must run
+  before it replaces the old one, which is kept as `devflow.prev`;
 - the Claude Code plugin is brought to the same version;
 - the server answers at once; offline, it logs one line and carries on, and
   the next start runs the new version.
@@ -38,3 +42,29 @@ one over the binary:
 `devflow update` does it now (`--check` only looks, `--json` answers in one
 line). `DEVFLOW_NO_UPDATE=1` switches it off, and a build from a checkout
 never replaces itself.
+
+## Checking a release by hand
+
+Each release from 0.8.0 on signs its `checksums.txt` with devflow's release
+key, `release.pub` in the repository:
+
+```text
+RWQTOZOiXgGYDBHQBCICVyR3H11ac+vgPI4/NBDBaU4J6VG5DKz8RwT5
+```
+
+The release workflow signs it with a key kept in the repository's Actions
+secrets, and verifies the signature against `release.pub` before it
+publishes. To check a download yourself, with
+[minisign](https://jedisct1.github.io/minisign/) installed:
+
+```sh
+base=https://github.com/jholhewres/devflow/releases/download/v0.8.0
+curl -fsSL -O "$base/checksums.txt" -O "$base/checksums.txt.minisig"
+minisign -Vm checksums.txt -P RWQTOZOiXgGYDBHQBCICVyR3H11ac+vgPI4/NBDBaU4J6VG5DKz8RwT5
+sha256sum -c --ignore-missing checksums.txt
+```
+
+`install.sh` does the same when minisign is on your `PATH`, and refuses a
+release whose signature does not hold. Without minisign it says, in one
+line, that the signature was not checked. Releases before 0.8.0 are not
+signed: with minisign installed, `--version` refuses them.

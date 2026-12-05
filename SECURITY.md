@@ -56,11 +56,17 @@ Worth knowing before you run it, and worth keeping in mind when reviewing:
   still quote what it matched.
 - It **replaces its own binary** with the latest GitHub release when
   `devflow mcp` starts, unless `DEVFLOW_NO_UPDATE=1` or the binary was built
-  from a checkout. The release is fetched over https only; its archive must
-  match the release's `checksums.txt` and the new binary must run before it
-  replaces the old one, kept as `devflow.prev`. The checksum comes from the
-  same release, so it guards against a broken download, not a compromised
-  release. A way to install anything but a release's own archive is a
+  from a checkout. The release is fetched over https only. Its
+  `checksums.txt` must carry a minisign signature by devflow's release key
+  (`release.pub`, built into the binary) before anything in it is read; its
+  archive must match that file, and the new binary must run before it
+  replaces the old one, kept as `devflow.prev`. A release with no signature,
+  or another key's, is refused and the binary stays. The key is held only by
+  the release workflow, in the repository's Actions secrets: a release whose
+  files were replaced after it was published, or served by anyone else, is
+  refused; a compromised release workflow is not guarded against. How to
+  check a release by hand: [docs/install.md](docs/install.md). A way to
+  install anything but a release's own archive, signed by that key, is a
   vulnerability.
 - It **runs exploit tests in a sandbox**, when `stages.attack.test` is set
   and bwrap or docker works here. What the sandbox enforces:
