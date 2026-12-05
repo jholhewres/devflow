@@ -67,4 +67,7 @@ sha256sum -c --ignore-missing checksums.txt
 `install.sh` does the same when minisign is on your `PATH`, and refuses a
 release whose signature does not hold. Without minisign it says, in one
 line, that the signature was not checked. Releases before 0.8.0 are not
-signed: with minisign installed, `--version` refuses them.
+signed: one pinned with `--version` says so in one line and goes on by its
+checksum alone; one from 0.8.0 on with no signature is refused, and so is
+an unsigned one learned as the latest, so a latest never leads down to an
+unsigned release.

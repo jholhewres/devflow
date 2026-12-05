@@ -8,7 +8,8 @@
 #   1. asks GitHub which release is the latest, or takes --version;
 #   2. downloads the archive that fits this machine, and checksums.txt;
 #   3. with minisign installed, refuses to go on unless checksums.txt is
-#      signed by devflow's release key; without it, says it was not checked;
+#      signed by devflow's release key, but for a release pinned before
+#      0.8.0, released unsigned; without it, says it was not checked;
 #   4. refuses to go on unless the archive matches its checksum;
 #   5. puts `devflow` in ~/.local/bin (or --bin-dir);
 #   6. runs `devflow register`, which adds devflow to each tool found:
@@ -69,6 +70,18 @@ sha256_of() {
   fi
 }
 
+# Whether release $1 came before 0.8.0, the first one signed. A version
+# that is not numbers is not.
+before_signing() {
+  major=${1%%.*}
+  rest=${1#*.}
+  minor=${rest%%.*}
+  case "$major.$minor" in
+    *[!0-9.]* | .* | *.) return 1 ;;
+  esac
+  [ "$major" = 0 ] && [ "$minor" -lt 8 ]
+}
+
 # Refuses unless $1/checksums.txt is signed by RELEASE_KEY, its signature
 # fetched from the release at $2, when minisign is here to tell.
 verify_signature() {
@@ -76,8 +89,14 @@ verify_signature() {
     say "signature not checked: minisign is not installed (install it and run this again to check it)"
     return
   fi
+  # Only a version asked for: one learned as the latest is never let down
+  # to an unsigned release.
+  if [ -n "$pinned" ] && before_signing "$version"; then
+    say "v$version was released unsigned, before 0.8.0: going on by its checksum alone"
+    return
+  fi
   fetch "$2/checksums.txt.minisig" -o "$1/checksums.txt.minisig" ||
-    fail "release v$version has no checksums.txt.minisig: refusing to install it unsigned (releases before 0.8.0 were not signed)"
+    fail "release v$version has no checksums.txt.minisig: refusing to install it unsigned (one before 0.8.0 goes on by its checksum when pinned with --version)"
   minisign -V -q -m "$1/checksums.txt" -P "$RELEASE_KEY" >/dev/null ||
     fail "checksums.txt is not signed by devflow's release key: refusing to install it"
   say "signature verified"
@@ -144,12 +163,13 @@ main() {
       --dry-run) dry=1 ;;
       --uninstall) uninstall=1 ;;
       -h | --help)
-        sed -n '2,29p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'
+        sed -n '2,30p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'
         return 0
         ;;
       *) fail "unknown option $arg (see --help)" ;;
     esac
   done
+  pinned=${version:+1}
 
   set --
   [ -n "$tools" ] && set -- "--tools=$tools"

@@ -493,6 +493,127 @@ fn the_installer_ends_by_naming_devflow_setup_as_the_next_step() {
     );
 }
 
+/// Writes `body` to `path` as a program anyone may run.
+#[cfg(unix)]
+fn program(path: &Path, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(path, body).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// What `install.sh` says installing release `latest`, or `pinned` when
+/// given as `--version`, served with its checksums.txt and no signature by
+/// a `curl` first on the PATH, beside a `minisign` that holds no signature
+/// good; and whether it installed.
+#[cfg(unix)]
+fn installed_unsigned(pinned: Option<&str>, latest: &str) -> (bool, String) {
+    use sha2::{Digest, Sha256};
+    let home = tempfile::tempdir().unwrap();
+    let (release, shims, pkg) = (
+        home.path().join("release"),
+        home.path().join("shims"),
+        home.path().join("pkg"),
+    );
+    for folder in [&release, &shims, &pkg] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    let version = pinned.unwrap_or(latest);
+    let os = match std::env::consts::OS {
+        "macos" => "darwin",
+        other => other,
+    };
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        other => other,
+    };
+    let archive = format!("devflow_{version}_{os}_{arch}.tar.gz");
+    program(
+        &pkg.join("devflow"),
+        &format!("#!/bin/sh\necho 'devflow {version}'\n"),
+    );
+    let packed = std::process::Command::new("tar")
+        .arg("czf")
+        .arg(release.join(&archive))
+        .arg("-C")
+        .arg(&pkg)
+        .arg("devflow")
+        .status()
+        .unwrap();
+    assert!(packed.success());
+    let sum = Sha256::digest(std::fs::read(release.join(&archive)).unwrap());
+    let sum: String = sum.iter().map(|byte| format!("{byte:02x}")).collect();
+    std::fs::write(release.join("checksums.txt"), format!("{sum}  {archive}\n")).unwrap();
+    let base = "https://github.com/jholhewres/devflow/releases";
+    program(
+        &shims.join("curl"),
+        &format!(
+            "#!/bin/sh\nout=; url=\nwhile [ $# -gt 0 ]; do\n  case \"$1\" in\n    -o) out=$2; shift ;;\n    \
+             https://*) url=$1 ;;\n  esac\n  shift\ndone\ncase \"$url\" in\n  {base}/latest) \
+             printf '%s' '{base}/tag/v{latest}' ;;\n  {base}/download/v{version}/*)\n    \
+             file=\"{}/${{url##*/}}\"\n    [ -f \"$file\" ] || exit 22\n    cp \"$file\" \"$out\" ;;\n  \
+             *) exit 22 ;;\nesac\n",
+            release.display()
+        ),
+    );
+    program(&shims.join("minisign"), "#!/bin/sh\nexit 1\n");
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let mut every = vec![shims.clone()];
+    every.extend(std::env::split_paths(&path));
+    let mut installer = std::process::Command::new("sh");
+    installer
+        .arg(repository().join("install.sh"))
+        .arg(format!("--bin-dir={}", home.path().join("bin").display()))
+        .arg("--no-register")
+        .env("PATH", std::env::join_paths(every).unwrap())
+        .env("HOME", home.path())
+        .env("TMPDIR", home.path())
+        .env_remove("DEVFLOW_VERSION");
+    if let Some(version) = pinned {
+        installer.arg(format!("--version={version}"));
+    }
+    let ran = installer.output().unwrap();
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&ran.stdout),
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    let installed = home.path().join("bin/devflow").is_file();
+    assert_eq!(ran.status.success(), installed, "{said}");
+    (installed, said)
+}
+
+/// With minisign installed, a release pinned before 0.8.0, which was
+/// released unsigned, goes on by its checksum and says so in one line; one
+/// from 0.8.0 on with no signature is still refused, and so is one before
+/// it that was not pinned but learned as the latest.
+#[cfg(unix)]
+#[test]
+fn the_installer_takes_a_release_pinned_before_signing_by_its_checksum_alone() {
+    let (installed, said) = installed_unsigned(Some("0.7.6"), "0.8.0");
+    assert!(installed, "{said}");
+    let unsigned: Vec<&str> = said
+        .lines()
+        .filter(|line| line.contains("released unsigned"))
+        .collect();
+    assert_eq!(unsigned.len(), 1, "{said}");
+    assert!(unsigned[0].contains("v0.7.6"), "{said}");
+    assert!(said.contains("checksum verified"), "{said}");
+
+    for (pinned, latest) in [
+        (Some("0.8.0"), "0.8.0"),
+        (Some("0.10.1"), "0.10.1"),
+        (None, "0.7.6"),
+    ] {
+        let (installed, said) = installed_unsigned(pinned, latest);
+        assert!(!installed, "{pinned:?} {latest}: {said}");
+        assert!(
+            said.contains("has no checksums.txt.minisig: refusing to install it unsigned"),
+            "{pinned:?} {latest}: {said}"
+        );
+    }
+}
+
 /// The flags a page writes after `devflow setup`, each up to where its
 /// command ends: the line, the backtick that closes it, or a comment.
 fn flags_of_setup(page: &str) -> Vec<String> {
