@@ -23,10 +23,11 @@ with `sh` and `go`, runs them.
 CI runs three jobs: `make lint` and `make test` on Linux and on macOS, and
 `manifests`, which checks that every manifest agrees with `VERSION`
 (`cargo xtask version-sync --check`), that the plugin's files are the
-flow's (`cargo xtask plugin-sync --check`) and that `install.sh` parses
-(`sh -n`). On Linux the tests run with docker images pinned by digest,
-after `cargo xtask sandbox-check --require` fails the job if any of them
-would return early. Run those too and what passes locally passes there.
+flow's (`cargo xtask plugin-sync --check`), that `install.sh` parses
+(`sh -n`) and that the workflows pass `actionlint`. On Linux the tests run
+with docker images pinned by digest, after `cargo xtask sandbox-check
+--require` fails the job if any of them would return early. Run those too
+and what passes locally passes there.
 
 ## Rules that have teeth
 
