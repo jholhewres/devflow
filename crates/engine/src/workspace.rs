@@ -214,8 +214,10 @@ pub fn flowed(workspace: &Workspace, name: &str) -> Result<Flowed, String> {
         let cut = raw.len() as u64 > MOST_SIDE;
         raw.truncate(MOST_SIDE as usize);
         let text = String::from_utf8_lossy(&raw);
+        // A fence longer than any in the file: its own cannot close the block.
+        let fence = crate::review::fence_for(&text);
         section.push_str(&format!(
-            "\n### The {role}: {}/{}{}\n```\n{}\n```\n",
+            "\n### The {role}: {}/{}{}\n{fence}\n{}\n{fence}\n",
             side.repo,
             side.path,
             if cut { " (its first 32 KiB)" } else { "" },

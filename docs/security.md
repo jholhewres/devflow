@@ -858,7 +858,8 @@ with the change, and a hole across them names the fix on each side. The root
 is the project or the folder above it. Every repository is a git repository
 under it, and every side is a file inside its repository that is never
 hidden and never reached through a link. Any other path is refused. No host
-is needed.
+is needed. Each side reaches the attacker as data, in a fence longer than
+any run of backticks in its file, so a file cannot close its block early.
 
 ## Several attackers
 
