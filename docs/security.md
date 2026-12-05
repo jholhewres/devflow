@@ -360,11 +360,13 @@ reads no status from it. The attacker answers each one way of three:
   itself: a control named for a run that did not end green (red another
   way, stopped by its environment or build) is dropped, and the hypothesis
   holds what it held. A refutation that names no control changes nothing.
-  A control counts only when it names a file of the checkout at HEAD (the
-  file, with a `:line`, a symbol or an anchor after it if said); one that
-  names none is kept apart as `control_said` and is no control named, in
-  either turn. A control said in the first turn beside an exploit not run
-  yet is dropped: it was named for no run.
+  A control counts only when it names a file at HEAD, of the checkout or,
+  as `<repository>/<path>`, of a repository of the flow it was given (see
+  "A flow across repositories"), the file with a `:line`, a symbol or an
+  anchor after it if said; one that names none is kept apart as
+  `control_said` and is no control named, in either turn. A control said
+  in the first turn beside an exploit not run yet is dropped: it was named
+  for no run.
 - **leave it**: it stays as its run left it.
 
 Nothing else of a hypothesis changes, and no new hypothesis is taken in
@@ -870,11 +872,11 @@ any run of backticks in its file, so a file cannot close its block early.
 A control named in another repository of the flow, as
 `<repository>/<path>`, counts when it is a file at that repository's own
 HEAD; any other is no control named. attack.json keeps where it was read
-(`control_at`: that repository and its commit), and the refutation is
-carried to the next attack only while the flow is given again and no
-commit of that repository changed or removed the file since; the
-checkout's own repository named is read as the checkout's path, whose
-changes reach it as any control's do.
+(`control_at`: that repository and its commit, said by devflow alone: one
+an answer carries is dropped), and the refutation is carried to the next
+attack only while the flow is given again and no commit of that repository
+changed or removed the file since; the checkout's own repository named is
+read as the checkout's path, whose changes reach it as any control's do.
 
 ## Several attackers
 

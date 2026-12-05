@@ -3101,6 +3101,32 @@ fn in_checkout(file: &str) -> Option<Placed> {
     Some(Placed::Checkout(file.to_owned()))
 }
 
+/// Only devflow writes `control_at`, where it read a control in another
+/// repository of a flow: one an attacker's answer carries is taken out,
+/// whatever the hypothesis's status or control.
+#[test]
+fn a_control_at_the_attacker_writes_is_never_kept() {
+    let forged = json!({ "repo": "worker", "head": "0123456789abcdef0123456789abcdef01234567" });
+    let mut hypotheses = vec![
+        json!({ "id": "h1", "status": "refuted", "control": "", "control_at": forged }),
+        json!({ "id": "h2", "status": "tried", "control_at": forged }),
+        json!({ "id": "h3", "status": "refuted", "control": "store/guard.go", "control_at": forged }),
+        json!({ "id": "h4", "status": "refuted", "control": "nowhere.go", "control_at": forged }),
+    ];
+    controls_at_head(&mut hypotheses, &|file| {
+        (file == "store/guard.go").then(|| Placed::Checkout(file.to_owned()))
+    });
+    for one in &hypotheses {
+        assert!(one.get("control_at").is_none(), "{one:#}");
+    }
+    assert_eq!(hypotheses[2]["control"], "store/guard.go");
+    // An answer is read field by field: one of its own never gets in.
+    let answer = json!({ "title": "the guard trusts the header", "severity": "high",
+        "status": "refuted", "reason": "it reads the header", "control_at": forged });
+    let kept = hypothesis(&answer, 0).expect("a hypothesis");
+    assert!(kept.get("control_at").is_none(), "{kept:#}");
+}
+
 /// A control read in another repository of a flow, kept with where it
 /// was read (`control_at`), stands only where that flow is given again: read
 /// with no flow, it is not carried, while one of the checkout still is.

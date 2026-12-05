@@ -305,6 +305,9 @@ fn controls_at_head(hypotheses: &mut [Value], at_head: &dyn Fn(&str) -> Option<P
             if one["control"].is_string() {
                 one["control"] = json!("");
             }
+            if let Some(fields) = one.as_object_mut() {
+                fields.remove("control_at");
+            }
             continue;
         }
         control_at_head(one, at_head);
@@ -375,12 +378,13 @@ fn control_at(given: &Given, file: &str) -> Option<Placed> {
 /// named: what its attacker said is kept apart as `control_said`, in
 /// attack.json only.
 fn control_at_head(one: &mut Value, at_head: &dyn Fn(&str) -> Option<Placed>) -> bool {
+    // Only devflow says where a control was read: none said before is kept.
+    if let Some(fields) = one.as_object_mut() {
+        fields.remove("control_at");
+    }
     let said = text(one, "control");
     if said.trim().is_empty() {
         return false;
-    }
-    if let Some(fields) = one.as_object_mut() {
-        fields.remove("control_at");
     }
     let file = control_file(&said);
     match (!file.is_empty()).then(|| at_head(&file)).flatten() {
