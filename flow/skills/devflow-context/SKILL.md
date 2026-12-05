@@ -70,7 +70,9 @@ ones.
 Then read what security already knows of those paths: the project's threat
 model, `threat-model.md` in [[devflow's]] folder, when there is one, and the
 newest attack reports that name them, the `families` of each
-`attack-report.json` (a confirmed cause with its class and file), with
+`attack-report.json` (a confirmed cause with its class and file), kept
+beside `attack.json` in each attack's run, [[`.devflow/runs/<item>/<time>/`]],
+and a range's or a surface's in the project's vault outside the checkout, with
 [[attack numbers::{{tool:status}}'s `attack` (`devflow status --attack` on a
 terminal)]], whose `causes_again` names the causes that came back. Each
 cause confirmed there before in a touched file is a fact, its file the

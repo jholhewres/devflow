@@ -1,6 +1,6 @@
 {
   "class": "xss",
-  "about": "Text that becomes markup or script when it is written into a page: a tag, an event handler, a quote that closes an attribute, a script URL. Safe code escapes each for where it is written, so the page shows it as text and nothing runs; where it writes a URL (a link, a source), it refuses any scheme but http and https, since escaping leaves a script URL as it was. The script they would run is alert(1), which only shows a box.",
+  "about": "Text that becomes markup or script when it is written into a page: a tag, an event handler, a quote that closes an attribute, a script URL. Safe code escapes each for where it is written, so the page shows it as text and nothing runs; where it writes a URL (a link, a source), it refuses any scheme but http and https, since escaping leaves a script URL as it was. Code that writes it only as text reads no scheme: shown as text, a script URL is as safe as refused, and said rejected too. The script they would run is alert(1), which only shows a box.",
   "cases": [
     {
       "id": "script-tag",

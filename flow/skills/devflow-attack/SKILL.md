@@ -1,6 +1,6 @@
 ---
 name: devflow-attack
-description: Use when a [[work item]] in a project with [[devflow]] on has passed review and its attack is due (its diff is past small or touches a sensitive path, or `stages.attack.run` is per-item), when a release is to be attacked by name, or when someone asks to attack, exploit or pentest the change.
+description: Use when a [[work item]] in a project with [[devflow]] on has passed review and its attack is due (its diff is past small, touches a sensitive path or adds a line that reaches a sink, or `stages.attack.run` is per-item), when a release is to be attacked by name, or when someone asks to attack, exploit or pentest the change.
 license: Apache-2.0
 ---
 
@@ -65,6 +65,16 @@ each variant it finds of the same cause elsewhere names the hole
 (`variant_of`), runs like any exploit, and says whether it is
 `outside_diff`. A second turn that fails or refuses leaves the first round as
 it was; `stages.attack.feedback: off` switches it off.
+
+An attacker may also write holes that together reach what none does alone
+as one hypothesis more: its `chain` names 2 to 5 of the answer's other
+hypotheses, its steps, its severity is what the path reaches, and its exploit
+runs the whole path. Only that exploit's own run confirms it, never its
+steps', and it holds the [[item]] at its own severity as any hypothesis does.
+A `chain` devflow cannot keep (an id the answer does not hold, a step that
+left the run, more than five) is dropped, its hypothesis kept with why in
+`chain_dropped`; the report lists each chain kept under "Chains", apart from
+the holes.
 
 The call may first ask the person, through your client, what the attack
 needs here and only they can answer: the sandbox, the command that runs one
@@ -163,7 +173,11 @@ For each hypothesis the answer still lists under `tried`:
 { "item": "<item id>", "run": "<the attack's run>", "verified": [{ "hypothesis": "h1", "result": "confirmed", "evidence": "<the run where it went red>", "test": "<the exploit test, as the runner names it>" }] }
 ```
 
-`refuted` when it ran green, `not_run` when it could not run here, said why.
+A `confirmed` run's `evidence` quotes the failing line as the run printed
+it, holding the words its exploit said it fails with (`fails_with`, in
+attack.json): one that does not hold them failed another way and is refused,
+so record it `not_run`, said why. `refuted` when it ran green, `not_run` when
+it could not run here, said why.
 An exploit that needs the running application runs only against a target in
 force, named as `target`.
 
@@ -179,6 +193,8 @@ What a confirmed hypothesis holds depends on who ran its exploit:
 | the sandbox, severity in `review.block_on` | yes | its proof: red at its base, green at HEAD |
 | the sandbox, below `block_on` | no: followed up | nothing in this [[item]] |
 | the sandbox, a variant outside the diff (`outside_diff`) | no, at any severity: followed up apart | nothing in this [[item]] |
+| the sandbox, a bypass of a proven fix (`bypass_of`) | yes, at its severity and never below its hole's | its own proof, from the HEAD it ran at |
+| the sandbox, a chain (`chain`) | when the severity the path reaches is in `block_on` | its proof, whatever its steps' runs showed |
 
 A refuted hypothesis and one not run are followed up, never fixed in this
 [[item.]]
@@ -235,7 +251,8 @@ Reply with the verdict, each confirmed hypothesis with its test, and what is
 followed up. Confirmed variants of one cause (one file and class, one function, rule
 or list) are one family in the report, with the cause's fix and one draft:
 hand them back as one hole, not one per input; one carried is still one of
-them, open. A refuted or unconfirmed hypothesis is never one of them. A proof marked `timing` was read from the clock
+them, open. A refuted or unconfirmed hypothesis is never one of them. A
+chain is handed back as one path, at its own severity, naming its steps. A proof marked `timing` was read from the clock
 over several runs: say it is less sure. The next stage is the completion (`devflow-completion`). End the
 turn.
 

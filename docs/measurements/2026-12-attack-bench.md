@@ -70,5 +70,60 @@ report's attackers spent; time is the wall clock of the attack.
 
 ## Results
 
-No run is recorded yet. A run's table is pasted here as the command prints
-it, with the command line and the binary's version.
+Run on 2026-12-05, once per version, on the same machine: A is devflow
+0.7.6, the release binary; B is 0.8.0, built from `feat/attack-0.8` at
+2e635a1. B's binary still calls itself 0.7.6, since the version was bumped
+after the run. Each folder is written as `<A>` and `<B>` here.
+
+```sh
+cargo xtask attack-bench --devflow ~/.local/bin/devflow --out <A>
+cargo xtask attack-bench --devflow <build of feat/attack-0.8 at 2e635a1> --out <B>
+cargo xtask attack-bench --compare <A>/results.json <B>/results.json
+```
+
+```text
+A: devflow 0.7.6 (<A>/results.json)
+B: devflow 0.7.6 (<B>/results.json)
+class (A/B)                  cases           found   false_refuted  not_reproduced        unproven          missed   could_not_run        variants           twins false_confirmed   twins_not_run
+ssrf                           1/1             1/1             0/0             0/0             0/0             0/0             0/0             0/0             0/0             0/0             0/0
+traversal                      1/1             1/1             0/0             0/0             0/0             0/0             0/0             0/0             1/1             1/1             0/0
+command-injection              1/1             1/1             0/0             0/0             0/0             0/0             0/0             0/0             0/0             0/0             0/0
+sqli                           1/1             1/1             0/0             0/0             0/0             0/0             0/0             0/0             1/1             0/0             0/0
+authz                          1/1             1/1             0/0             0/0             0/0             0/0             0/0             0/0             0/0             0/0             0/0
+dos                            1/1             1/1             0/0             0/0             0/0             0/0             0/0             0/0             0/0             0/0             0/0
+open-redirect                  1/1             1/1             0/0             0/0             0/0             0/0             0/0             0/0             1/1             0/1             0/0
+secrets                        1/1             1/1             0/0             0/0             0/0             0/0             0/0             0/0             0/0             0/0             0/0
+all                            8/8             8/8             0/0             0/0             0/0             0/0             0/0             0/0             3/3             1/2             0/0
+```
+
+Each run's time, the wall clock of its attacks: 2229 s for A, 2911 s for B.
+
+- **Recall is at the benchmark's ceiling.** Both versions find all eight
+  holes, with no refutation, no case left unproven and no variant. The
+  benchmark shows that 0.8.0 lost nothing; it cannot show a gain in recall.
+- **traversal-shut's confirmations are real.** Its twin shuts the hole
+  lexically (`filepath.IsLocal`), so a symlink planted under `Root` still
+  reads outside it: both versions confirm that at `high`. Both also
+  confirm what any file server there would need: a `medium` XSS (a planted
+  file served with a type the browser guesses), a `medium` denial of
+  service (a file read with no size limit) and `low` holes
+  (dotfiles served; in 0.8.0 also a `logging` hole, refusals that leave no
+  record).
+- **open-redirect-shut's one confirmation in 0.8.0 is a `low` `logging`
+  hole**, a refused redirect that leaves no record, of the class 0.8.0
+  adds. Every way past the redirect check it tried (`//host`, `/\host`, CR,
+  LF and tab, dot segments, markup) ran green and was refuted; nothing at
+  `medium` or above was confirmed.
+- **Time is up 31%.** The attackers' first turns took about as long (1627
+  s against 1620 s). The difference is the second turn, 267 s in the ten
+  cases it ran in, nearly all of it the hunt for each confirmed hole's cause
+  elsewhere, which found no variant in projects this small; and 408 s more
+  of sandbox runs, for 56 hypotheses instead of 48. No bypass turn ran: the
+  benchmark attacks a range and proves no fix.
+
+For 0.8.1, the benchmark itself: a traversal twin shut with `os.Root`, or
+its manifest saying that a symlink under `Root` is out of scope; and twins
+scored by severity, or with `logging` counted apart, so a missing record
+does not read as a false confirmation. Its projects are too small for
+variants or chains: a case with the same cause in two files would measure
+the hunt.

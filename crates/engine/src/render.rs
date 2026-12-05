@@ -309,7 +309,8 @@ fn review(dialect: &Dialect, out: &mut String, config: &Config) {
     } else if config.review.scale_off {
         out.push_str("  # Off: every review, a re-review too, gets the configured reviewers.\n");
         match &config.review.scale_kept {
-            // Kept for the attack's due, which sizes a diff by it.
+            // Kept for the attack's due and the analysis reader, which size
+            // a diff by it.
             Some(kept) => {
                 out.push_str("  scale:\n    enabled: false\n");
                 scale_fields(out, kept);

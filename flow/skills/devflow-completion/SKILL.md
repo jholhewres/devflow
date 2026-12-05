@@ -131,11 +131,14 @@ Call [[handoff call::{{tool:handoff}} with the item and a `note` of four lines:]
 
 **What security left open** goes under Left, read from the newest attack
 report's `attack-report.json`: each hole `carried` to the next run, each
-hypothesis not run (`not_run`), each one not reproduced
-(`refutation: run`), each variant confirmed outside the diff
-(`outside_diff`) and each hole that leaves no record (`no_record`), named
-by its run and id. Each is a follow-up, never a hole fixed: only a proof,
-or its exploit test green in the evidence, shows a hole shut.
+hypothesis not run (`not_run`, or still `tried` with no sandbox run that
+settled it), each one not reproduced (`refutation: run`), each variant
+confirmed outside the diff (`outside_diff`), and each confirmed hole and
+each attempt a control refused that leaves no record (`no_record`), named
+by its run and id; then, from the review's `findings.json`, each attack
+finding no run confirmed, its description starting `unconfirmed:`. Each is
+a follow-up, never a hole fixed: only a proof, or its exploit test green in
+the evidence, shows a hole shut.
 
 Point at [[what is kept]] instead of copying [[it:]] the commit, the run folder,
 `findings.json`, the spec file. Paste no logs, no diffs.

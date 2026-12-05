@@ -97,6 +97,25 @@ fn an_about_says_what_safe_code_does_without_pinning_one_outcome() {
     assert!(command.contains("after `--`"), "{command}");
 }
 
+/// Whoever fills in a check is told where a safe answer holds only for some
+/// code: `--` ends the options only of a program that stops reading them
+/// there, and a script URL code writes only as text is said rejected.
+#[test]
+fn an_about_says_where_its_safe_answer_stops() {
+    let command = shipped("command-injection")
+        .expect("command-injection")
+        .about;
+    assert!(
+        command.contains("Not every program stops there"),
+        "{command}"
+    );
+    let xss = shipped("xss").expect("xss").about;
+    assert!(
+        xss.contains("only as text") && xss.contains("said rejected"),
+        "{xss}"
+    );
+}
+
 /// The attacker is told it may propose a case of each class devflow ships,
 /// and of no other.
 #[test]

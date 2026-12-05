@@ -66,9 +66,12 @@ install.sh the one-line install
   `.devpit/devflow/` is read where it is, with the same schema.
 - **The person's decisions stay the person's.** Switching devflow on, moving
   Decisions to `enforce`, approving a team layer's pin and publishing a review
-  are a terminal command with a confirmation (`devflow config set`,
-  `devflow jev setup`, …) or an explicit `apply` after the person's yes; an
-  MCP tool asked for one answers with the command to run.
+  are a terminal command with a confirmation (`devflow setup`,
+  `devflow config set`, `devflow jev setup`, …), the person's reply to the
+  one question a tool asks through the client (MCP elicitation, for switching
+  devflow on and readying the attack), or an explicit `apply` after the
+  person's yes. A tool's arguments are never a yes, and a client that cannot
+  ask is answered with the command to run.
 - **Secrets never reach the repository.** The OpenRouter key is read from
   `OPENROUTER_API_KEY` or `$XDG_CONFIG_HOME/devflow/credentials` (mode 0600),
   never written to `devflow.yaml`, never printed or logged.
@@ -86,7 +89,7 @@ board:
 | `brief`, `plan` | the epic and its slices, as work items |
 | `evidence` | the checks run, their reports kept as a run |
 | `review`, `publish` | reviewers headless on the person's own CLIs; a PR review drafted and posted after a yes |
-| `attack` | the attack stage on an item or a range: exploits run in the sandbox, `verified` and `prove` |
+| `attack` | the attack stage on an item, a range or a surface: exploits run in the sandbox, `verified` and `prove` |
 | `gate`, `stage` | whether the work may be called done; an own stage's gate |
 | `next` | the next work item by its blockers (autopilot's pure half) |
 | `item`, `items`, `comment`, `start`, `finish`, `handoff` | the work items, in place of devpit's cards |
@@ -122,8 +125,8 @@ in 0.1.0; phase 9 waits on the maintainer.
 - Cards are work items, `<folder>/work/<id>.md`; the tools take `item` (and
   `card`). Runs stay in the project's folder, `<folder>/runs/`.
 - Switching devflow on and Decisions' enforce were clicks in devpit; here
-  they are `devflow setup` and `devflow config set decisions.mode enforce`,
-  on a terminal.
+  they are `devflow setup` (or the person's yes to the `setup` tool's
+  question) and `devflow config set decisions.mode enforce`, on a terminal.
 - Decisions' key moves from devpit's Settings to `OPENROUTER_API_KEY` or
   `devflow jev setup`.
 
@@ -225,7 +228,9 @@ runs as before, and `models: quality` switches none of this on.
   in `config set` and in the file, with its line and what to write.
 - `devflow config set` names a list's item by its place or its name: a stage
   by its name, a reviewer by its persona
-  (`review.reviewers.<persona>.model`), a check by its name. A name two items
+  (`review.reviewers.<persona>.model`), a check by its name; from 0.8.0, a
+  name no item has adds the item, when the value carries that `name`
+  (`stages.execution.checks.<name>`). A name two items
   share is refused on read and on write (`preset::find`), with their places.
 - A change that lays devflow.yaml out again keeps each built-in stage's
   `model`, `models` and `review.analysis`.
@@ -703,6 +708,160 @@ declared instead, and the host stops growing.
   `skills/get` and the `status` tool. It is kept as it is, and grows only if
   a host that cannot link Rust comes along.
 
+## The attack finds more, loses less and switches on in one step: 0.8.0
+
+0.7 ran what an attacker wrote once, blind: a test it never saw run, and a
+red that might be any failure. 0.8.0 holds each red to the words its
+exploit said it fails with, lets the attacker see what the sandbox showed
+and answer it, attacks a fix before its hole is called shut, and keeps the
+holes an item showed in front of its next attack. Turning it on is one yes.
+A devflow.yaml that says nothing new runs as before, with the new turns on,
+and the engine's stable modules only gain. How each part works, and how to
+read the reports: [security.md](security.md).
+
+**It finds more**
+
+- A red run confirms only when what it printed holds the words its exploit
+  says its failing assertion prints (`exploit.fails_with`): red another way
+  stays tried, "red, but not as its exploit said". The session's
+  `verified` is held to the same words, and so is the doctor's canary.
+- Each attacker is given what the sandbox showed of its own exploits and
+  answers once more (`stages.attack.feedback`, on unless `off`): it
+  rewrites an exploit that was wrong, which runs again (`round: 2`, the
+  first under `tries`), names the control that stopped one, or leaves it.
+  There is one second turn, never a third, and none without a sandbox.
+- In that turn, an attacker whose hole the sandbox confirmed hunts its
+  cause across the repository: each variant names its hole (`variant_of`),
+  at most 10 a run, and one outside the diff (`outside_diff`) is followed
+  up apart and holds nothing.
+- A proof that shows a hole at `block_on` shut gives the first attacker one
+  turn to get past the fix (`stages.attack.bypass`, on unless `off`). A
+  bypass red at HEAD (`bypass_of`) holds the item, never below its hole's
+  severity, until its own fix is proven; the proof keeps `bypass`.
+- A diff that adds a line reaching a sink (a command, a query, a path, a
+  URL, a deserializer, raw HTML or a template, a cipher or a credential) is
+  not small, whatever its file is called: every reviewer reads it and the
+  attack is due (`review.scale.sinks`, on unless `false`).
+- Code nobody is changing is attacked as it stands: `attack` with
+  `surface`, or `devflow attack --surface <path>...`. What it confirms is
+  followed up, never held.
+- An attacker may read through a `lens` (`access`, `injection`, `model`,
+  `supply`, `logic`). Holes that chain are one hypothesis more (`chain`),
+  at the severity the path reaches, confirmed only by its own exploit.
+- The classes `ssti`, `mass-assignment`, `race`, `upload` and `logging`,
+  with the causes `unchecked-binding`, `check-then-use`, `unchecked-upload`
+  and `no-security-record`; payload tables for XSS, command injection,
+  template injection and open redirect.
+
+**It loses less**
+
+- A green run that names no control is not reproduced (`refutation: run`),
+  told to the next attack to try another way, never refuted before; a hole
+  confirmed before and green since is shut (`refutation: shut`). A control
+  counts only when it names a file at HEAD, or one at the HEAD of another
+  repository of the flow (`control_at`, said by devflow alone).
+- With devflow as its own host, an item's attack reads its earlier attacks
+  from a copy in devflow's cache, outside the checkout, so a hole once shown
+  is run again whoever finds it.
+- Each hypothesis says whether the attempt leaves a record (`record`,
+  `record_at`); the reports list the holes and refusals that leave none
+  (`no_record`).
+- The ledger names each run's holes and the places a control refuted, and
+  `devflow status --attack` says how long a hole stays open, which causes
+  come back, how often a control was said to stop what a later run
+  confirmed, and what to write into the security reader's overlay.
+- The briefing asks who writes the data a work reads; the context reads the
+  threat model and the attack reports; the completion hands on what
+  security left open, never as fixed.
+- A scanner finding the attacker said nothing of is counted as not
+  assessed, and a sandbox that could not start its image is not a run.
+
+**It switches on in one step**
+
+- The `setup` tool, once the files are written, asks the person one
+  question through the client: their yes switches devflow on and, for an
+  attack stage the file has on, sets the exploit test command and image it
+  found. `devflow setup` on a terminal does the same with one yes;
+  `devflow setup --attack` asks only the attack's question again.
+- `devflow doctor --attack` runs a canary of two tests, one red and one
+  green, through the exploit command in the sandbox, with no model called.
+- The setup offers the scanners it finds on the PATH (gitleaks,
+  osv-scanner, govulncheck, `npm audit`, semgrep), each added only on a yes.
+
+**Signed releases**
+
+- Each release signs its `checksums.txt` with minisign. `devflow update`
+  installs only a release whose signature holds against the key built in
+  (`release.pub`); `install.sh` checks it when minisign is installed. 0.7.x
+  updates to 0.8.0 by checksum, as it always did.
+
+**Measured**
+
+- `cargo xtask attack-bench` attacks eleven small Go projects, eight with a
+  hole planted and three twins with it shut. 0.7.6 and 0.8.0 both find all
+  eight holes; 0.8.0 takes 31% longer, for the second turn
+  ([measurements](measurements/2026-12-attack-bench.md)).
+- `cargo xtask sandbox-check`, last in `make check`, names the tests that
+  returned early without a sandbox; CI runs them on pinned images.
+
+**For a host**
+
+- Stable modules only gain. `config::Attack` gains `feedback` and `bypass`
+  (`config::Switch`, `Attack::feeds_back`,
+  `Attack::bypasses`), `config::Attacker` gains `lens` (`config::Lens`),
+  `config::Review` gains `scale_kept`, the fields an off `review.scale`
+  keeps, never serialized; `detect::Detected` gains `scanners`, with
+  `detect::{Scanner, Offered, scanners, offer}`; `git::files_at`;
+  `review::Git::as_it_stands`, and a packet whose base is its head with no
+  diff is read as code as it stands; `runs::is_run`. A host that builds
+  one of these structs field by field adds the new fields; devpit at
+  366906f3 builds none of them so.
+- `devflow config set`, the `set` tool and `setup`'s `set`: a name no list
+  item has adds the item whose `name` the value carries
+  (`stages.execution.checks.<name>`).
+- Internal modules, changed without notice: new `canary`, `lineage` and
+  `surface`; `attack` gains `as_said`, `NOT_AS_SAID`, `ASK_AGAIN`,
+  `ASK_BYPASS`, `Bypassing`, `prove_bypassing`, `bypass_due`,
+  `outside_diff`, `chained`, `MOST_STEPS`, `CHAIN_DROPPED`, `LENSES`,
+  `lens_said`, `scope_said`, `RECORDS`, `record_of`, `record_place`,
+  `not_reproduced_before`, `shut_before`, `still_refuted_in`, `ended_of`
+  and `limits`, and `attack::Given` gains `lineage`; `sandbox::Ran` gains `as_said` and `printed` (`sandbox::Printed`),
+  `sandbox::{run_saying, COULD_NOT_START, TESTS, for_test, for_tests,
+  go_in}`; `scale::Scale` gains `sinks` (`scale::{sink_in, sink_of, Sink,
+  SINKS, SINK_WORDS}`); `attack_report::{family_of, to_do}`, `CAUSES` holds
+  19; `attack_metrics::hole_key`; `payloads::SHIPPED`
+  holds 12; `workspace::{file_at, unchanged_since, FileAt}` and
+  `Flowed::homes`.
+- attack.json: a hypothesis may carry `round`, `tries`, `refutation`
+  (`control`, `run`, `shut`), `control_said`, `control_at`, `variant_of`,
+  `outside_diff`, `bypass_of`, `from: bypass`, `confirmed_at`, `chain`,
+  `chain_dropped`, `chain_from`, `record`, `record_at`,
+  `exploit.fails_with`, `ran.when` and `verified.when`, and its proof
+  `shut_at` and `bypass`; `again` gains `was_chain`; the run gains
+  `feedback` (`asked`, `rewritten`, `controls_named`, `left`, `dropped`,
+  `hunted`, `variants`), `counts.not_reproduced`, and
+  `profile.feedback_ms` and `bypass_ms`; each attacker gains `lens`,
+  `turns`, `feedback` and `bypass`; an exploit may be `held_by:
+  followed_up`; `mode` may be `surface`.
+- attack-report.json gains `refutation`, `round`, `tries`, `variant_of`,
+  `outside_diff`, `bypass_of`, `chain`, `chain_dropped`, `record` and
+  `record_at` on each hypothesis, and `feedback`, `chains`, `no_record`,
+  `attackers` and `scanner.not_assessed`, `scanner.left_out`; the SARIF
+  gains `variantOf`, `outsideDiff`, `record` and `recordAt`.
+- The ledger's lines gain `holes`, `refuted_keys` and
+  `metrics.not_reproduced`; `devflow status --attack` and the `status`
+  tool's `attack` gain `time_to_proof_ms`, `causes_again`,
+  `refuted_wrongly` and `advice`.
+- Tools: `attack` takes `surface`; its answer may carry `bypasses`,
+  `outside_diff`, `lineage`, and for a surface `attacked` and `left_out`.
+  `setup` answers `switched_on`, `asked`, `for_the_person` and `scanners`;
+  `status` gains `detected.scanners`. `verified.evidence` on a confirmed run
+  must hold its exploit's `fails_with` words. consent.json records a yes
+  `for: setup`.
+- Commands: `devflow doctor --attack`, `devflow attack --surface`, and
+  `devflow setup`'s one yes; `cargo xtask attack-bench` and `cargo xtask
+  sandbox-check`.
+
 ## Release
 
 `VERSION` is the one version. `cargo xtask version-sync` writes it into the
@@ -714,13 +873,17 @@ runs it first. A `v*` tag then:
 2. `linux`: x86_64 and arm64 linked with zig against glibc 2.31 (Ubuntu
    20.04, Debian 11, WSL), the baseline checked on the binary;
 3. `macos`: arm64 and x86_64;
-4. `publish`, the only job that may write: `devflow_<version>_<os>_<arch>.tar.gz`
-   and one `checksums.txt` on the GitHub Release, a pre-release when the tag
-   has a `-`.
+4. `publish`, the only job that may write: `devflow_<version>_<os>_<arch>.tar.gz`,
+   one `checksums.txt` and, from 0.8.0, its minisign signature,
+   `checksums.txt.minisig`, on the GitHub Release, a pre-release when the tag
+   has a `-`. It signs with the key in the repository's Actions secrets and
+   checks the signature against `release.pub` before it publishes.
 
 Every action is pinned by commit, with its version in a comment.
 `install.sh` takes exactly these archives and checks them against
-`checksums.txt` before installing.
+`checksums.txt` before installing, and the signature when minisign is
+installed; `devflow update` installs only a release whose signature holds
+([install](install.md)).
 
 ## History
 

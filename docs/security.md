@@ -16,10 +16,13 @@ data the work reads and what must never happen with it. The context reads
 the threat model and the newest attack reports, lists each cause confirmed
 before in the files the work touches, and takes the threat model's controls
 as lines the change must never break. The completion hands on what security
-left open (holes carried, hypotheses not run, not reproduced, variants
-outside the diff, holes that leave no record) as follow-ups, never as fixed.
+left open (holes carried, hypotheses not run or tried with no sandbox run
+that settled them, not reproduced, variants outside the diff, holes and
+refused attempts that leave no record, the review's attack findings no run
+confirmed) as follow-ups, never as fixed.
 
-This page describes them as they work in 0.6, limits included.
+This page describes the security reviewer and the attack as they work in
+0.8, limits included.
 
 ## The security reviewer
 
@@ -323,7 +326,10 @@ up apart, said outside the surface where an item's would be outside the
 diff. `verified` goes with the same `surface` and its `run`; there is no
 fix to prove. Once HEAD moved past the run's, `verified` is refused with the
 run's head and HEAD's, saying to attack the surface again at this HEAD or to
-check out the run's head to record what its exploits showed.
+check out the run's head to record what its exploits showed. The answer
+names the surface as its runs are kept (`attacked`), and `devflow attack
+<that name> --promote <hypothesis> --run <run>` copies one exploit into the
+repository once its fix lands, as for a range.
 
 ## The second turn
 
@@ -1305,7 +1311,9 @@ names an image that has it in `stages.attack.image`.
 known file and class, and twins with it shut, and counts per class what the
 attack found, called refuted, could not reproduce and missed, and what it
 confirmed in a twin. `--devflow PATH` measures another release, and
-`--compare` sets two runs side by side. The method and the numbers are in
+`--compare` sets two runs side by side. 0.7.6 and 0.8.0 both found all
+eight holes planted: the benchmark is at its ceiling, and shows no
+regression rather than a gain. The method and the numbers are in
 [measurements](measurements/2026-12-attack-bench.md).
 
 ## Limits today

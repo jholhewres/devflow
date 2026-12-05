@@ -29,9 +29,10 @@ curl -fsSL https://raw.githubusercontent.com/jholhewres/devflow/main/install.sh 
 devflow setup
 ```
 
-The installer checks the release's checksum and registers devflow with the
-agent CLIs and IDEs it finds; devflow then keeps itself current. Options and
-updates: [docs/install.md](docs/install.md).
+The installer checks the release's checksum, and its signature when
+minisign is installed, and registers devflow with the agent CLIs and IDEs it
+finds; devflow then keeps itself current, from signed releases only. Options
+and updates: [docs/install.md](docs/install.md).
 
 ## Use
 
@@ -60,7 +61,7 @@ and publishes nothing. [How it works](docs/security.md).
 | [Configuration](docs/configuration.md) | commands, `devflow.yaml`, acceptance criteria, models, keys |
 | [Security and attack](docs/security.md) | the security reviewer, the attack stage, its sandbox, budget, reports and CI |
 | [Integrations](docs/integrations.md) | what each agent CLI and IDE gets, and how |
-| [Install and updates](docs/install.md) | the installer's options, self-update |
+| [Install and updates](docs/install.md) | the installer's options, self-update, signed releases |
 | [Design and releases](docs/plan.md) | how devflow is built, and what each release changed |
 | [SECURITY.md](SECURITY.md) | what devflow touches, and what the sandbox enforces |
 | [Contributing](CONTRIBUTING.md) | how to build, test and send a change |

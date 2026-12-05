@@ -43,7 +43,7 @@ pub static TOOLS: [Tool; 19] = [
         name: "set",
         description: "Change one field of this project's devflow.yaml by its dotted path (review.block_on, review.reviewers, stages.execution.checks, stages.plan.approve): a preview with the value before and after unless apply is true, which writes it only after the person said yes. Works on an invalid file, to fix the field the error names. enabled: true, decisions.mode: enforce and security.targets are never written here: the person runs `devflow setup` in a terminal to switch devflow on, and `devflow config set` for the other two.",
         input: || json!({ "type": "object", "properties": {
-            "path": { "type": "string", "description": "The field, e.g. review.block_on or review.reviewers.1 (one past the end adds one)." },
+            "path": { "type": "string", "description": "The field, e.g. review.block_on, review.reviewers.1 (one past the end adds one) or stages.execution.checks.gitleaks (a name no item has adds the item, when the value carries that `name`)." },
             "value": { "description": "The new value: a string, number, true or false, a list or an object, as the field takes." },
             "apply": { "type": "boolean", "description": "Write it. Only after an explicit yes to the preview." }
         }, "required": ["path", "value"] }),
@@ -161,7 +161,7 @@ pub static TOOLS: [Tool; 19] = [
             "verified": { "type": "array", "items": { "type": "object", "properties": {
                 "hypothesis": { "type": "string", "description": "The hypothesis's id in the report." },
                 "result": { "enum": ["confirmed", "refuted", "not_run"] },
-                "evidence": { "type": "string", "description": "Where the exploit ran and what it showed, or why it was not run." },
+                "evidence": { "type": "string", "description": "Where the exploit ran and what it showed, or why it was not run. A confirmed run quotes the failing line as it printed it, holding the words its exploit said it fails with (`fails_with`): evidence without them is refused." },
                 "test": { "type": "string", "description": "The exploit test, as the runner names it: a confirmed hypothesis names one, and it must then stay green." },
                 "target": { "type": "string", "description": "The URL the exploit ran against, when it reached a running instance: one of the targets in force, or the call is refused." }
             }, "required": ["hypothesis", "result", "evidence"] }, "description": "With `run`: what each exploit run showed." }

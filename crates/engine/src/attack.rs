@@ -790,7 +790,8 @@ pub fn earlier_report(runs: &crate::runs::Runs, card: &str) -> Option<Value> {
 
 /// The most hypotheses one attack runs again from earlier ones.
 const MOST_AGAIN: usize = 12;
-/// The most sibling runs' folders looked through for a range's earlier attacks.
+/// The most sibling runs' folders looked through for a range's or a
+/// surface's earlier attacks.
 const MOST_SIBLINGS: usize = 32;
 /// The most earlier runs of one folder read, newest first: a run whose
 /// attacker wrote nothing does not hide the holes the ones before it showed.
@@ -801,8 +802,9 @@ const MOST_EARLIER_RUNS: usize = 8;
 /// (among them one that went red without the run naming its test). They are
 /// run again at HEAD before the attacker, so a hole once shown is shown
 /// again whether or not the attacker finds it this time. Earlier attacks are
-/// the item's own and, for a range, those of a range whose head this one's
-/// history holds. Only the runs' home counts, as for [`earlier_report`].
+/// the item's own and those of a sibling whose head this one's history
+/// holds: another range's for a range, the same paths' for a surface
+/// ([`sibling_of`]). Only the runs' home counts, as for [`earlier_report`].
 pub fn open_before(runs: &crate::runs::Runs, card: &str, root: &Path, head: &str) -> Vec<Value> {
     let Ok(home) = runs.home.canonicalize() else {
         return Vec::new();
@@ -871,7 +873,8 @@ pub fn open_before(runs: &crate::runs::Runs, card: &str, root: &Path, head: &str
             else {
                 continue;
             };
-            // A sibling range counts only when its head is in this one's history.
+            // A sibling, range or surface, counts only when its head is in this
+            // one's history.
             if !own
                 && !crate::git::is_ancestor(root, report["head"].as_str().unwrap_or_default(), head)
             {

@@ -8,15 +8,16 @@ project on devpit's Devflow, read where it is). `devflow setup` writes it;
 
 | Command | Does |
 |---|---|
-| `devflow setup` · `doctor` | set up this machine and project · check them |
+| `devflow setup` · `doctor` | set up this machine and project, switched on with the attack ready in one yes · check them |
+| `devflow setup --attack` | only the attack's question again: switched on, its stage on, the exploit test command (`--test`) and image (`--image`), then the targets it may reach ([security](security.md)) |
 | `devflow doctor --attack` | prove the attack's sandbox and exploit test command with a canary of two tests, one red and one green, no model called ([security](security.md)) |
 | `devflow config get` · `set <path> <value>` | read or change `devflow.yaml` |
 | `devflow status` | each stage's and reviewer's model, where it came from, and what the newest review spent (`spent`) |
-| `devflow status --attack` | what the attacks cost and confirmed, and the run mode they suggest |
+| `devflow status --attack` | what the attacks cost and confirmed, how long a hole stays open, which causes come back, and the run mode they suggest |
 | `devflow attack <item>` · `--range A..B` · `--surface <path>...` | attack a work item, a release range in CI, or files as they stand ([security](security.md)) |
 | `devflow payloads list` · `table` · `add` | the attack's payload repertoire |
 | `devflow jev setup` · `test` | Decisions (Jev) through OpenRouter, opt-in |
-| `devflow update` · `version --json` | install the latest release now · this version and the host protocols |
+| `devflow update` · `version --json` | install the latest signed release now ([install](install.md)) · this version and the host protocols |
 | `devflow host` | one call from a host app (devpit) over stdio JSON-RPC |
 
 ## The flow
@@ -58,6 +59,14 @@ devflow config set review.reviewers.devflow-security.model claude-opus-5-5   # o
 devflow status   # each stage's and reviewer's model, and where it came from
 ```
 
+A path names a list's item by its place or its name: a stage by its name, a
+reviewer by its persona, a check by its `name`. A name no item has adds the
+item, when the value carries that `name`:
+
+```sh
+devflow config set stages.execution.checks.gitleaks '{"name":"gitleaks","run":"gitleaks detect --no-banner --redact","report":"none"}'
+```
+
 ## Attackers
 
 `stages.attack.attackers` declares up to four attackers, each an `agent`, a
@@ -77,6 +86,16 @@ stages:
       - { agent: codex, lens: injection }
 ```
 
+Each attacker answers once more to what the sandbox showed of its exploits,
+and hunts each hole it confirmed across the repository; a proof that shows a
+hole shut gives the first attacker one more turn to get past the fix. Both
+are on unless switched off:
+
+```sh
+devflow config set stages.attack.feedback off   # no second turn, no hunt for variants
+devflow config set stages.attack.bypass off     # a proven fix is not attacked again
+```
+
 ## Review scale
 
 `review.scale: true` sends a small diff (at most `small_lines` changed lines,
@@ -94,7 +113,14 @@ devflow config set review.scale.sinks false
 
 With the review not scaled, `scale: { enabled: false, sinks: false }` keeps
 the fields for the attack: every review gets the configured reviewers, and
-`sensitive` sizes a diff by those fields instead of the defaults.
+`sensitive` sizes a diff by those fields instead of the defaults, as does
+the analysis of a large or sensitive diff (`review.analysis`, on with a
+preset). A bare `scale: false` has no fields to set one by one; set the map
+whole:
+
+```sh
+devflow config set review.scale '{"enabled":false,"sinks":false}'
+```
 
 ## Keys
 
