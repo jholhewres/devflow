@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use devflow_engine::config::Agent;
+use devflow_engine::config::{Agent, Config, Consolidate};
 use devflow_engine::detect::{self, Cli, Machine};
 use devflow_engine::folder::State;
 use devflow_engine::preset::{self, Preset};
@@ -179,6 +179,22 @@ pub fn unread_note(unread: &[devflow_engine::Invalid]) -> Option<String> {
     (!said.is_empty()).then(|| said.join(" "))
 }
 
+/// The open decision Decisions set up here leaves while the review merges
+/// its findings as they are: a yes is the `set` entry
+/// `review.consolidate: jev`, never written without it.
+pub fn consolidation_offer(detected: &detect::Detected, config: &Config) -> Option<String> {
+    let open = detected.decisions_key
+        && config.decisions.use_
+        && config.review.consolidate == Consolidate::Nothing;
+    open.then(|| {
+        "Decisions is set up here: should Jev consolidate the review's findings? A yes sets \
+         `review.consolidate: jev`: each finding is sent to Decisions, never the diff, under its \
+         daily cap; in shadow its word is only recorded, and once acting it sets aside what it \
+         calls not real and joins the same problem said twice"
+            .to_owned()
+    })
+}
+
 /// A change refused when the file it leaves would not read over its layers.
 fn layered_as(root: &Path, proposal: &Proposal) -> Result<(), String> {
     devflow_engine::layers::layered(root, &proposal.yaml, &project::home())
@@ -318,13 +334,15 @@ pub fn setup(server: &Server, params: Value) -> Result<Value, String> {
     } else {
         Vec::new()
     };
+    let mut open = detect::open(&detected);
+    open.extend(consolidation_offer(&detected, &proposal.config));
     let mut said = json!({
         "applied": apply,
         "preset": word,
         "yaml": proposal.yaml,
         "checks": checks,
         "files": files,
-        "open": detect::open(&detected),
+        "open": open,
         // Each scanner an open line offers, with the check a `set` entry
         // naming it would add.
         "scanners": detected.scanners,

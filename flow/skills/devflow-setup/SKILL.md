@@ -85,6 +85,9 @@ An open decision is one the preview could not settle from the repo:
 - a scanner found on this machine, its check offered and not added: a yes
   sets `stages.execution.checks.<its name>` to that check (its name, run and
   report);
+- Decisions set up here while the review merges its findings as they are:
+  a yes sets `review.consolidate` to `jev`, and each finding is then sent to
+  Decisions;
 - a Decisions key with the project opted out.
 
 Ask the first open decision, alone:
