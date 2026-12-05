@@ -871,7 +871,8 @@ apart from the rest, the noise a scanner alone leaves you with.
 ## Payload repertoire
 
 devflow ships generic cases by attack class: SSRF, ReDoS, path traversal, SQL
-and NoSQL injection, XXE, deserialization and prompt injection. Each case is a neutral input
+and NoSQL injection, XXE, deserialization, prompt injection, XSS, command
+injection, template injection (`ssti`) and open redirect. Each case is a neutral input
 and what safe code does with it. A URL's host is loopback or private on port
 1, a name that resolves nowhere (`.test`, `.example`, `.invalid`) or an
 address IANA keeps for documentation (`192.0.2.0/24`, `198.51.100.0/24`,

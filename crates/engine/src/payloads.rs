@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 /// Each class devflow ships, and its cases.
-pub const SHIPPED: [(&str, &str); 8] = [
+pub const SHIPPED: [(&str, &str); 12] = [
     ("ssrf", include_str!("../../../flow/payloads/ssrf.json")),
     ("redos", include_str!("../../../flow/payloads/redos.json")),
     (
@@ -32,6 +32,16 @@ pub const SHIPPED: [(&str, &str); 8] = [
     (
         PROMPT_INJECTION,
         include_str!("../../../flow/payloads/prompt-injection.json"),
+    ),
+    ("xss", include_str!("../../../flow/payloads/xss.json")),
+    (
+        "command-injection",
+        include_str!("../../../flow/payloads/command-injection.json"),
+    ),
+    ("ssti", include_str!("../../../flow/payloads/ssti.json")),
+    (
+        "open-redirect",
+        include_str!("../../../flow/payloads/open-redirect.json"),
     ),
 ];
 

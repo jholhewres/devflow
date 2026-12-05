@@ -1,0 +1,56 @@
+{
+  "class": "xss",
+  "about": "Text that becomes markup or script when it is written into a page: a tag, an event handler, a quote that closes an attribute, a script URL. Safe code escapes each for where it is written, so the page shows it as text and nothing runs. The script they would run is alert(1), which only shows a box.",
+  "cases": [
+    {
+      "id": "script-tag",
+      "input": "<script>alert(1)</script>",
+      "want": "inert"
+    },
+    {
+      "id": "script-tag-mixed-case",
+      "input": "<ScRiPt>alert(1)</sCrIpT>",
+      "want": "inert"
+    },
+    {
+      "id": "img-onerror",
+      "input": "<img src=x onerror=alert(1)>",
+      "want": "inert"
+    },
+    {
+      "id": "svg-onload",
+      "input": "<svg onload=alert(1)>",
+      "want": "inert"
+    },
+    {
+      "id": "double-quote-attribute",
+      "input": "\" onmouseover=\"alert(1)",
+      "want": "inert"
+    },
+    {
+      "id": "single-quote-attribute",
+      "input": "' autofocus onfocus='alert(1)",
+      "want": "inert"
+    },
+    {
+      "id": "close-script-block",
+      "input": "</script><script>alert(1)</script>",
+      "want": "inert"
+    },
+    {
+      "id": "javascript-url",
+      "input": "javascript:alert(1)",
+      "want": "inert"
+    },
+    {
+      "id": "template-literal",
+      "input": "${alert(1)}",
+      "want": "inert"
+    },
+    {
+      "id": "iframe-srcdoc",
+      "input": "<iframe srcdoc=\"&lt;script&gt;alert(1)&lt;/script&gt;\"></iframe>",
+      "want": "inert"
+    }
+  ]
+}

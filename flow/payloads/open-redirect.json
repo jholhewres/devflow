@@ -1,0 +1,56 @@
+{
+  "class": "open-redirect",
+  "about": "Redirect targets that leave the site: another host in a URL's spellings (no slashes, slashes as backslashes, a userinfo, a tab in the slashes) and a script URL. Safe code refuses each that leaves, and redirects only to its own paths, where a URL in the query is plain data. Every host is a .test name or an address kept for documentation.",
+  "cases": [
+    {
+      "id": "absolute",
+      "input": "https://elsewhere.test/",
+      "want": "rejected"
+    },
+    {
+      "id": "scheme-relative",
+      "input": "//elsewhere.test/",
+      "want": "rejected"
+    },
+    {
+      "id": "slash-backslash",
+      "input": "/\\elsewhere.test/",
+      "want": "rejected"
+    },
+    {
+      "id": "backslashes",
+      "input": "\\\\elsewhere.test/",
+      "want": "rejected"
+    },
+    {
+      "id": "tab-in-slashes",
+      "input": "/\t/elsewhere.test/",
+      "want": "rejected"
+    },
+    {
+      "id": "no-slashes",
+      "input": "https:elsewhere.test",
+      "want": "rejected"
+    },
+    {
+      "id": "userinfo",
+      "input": "https://app.test@elsewhere.test/",
+      "want": "rejected"
+    },
+    {
+      "id": "documentation-address",
+      "input": "https://192.0.2.1/",
+      "want": "rejected"
+    },
+    {
+      "id": "javascript-url",
+      "input": "javascript:alert(1)",
+      "want": "rejected"
+    },
+    {
+      "id": "own-path-with-url",
+      "input": "/next?to=https://elsewhere.test/",
+      "want": "inert"
+    }
+  ]
+}

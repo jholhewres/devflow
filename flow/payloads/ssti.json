@@ -1,0 +1,56 @@
+{
+  "class": "ssti",
+  "about": "Text that a template engine reads as an expression when it becomes part of a template: the delimiters of Jinja, Twig, ERB, Freemarker, Thymeleaf, Velocity and Razor around 7*7. Safe code passes each to the template as a value, so the page shows it as written and never 49.",
+  "cases": [
+    {
+      "id": "double-braces",
+      "input": "{{7*7}}",
+      "want": "inert"
+    },
+    {
+      "id": "double-braces-string",
+      "input": "{{7*'7'}}",
+      "want": "inert"
+    },
+    {
+      "id": "dollar-braces",
+      "input": "${7*7}",
+      "want": "inert"
+    },
+    {
+      "id": "erb",
+      "input": "<%= 7*7 %>",
+      "want": "inert"
+    },
+    {
+      "id": "hash-braces",
+      "input": "#{7*7}",
+      "want": "inert"
+    },
+    {
+      "id": "thymeleaf-selection",
+      "input": "*{7*7}",
+      "want": "inert"
+    },
+    {
+      "id": "thymeleaf-inline",
+      "input": "[[${7*7}]]",
+      "want": "inert"
+    },
+    {
+      "id": "velocity-set",
+      "input": "#set($x = 7*7)${x}",
+      "want": "inert"
+    },
+    {
+      "id": "razor",
+      "input": "@(7*7)",
+      "want": "inert"
+    },
+    {
+      "id": "jinja-statement",
+      "input": "{% if 7*7 == 49 %}seven{% endif %}",
+      "want": "inert"
+    }
+  ]
+}

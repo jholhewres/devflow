@@ -27,6 +27,51 @@ fn the_repertoire_names_no_project_or_client() {
         .all(|case| case.want == "fast"));
 }
 
+/// XSS, command injection, template injection and open redirect are
+/// shipped: six to ten cases each, each one safe code refuses or takes as
+/// plain data, and none naming a real host, name or address.
+#[test]
+fn xss_command_injection_ssti_and_open_redirect_are_shipped_neutral() {
+    for name in ["xss", "command-injection", "ssti", "open-redirect"] {
+        assert!(names().contains(&name), "{name}: {:?}", names());
+        let class = shipped(name).unwrap_or_else(|why| panic!("{why}"));
+        assert!(
+            (6..=10).contains(&class.cases.len()),
+            "{name}: {} cases",
+            class.cases.len()
+        );
+        neutral(&class.about).unwrap_or_else(|why| panic!("{name}: {why}"));
+        for case in &class.cases {
+            assert!(
+                ["rejected", "inert"].contains(&case.want.as_str()),
+                "{name}/{}: {}",
+                case.id,
+                case.want
+            );
+            neutral(&case.input).unwrap_or_else(|why| panic!("{name}/{}: {why}", case.id));
+            checked_in(name, case).unwrap_or_else(|why| panic!("{name}: {why}"));
+        }
+    }
+}
+
+/// The attacker is told it may propose a case of each class devflow ships,
+/// and of no other.
+#[test]
+fn the_attacker_may_propose_a_case_of_each_class_devflow_ships() {
+    let ask = crate::attack::ASK;
+    let cases = &ask[ask.find("\"cases\": [").expect("cases")..];
+    let said = cases
+        .split_once("\"class\": \"<")
+        .and_then(|(_, rest)| rest.split_once(">\""))
+        .map(|(said, _)| said)
+        .expect("the case's class");
+    let listed: Vec<&str> = said
+        .split([',', ' '])
+        .filter(|word| !word.is_empty() && *word != "or")
+        .collect();
+    assert_eq!(listed, names());
+}
+
 #[test]
 fn a_real_host_or_address_is_never_neutral() {
     for named in [
@@ -97,19 +142,15 @@ fn a_table_is_written_for_jest_vitest_go_and_pytest() {
     assert_eq!(Runner::of("mocha"), None);
 }
 
-/// Each table compiles in its own language, where that language is here.
+/// Each table compiles in its own language, where that language is here;
+/// under CI it must be ([`on_path`]).
 #[test]
 fn every_table_is_a_program_its_language_reads() {
     let dir = tempfile::tempdir().expect("dir");
-    let have = |tool: &str| {
-        std::process::Command::new(tool)
-            .arg("--version")
-            .output()
-            .is_ok_and(|out| out.status.success())
-    };
+    let (python, node) = (on_path("python3"), on_path("node"));
     for name in names() {
         let class = shipped(name).expect(name);
-        if have("python3") {
+        if python {
             let at = dir.path().join(format!("test_{name}.py"));
             std::fs::write(&at, table(&class, Runner::Pytest)).expect("py");
             let out = std::process::Command::new("python3")
@@ -123,7 +164,7 @@ fn every_table_is_a_program_its_language_reads() {
                 String::from_utf8_lossy(&out.stderr)
             );
         }
-        if have("node") {
+        if node {
             let at = dir.path().join(format!("{name}.test.js"));
             std::fs::write(&at, table(&class, Runner::Jest)).expect("js");
             let out = std::process::Command::new("node")

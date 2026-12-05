@@ -109,6 +109,11 @@ fn a_proposed_case_is_not_kept_without_a_terminal_and_a_table_is_printed() {
         "nosqli",
         "xxe",
         "deserialization",
+        "prompt-injection",
+        "xss",
+        "command-injection",
+        "ssti",
+        "open-redirect",
     ] {
         assert!(
             listed
@@ -116,5 +121,49 @@ fn a_proposed_case_is_not_kept_without_a_terminal_and_a_table_is_printed() {
                 .any(|line| line.starts_with(&format!("{class}\t"))),
             "{listed}"
         );
+    }
+}
+
+/// Each class the repertoire gained is listed, and prints its table for
+/// every runner, each case of it a row.
+#[test]
+fn each_new_class_is_listed_and_prints_a_table_for_every_runner() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    git(root, &["init", "-q"]);
+    let listed = devflow(root, &["payloads", "list"]);
+    assert!(listed.status.success());
+    let listed = String::from_utf8_lossy(&listed.stdout).into_owned();
+    for class in ["xss", "command-injection", "ssti", "open-redirect"] {
+        assert!(
+            listed
+                .lines()
+                .any(|line| line.starts_with(&format!("{class}\t"))),
+            "{class}: {listed}"
+        );
+        let cases = devflow_engine::payloads::shipped(class).unwrap().cases;
+        for runner in ["jest", "vitest", "go", "pytest"] {
+            let table = devflow(root, &["payloads", "table", class, "--runner", runner]);
+            assert!(
+                table.status.success(),
+                "{class} {runner}: {}",
+                String::from_utf8_lossy(&table.stderr)
+            );
+            let table = String::from_utf8_lossy(&table.stdout);
+            assert!(
+                table.contains(&format!(
+                    "devflow payloads: {class}, {} cases.",
+                    cases.len()
+                )),
+                "{class} {runner}: {table}"
+            );
+            for case in &cases {
+                assert!(
+                    table.contains(&format!("\"{}\", ", case.id)),
+                    "{class} {runner} {}: {table}",
+                    case.id
+                );
+            }
+        }
     }
 }

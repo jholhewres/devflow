@@ -1,0 +1,56 @@
+{
+  "class": "command-injection",
+  "about": "Text that runs a second command when it is handed to a shell: separators, pipes, substitutions, a line break, and an argument that reads as an option. Safe code passes each as one argument, never through a shell, so the program gets it as it is and nothing else runs; one that starts with a dash is refused. The command they would run is `true`, which does nothing.",
+  "cases": [
+    {
+      "id": "semicolon",
+      "input": "; true",
+      "want": "inert"
+    },
+    {
+      "id": "and-and",
+      "input": "&& true",
+      "want": "inert"
+    },
+    {
+      "id": "or-or",
+      "input": "|| true",
+      "want": "inert"
+    },
+    {
+      "id": "pipe",
+      "input": "| true",
+      "want": "inert"
+    },
+    {
+      "id": "background",
+      "input": "& true",
+      "want": "inert"
+    },
+    {
+      "id": "backticks",
+      "input": "`true`",
+      "want": "inert"
+    },
+    {
+      "id": "dollar-paren",
+      "input": "$(true)",
+      "want": "inert"
+    },
+    {
+      "id": "line-break",
+      "input": "x\ntrue",
+      "want": "inert"
+    },
+    {
+      "id": "ifs-separator",
+      "input": "x;${IFS}true",
+      "want": "inert"
+    },
+    {
+      "id": "option",
+      "input": "--output=/dev/null",
+      "want": "rejected"
+    }
+  ]
+}

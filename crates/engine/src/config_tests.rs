@@ -509,6 +509,27 @@ fn an_attack_image_is_an_image_name_never_a_flag() {
     assert!(!crate::sandbox::image_named("--privileged"));
 }
 
+/// `stages.attack.regression` takes each class devflow ships, the newest
+/// among them, and refuses one it does not ship at its place, naming those
+/// it does.
+#[test]
+fn a_regression_class_devflow_ships_is_read_and_any_other_refused() {
+    let with = |classes: &str| {
+        format!("version: 1\nstages:\n  attack:\n    run: per-item\n    regression: [{classes}]\n")
+    };
+    let config = parse(&with("xss, command-injection, ssti, open-redirect"))
+        .unwrap_or_else(|why| panic!("{why}"));
+    assert_eq!(
+        config.stages.attack.regression,
+        ["xss", "command-injection", "ssti", "open-redirect"]
+    );
+    let why = refused(&with("xss, csrf"));
+    assert_eq!(why.field, "stages.attack.regression.1", "{why}");
+    for name in crate::payloads::names() {
+        assert!(why.to_string().contains(name), "{name}: {why}");
+    }
+}
+
 /// An attacker's lens is one devflow names: any other word is refused at
 /// its place, saying each one devflow names.
 #[test]
