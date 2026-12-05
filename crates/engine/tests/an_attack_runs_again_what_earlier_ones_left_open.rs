@@ -164,6 +164,19 @@ impl Project {
         answer: Value,
         at: u64,
     ) -> (Value, String) {
+        self.attack_reading(card, (base, head, DIFF), yaml, answer, at)
+    }
+
+    /// An attack of `card` reading `git` (its base, head and diff), its
+    /// attacker answering `answer` whole, its run made at `at`.
+    fn attack_reading(
+        &self,
+        card: &str,
+        (base, head, diff): (&str, &str, &str),
+        yaml: &str,
+        answer: Value,
+        at: u64,
+    ) -> (Value, String) {
         let bin = self.root.join(format!("bin-{card}"));
         std::fs::create_dir_all(&bin).expect("bin");
         let claude = fake_claude(&bin, &answer);
@@ -187,7 +200,7 @@ impl Project {
                 base,
                 head,
                 files: &files,
-                diff: DIFF,
+                diff,
             },
             brief: None,
             evidence: None,
@@ -393,6 +406,66 @@ fn a_range_runs_again_what_a_range_its_history_holds_left_open() {
     // A range's attack is asked by name: no item's run policy said it.
     assert_eq!(report["mode"], "range");
     assert_eq!(report["run_on"], "asked");
+}
+
+/// A surface attacked again at a newer head runs again what the same paths
+/// left open at an earlier one its history holds, and nothing another
+/// surface, a range or a head off its history kept beside it. It reads the
+/// code as it stands, asked by name, and what it confirms is followed up.
+#[test]
+fn a_surface_runs_again_what_the_same_paths_left_open_at_an_earlier_head() {
+    let project = project();
+    let paths = ["src/auth".to_owned()];
+    let earlier = devflow_engine::surface::label(&paths, &project.first);
+    let run = project.earlier(&earlier, &project.first, &[(confirmed_before(), JEST_RED)]);
+    let elsewhere = |title: &str| {
+        json!({ "title": title, "file": SESSION, "status": "confirmed",
+            "exploit": { "path": "tests/e.sh", "test": "e" } })
+    };
+    let other = devflow_engine::surface::label(&["src".to_owned()], &project.first);
+    project.earlier(
+        &other,
+        &project.first,
+        &[(elsewhere("another surface"), "exit 1")],
+    );
+    let off_history = devflow_engine::surface::label(&paths, &"ab".repeat(20));
+    project.earlier(
+        &off_history,
+        &"ab".repeat(20),
+        &[(elsewhere("off its history"), "exit 1")],
+    );
+    let range = format!("{}-{}", short(&project.first), short(&project.first));
+    project.earlier(&range, &project.first, &[(elsewhere("a range"), "exit 1")]);
+    let card = devflow_engine::surface::label(&paths, &project.second);
+    let yaml = "version: 1\nstages:\n  attack: { run: sensitive, test: 'sh \"$DEVFLOW_EXPLOIT\"', sandbox: off }\n";
+    let (report, prompt) = project.attack_reading(
+        &card,
+        (&project.second, &project.second, ""),
+        yaml,
+        json!({ "version": 1, "hypotheses": [] }),
+        1_792_000_000,
+    );
+    let titles: Vec<&str> = report["hypotheses"]
+        .as_array()
+        .expect("hypotheses")
+        .iter()
+        .filter_map(|one| one["title"].as_str())
+        .collect();
+    assert_eq!(
+        titles,
+        ["a cookie signed with any key is accepted"],
+        "{report:#}"
+    );
+    assert_eq!(report["hypotheses"][0]["again"]["item"], earlier.as_str());
+    assert_eq!(report["hypotheses"][0]["again"]["run"], run.as_str());
+    assert_eq!(report["mode"], "surface");
+    assert_eq!(report["run_on"], "asked");
+    assert_eq!(report["base"], report["head"]);
+    assert!(
+        prompt.contains("## Scope: the code as it stands at HEAD"),
+        "{prompt}"
+    );
+    assert!(!prompt.contains("## Diff"), "{prompt}");
 }
 
 /// Where a sandbox is (bwrap, or docker with `DEVFLOW_SANDBOX_IMAGE`), the

@@ -105,13 +105,42 @@ pub fn ranging(
     sarif: &std::path::Path,
     junit: &std::path::Path,
 ) -> ExitCode {
+    let Some((base, head)) = range_ends(range) else {
+        eprintln!("devflow attack: `{range}` is not a range: give it as A..B");
+        return ExitCode::from(2);
+    };
+    headless(
+        root,
+        serde_json::json!({ "base": base, "head": head }),
+        sarif,
+        junit,
+    )
+}
+
+/// `devflow attack --surface <path>...`: files and folders of the repository
+/// attacked as they stand at HEAD, headless, with the same files and exit
+/// codes as a release range's in CI ([`ranging`]); what it confirms is
+/// followed up in its verdict, never held.
+pub fn surfacing(
+    root: &std::path::Path,
+    paths: &[String],
+    sarif: &std::path::Path,
+    junit: &std::path::Path,
+) -> ExitCode {
+    headless(root, serde_json::json!({ "surface": paths }), sarif, junit)
+}
+
+/// The attack tool asked `asked` headless, as CI runs it ([`ranging`]).
+fn headless(
+    root: &std::path::Path,
+    asked: serde_json::Value,
+    sarif: &std::path::Path,
+    junit: &std::path::Path,
+) -> ExitCode {
     use devflow_engine::{attack, attack_report};
     let could_not = |why: String| {
         eprintln!("devflow attack: {why}");
         ExitCode::from(2)
-    };
-    let Some((base, head)) = range_ends(range) else {
-        return could_not(format!("`{range}` is not a range: give it as A..B"));
     };
     let server = server::Server::new(root);
     let project = project::Project::at(root);
@@ -120,7 +149,6 @@ pub fn ranging(
         Ok(config) => config.review.block_on.clone(),
         Err(why) => return could_not(why),
     };
-    let asked = serde_json::json!({ "base": base, "head": head });
     let said = match flow::attack::attack(&server, asked) {
         Ok(said) => said,
         Err(why) => return could_not(why),

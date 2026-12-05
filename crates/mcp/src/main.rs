@@ -44,6 +44,39 @@ struct Cli {
     command: Command,
 }
 
+/// `devflow attack` headless, as CI runs it: a release range or a surface,
+/// and where its SARIF and JUnit go. Kept apart from the attack's other
+/// arguments, boxed, so the command stays small.
+#[derive(clap::Args)]
+struct Headless {
+    /// Attack a release range, `A..B`, headless for CI: SARIF and JUnit
+    /// are written, and the exit code is 1 when a confirmed exploit is
+    /// in review.block_on, 2 when the attack could not run.
+    #[arg(long, value_name = "A..B", group = "headless", conflicts_with_all = ["item", "base", "prove", "report", "flow", "promote", "run"])]
+    range: Option<String>,
+    /// Attack these files and folders of the repository as they stand at
+    /// HEAD, with no diff, headless as `--range` is: what it confirms is
+    /// followed up, never held.
+    #[arg(long, value_name = "PATH", num_args = 1.., group = "headless", conflicts_with_all = ["item", "base", "prove", "report", "flow", "promote", "run"])]
+    surface: Vec<String>,
+    /// With `--range` or `--surface`: where the SARIF goes.
+    #[arg(
+        long,
+        value_name = "FILE",
+        default_value = "devflow-attack.sarif",
+        requires = "headless"
+    )]
+    sarif: PathBuf,
+    /// With `--range` or `--surface`: where the JUnit goes.
+    #[arg(
+        long,
+        value_name = "FILE",
+        default_value = "devflow-attack.junit.xml",
+        requires = "headless"
+    )]
+    junit: PathBuf,
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Serve MCP over stdio. Agent CLIs run this; a person does not. Each
@@ -107,12 +140,13 @@ enum Command {
     /// The attack stage on a work item: devflow-security tries to exploit its
     /// change headless and keeps attack.json in a run of the item.
     Attack {
-        /// The work item's id, or with `--promote` the item or range whose
-        /// attack kept the exploit.
-        #[arg(required_unless_present = "range")]
+        /// The work item's id, or with `--promote` the item, range or
+        /// surface whose attack kept the exploit.
+        #[arg(required_unless_present_any = ["range", "surface"])]
         item: Option<String>,
-        /// Copy this hypothesis's exploit, kept by the item's or range's
-        /// attack, into the repository at its path, instead of attacking.
+        /// Copy this hypothesis's exploit, kept by the item's, range's or
+        /// surface's attack, into the repository at its path, instead of
+        /// attacking.
         #[arg(long, value_name = "HYPOTHESIS", conflicts_with_all = ["prove", "report", "base", "flow"])]
         promote: Option<String>,
         /// With `--promote`: the attack run; the newest when not said.
@@ -135,27 +169,9 @@ enum Command {
         /// The report's format: md, json or sarif.
         #[arg(long, default_value = "md", requires = "report")]
         format: String,
-        /// Attack a release range, `A..B`, headless for CI: SARIF and JUnit
-        /// are written, and the exit code is 1 when a confirmed exploit is
-        /// in review.block_on, 2 when the attack could not run.
-        #[arg(long, value_name = "A..B", conflicts_with_all = ["item", "base", "prove", "report", "flow", "promote", "run"])]
-        range: Option<String>,
-        /// With `--range`: where the SARIF goes.
-        #[arg(
-            long,
-            value_name = "FILE",
-            default_value = "devflow-attack.sarif",
-            requires = "range"
-        )]
-        sarif: PathBuf,
-        /// With `--range`: where the JUnit goes.
-        #[arg(
-            long,
-            value_name = "FILE",
-            default_value = "devflow-attack.junit.xml",
-            requires = "range"
-        )]
-        junit: PathBuf,
+        /// How it runs headless, as CI runs it.
+        #[command(flatten)]
+        headless: Box<Headless>,
     },
     /// The reviewer personas as this project reads them.
     Persona {
@@ -278,14 +294,22 @@ fn main() -> ExitCode {
         Command::Payloads { action } => payloads_cli::payloads(&root, action),
         Command::Status { attack: false } => status_cli::status(&root),
         Command::Status { attack: true } => status_cli::attack_status(&root),
-        Command::Attack {
-            range: Some(range),
-            sarif,
-            junit,
-            ..
-        } => attack_cli::ranging(&root, &range, &sarif, &junit),
+        Command::Attack { headless, .. }
+            if headless.range.is_some() || !headless.surface.is_empty() =>
+        {
+            let Headless {
+                range,
+                surface,
+                sarif,
+                junit,
+            } = *headless;
+            match range {
+                Some(range) => attack_cli::ranging(&root, &range, &sarif, &junit),
+                None => attack_cli::surfacing(&root, &surface, &sarif, &junit),
+            }
+        }
         Command::Attack { item: None, .. } => {
-            eprintln!("devflow attack <item>, or --range A..B");
+            eprintln!("devflow attack <item>, --range A..B or --surface <path>...");
             ExitCode::FAILURE
         }
         Command::Attack {

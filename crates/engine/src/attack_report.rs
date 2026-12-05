@@ -1646,11 +1646,18 @@ fn proof_said(one: &Value) -> String {
 pub fn markdown(report: &Value, known: &Known) -> String {
     let counts = &report["counts"];
     // What the attack read, as devflow set it: a work item's change, a range,
-    // or a range already in production.
-    let mode = ["item", "range", "retro"]
-        .into_iter()
-        .find(|mode| report["mode"] == *mode)
-        .map_or_else(String::new, |mode| format!("{mode} "));
+    // a range already in production, or code as it stood at its head.
+    let head = text(report, "head").chars().take(12).collect::<String>();
+    let read = if report["mode"] == "surface" {
+        format!("surface at {head}")
+    } else {
+        let mode = ["item", "range", "retro"]
+            .into_iter()
+            .find(|mode| report["mode"] == *mode)
+            .map_or_else(String::new, |mode| format!("{mode} "));
+        let base = text(report, "base").chars().take(12).collect::<String>();
+        format!("{mode}{base}..{head}")
+    };
     let carried_count = report["carried"].as_array().map_or(0, Vec::len);
     let carried_said = if carried_count > 0 {
         format!(", {carried_count} carried")
@@ -1668,11 +1675,9 @@ pub fn markdown(report: &Value, known: &Known) -> String {
         _ => not_reproduced_said,
     };
     let mut out = format!(
-        "# Attack report: {}\n\nRun {}, {mode}{}..{}. Verdict: **{}**. {} confirmed, {} refuted{not_reproduced_said}, {} tried, {} not run{carried_said}.\n",
+        "# Attack report: {}\n\nRun {}, {read}. Verdict: **{}**. {} confirmed, {} refuted{not_reproduced_said}, {} tried, {} not run{carried_said}.\n",
         text(report, "item"),
         text(report, "run"),
-        text(report, "base").chars().take(12).collect::<String>(),
-        text(report, "head").chars().take(12).collect::<String>(),
         text(report, "verdict"),
         counts["confirmed"],
         counts["refuted"],
@@ -1720,7 +1725,7 @@ pub fn markdown(report: &Value, known: &Known) -> String {
             1 => "1 hypothesis that could not run".to_owned(),
             many => format!("{many} hypotheses that could not run"),
         };
-        let what = match (report["mode"] == "retro", held == 1) {
+        let what = match (crate::attack::followed_up(report), held == 1) {
             (true, true) => "is followed up",
             (true, false) => "are followed up",
             (false, true) => "holds the item",

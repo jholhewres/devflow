@@ -305,6 +305,33 @@ pub fn files_changed_between(root: &Path, from: &str, to: &str) -> Result<Vec<St
     Ok(names(&raw))
 }
 
+/// The plain files `commit` holds under `paths`, by their path in the
+/// repository: a link or a submodule is not one. Each path is taken as
+/// written, never as a pattern or a pathspec's magic.
+pub fn files_at(root: &Path, commit: &str, paths: &[String]) -> Result<Vec<String>, GitError> {
+    if !super::plain_revision(commit) {
+        return Err(GitError::Refused(format!("`{commit}` is not a commit")));
+    }
+    let mut args = vec![
+        "--literal-pathspecs",
+        "ls-tree",
+        "-r",
+        "-z",
+        "--full-tree",
+        commit,
+        "--",
+    ];
+    args.extend(paths.iter().map(String::as_str));
+    // Each record is `<mode> <type> <object>\t<path>`.
+    Ok(run(root, &args)?
+        .split('\0')
+        .filter_map(|record| {
+            let (meta, path) = record.split_once('\t')?;
+            matches!(meta.split(' ').next(), Some("100644" | "100755")).then(|| path.to_owned())
+        })
+        .collect())
+}
+
 /// Whether `commit` has `path` as a file: what the repository carried
 /// there, never a file written into the checkout since.
 pub fn has_file_at(root: &Path, commit: &str, path: &str) -> bool {

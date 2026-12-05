@@ -98,7 +98,9 @@ exploits (see "The second turn").
   up to four attackers instead (see "Several attackers").
 - **How it is asked for:** the `attack` tool on a work item, after its
   review, or `devflow attack <item>` in a terminal. `attack` with `base` and
-  `head` and no item attacks a range (see "A retro of code in production").
+  `head` and no item attacks a range (see "A retro of code in production"),
+  and `attack` with `surface` attacks code as it stands (see "A surface,
+  with no diff").
 - **What it keeps:** `attack.json` in a run of the item, each exploit's code
   in the run's `exploits/` folder, never the checkout, and the reports below.
 - **What holds the item:** where the attack is due, the gate waits for it to
@@ -283,6 +285,26 @@ month like any other. `devflow attack <range> --promote <hypothesis> --run
 lands, refusing a path that leads out of it (before 0.7.0 it was
 `devflow attack promote <range> <hypothesis>`). devflow refuses a vault that
 would resolve inside the checkout before it makes any folder of it.
+
+## A surface, with no diff
+
+Code nobody is changing can be attacked as it stands: `attack` with
+`surface`, a list of 1 to 20 files or folders of the repository, or
+`devflow attack --surface <path>...`, which runs headless and exits as
+`--range` does in CI. The files git keeps under those paths at HEAD are the
+scope, at most 200, and the attacker is told there is no change to read.
+Each path is named from the repository's top and refused, before any
+attacker is called, when it is absolute, climbs with `..`, is hidden
+(`.git`, devflow's folder, a dotfile), leads through a link or out of the
+repository, or holds no file git keeps; a hidden file or a link under a
+folder is left out of the scope. Its run and exploits stay in the vault,
+under `surface-<hash of its paths>-<head>`: the same paths attacked at a
+newer HEAD that holds this one run again what it left open, and no other
+surface's, range's or item's runs are read. Its `mode` is `surface`, it runs
+on `asked`, and what it confirms is followed up, never held, as a retro's
+is; a variant found under its paths is in scope, one elsewhere is followed
+up apart. `verified` goes with the same `surface` and its `run`; there is no
+fix to prove.
 
 ## The second turn
 
@@ -566,9 +588,9 @@ keep the class by the same name (`class`), the attacker's own word beside it
 (`class_said`) when it differs, in the report only as lowercase words joined
 by hyphens. A
 field the attack wrote in any other shape shows as `<…>`.
-Its `mode` is `item`, `range` or `retro`, the markdown's first line says
-it, and a range's attack runs on `asked`, not an item's
-`stages.attack.run`.
+Its `mode` is `item`, `range`, `retro` or `surface`, the markdown's first
+line says it, and a range's or a surface's attack runs on `asked`, not an
+item's `stages.attack.run`.
 What a class of hole lets an attacker do, and what shuts it, is said in
 devflow's words for that class (`info-disclosure` is one, said
 `information-disclosure`, `info-leak` or `user-enumeration` too), and only a

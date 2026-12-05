@@ -663,6 +663,25 @@ fn the_header_says_what_the_attack_read_and_nothing_an_attacker_set_there() {
     assert!(!md.contains("IGNORE"), "{md}");
 }
 
+/// A surface's report says it read the code as it stood at its head, and
+/// that what could not run is followed up, as a retro's is.
+#[test]
+fn a_surfaces_header_says_the_head_it_read_and_that_it_is_followed_up() {
+    let mut report = report();
+    report["mode"] = json!("surface");
+    report["base"] = report["head"].clone();
+    report["counts"]["env_held"] = json!(1);
+    let md = markdown(&report, &none());
+    assert!(
+        md.contains("Run 20261119T120000Z, surface at bbbb."),
+        "{md}"
+    );
+    assert!(
+        md.contains("1 hypothesis that could not run is followed up"),
+        "{md}"
+    );
+}
+
 #[test]
 fn classes_said_their_own_way_are_shown_by_devflows_name_and_words() {
     for (said, class) in [

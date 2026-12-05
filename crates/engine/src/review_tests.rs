@@ -192,6 +192,42 @@ fn the_packet_has_every_heading_the_skill_names_and_the_diff_fenced() {
     assert!(cut.contains("The diff is cut at"), "{}", cut.len());
 }
 
+/// Code read as it stands, its base its head and no diff (a surface's
+/// attack), is said as its scope: every file listed, and no empty diff.
+#[test]
+fn a_packet_with_no_change_says_its_scope_and_no_diff() {
+    let files: Vec<String> = (0..60).map(|at| format!("src/f{at}.rs")).collect();
+    let head = "2222222222222222";
+    let said = packet(&Packet {
+        dialect: &crate::Dialect::DEVFLOW,
+        card: Card {
+            id: "surface-0123456789ab-222222222222",
+            title: "src",
+            body: "",
+        },
+        git: Git {
+            base: head,
+            head,
+            files: &files,
+            diff: "",
+        },
+        criteria: &[],
+        brief: None,
+        standards: &[],
+        evidence: None,
+        previous: None,
+        retro: false,
+    });
+    assert!(
+        said.contains("## Scope: the code as it stands at HEAD; there is no change to read (data)"),
+        "{said}"
+    );
+    assert!(said.contains("\nsrc/f59.rs\n"), "every file: {said}");
+    assert!(!said.contains("## Diff"), "{said}");
+    assert!(!said.contains("Changed files"), "{said}");
+    assert!(said.contains("## Output\n"), "{said}");
+}
+
 /// A script written by a child process: a file this process held open for
 /// writing is inherited by whatever another test forks meanwhile, and
 /// running it then fails with "text file busy".

@@ -640,34 +640,33 @@ pub fn open_before(runs: &crate::runs::Runs, card: &str, root: &Path, head: &str
         .ok()
         .into_iter()
         .collect();
-    if range_label(card) {
-        let mut siblings: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(&home)
+    // Earlier attacks of what it attacks, kept beside it ([`sibling_of`]).
+    let mut siblings: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(&home)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| sibling_of(card, name))
+        })
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|entry| {
+            let at = entry
+                .metadata()
+                .and_then(|meta| meta.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            (at, entry.path())
+        })
+        .collect();
+    siblings.sort_by(|a, b| b.0.cmp(&a.0));
+    folders.extend(
+        siblings
             .into_iter()
-            .flatten()
-            .flatten()
-            .filter(|entry| {
-                entry
-                    .file_name()
-                    .to_str()
-                    .is_some_and(|name| name != card && range_label(name))
-            })
-            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-            .map(|entry| {
-                let at = entry
-                    .metadata()
-                    .and_then(|meta| meta.modified())
-                    .unwrap_or(std::time::UNIX_EPOCH);
-                (at, entry.path())
-            })
-            .collect();
-        siblings.sort_by(|a, b| b.0.cmp(&a.0));
-        folders.extend(
-            siblings
-                .into_iter()
-                .take(MOST_SIBLINGS)
-                .map(|(_, path)| path),
-        );
-    }
+            .take(MOST_SIBLINGS)
+            .map(|(_, path)| path),
+    );
     // Every earlier report read first, so a hole any of them showed shut is
     // known before an older one would bring it back, whatever its folder.
     let mut reports: Vec<(PathBuf, String, String, Value)> = Vec::new();
@@ -1206,25 +1205,45 @@ fn left_open(one: &Value, run_folder: &Path, label: &str, run: &str) -> Option<V
 }
 
 /// What the attack read: a range already in production (`retro`), another
-/// range (`range`), or a work item's change (`item`).
+/// range (`range`), code as it stands (`surface`), or a work item's change
+/// (`item`).
 fn mode_of(given: &Given) -> &'static str {
     if given.retro {
         "retro"
     } else if range_label(given.card.id) {
         "range"
+    } else if surface_attack(given) {
+        "surface"
     } else {
         "item"
     }
 }
 
-/// Why it ran: a range's attack is asked by name (`asked`); an item's runs
-/// as `stages.attack.run` says.
+/// Whether the attack reads a surface: named as one, and with no change,
+/// its base its head. An item named like a surface still reads its change.
+fn surface_attack(given: &Given) -> bool {
+    crate::surface::of(given.card.id).is_some() && given.git.base == given.git.head
+}
+
+/// Why it ran: a range's or a surface's attack is asked by name (`asked`);
+/// an item's runs as `stages.attack.run` says.
 fn run_on(given: &Given) -> &'static str {
-    if range_label(given.card.id) {
+    if range_label(given.card.id) || surface_attack(given) {
         "asked"
     } else {
         models::attack_run(given.config).word()
     }
+}
+
+/// Whether the runs kept under `name`, beside `card`'s, are earlier attacks
+/// of what `card` attacks at another head: another range's for a range,
+/// the same paths' for a surface ([`crate::surface::label`]). An item reads
+/// only its own.
+fn sibling_of(card: &str, name: &str) -> bool {
+    let surface = crate::surface::of(card);
+    name != card
+        && ((range_label(card) && range_label(name))
+            || (surface.is_some() && crate::surface::of(name) == surface))
 }
 
 /// A range's name for its runs: its base and head, twelve characters each.
@@ -2380,10 +2399,16 @@ pub fn env_held<'a>(report: &'a Value, block_on: &[Severity]) -> Vec<&'a Value> 
         .collect()
 }
 
+/// Whether what a report confirms is followed up, never held: a range
+/// already in production's (`retro`), or code as it stood (`surface`).
+pub fn followed_up(report: &Value) -> bool {
+    report["mode"] == "retro" || report["mode"] == "surface"
+}
+
 /// The report's counts, exploits and verdict, made again from its
 /// hypotheses.
 pub fn settled(report: &mut Value, block_on: &[Severity]) {
-    let retro = report["mode"] == "retro";
+    let retro = followed_up(report);
     estimates_apart(report);
     refutations(report);
     rooted(report);

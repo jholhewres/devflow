@@ -13,7 +13,7 @@ project on devpit's Devflow, read where it is). `devflow setup` writes it;
 | `devflow config get` · `set <path> <value>` | read or change `devflow.yaml` |
 | `devflow status` | each stage's and reviewer's model, where it came from, and what the newest review spent (`spent`) |
 | `devflow status --attack` | what the attacks cost and confirmed, and the run mode they suggest |
-| `devflow attack <item>` · `--range A..B` | attack a work item, or a release range in CI ([security](security.md)) |
+| `devflow attack <item>` · `--range A..B` · `--surface <path>...` | attack a work item, a release range in CI, or files as they stand ([security](security.md)) |
 | `devflow payloads list` · `table` · `add` | the attack's payload repertoire |
 | `devflow jev setup` · `test` | Decisions (Jev) through OpenRouter, opt-in |
 | `devflow update` · `version --json` | install the latest release now · this version and the host protocols |

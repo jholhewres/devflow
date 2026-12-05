@@ -3788,3 +3788,69 @@ fn a_variant_outside_the_diff_is_said_apart_in_the_answer_and_the_comment() {
         "{line}"
     );
 }
+
+/// A surface's earlier attacks are those of the same paths at another
+/// head, kept beside it in the vault: never another surface's, a range's or
+/// an item's, whatever their folders hold. A range reads only ranges.
+#[test]
+fn a_surface_reads_the_same_paths_at_another_head_and_nothing_else() {
+    let head = "0123456789abcdef0123456789abcdef01234567";
+    let auth = ["src/auth".to_owned()];
+    let card = crate::surface::label(&auth, head);
+    let earlier = crate::surface::label(&auth, &"f".repeat(40));
+    let other = crate::surface::label(&["src/main.rs".to_owned()], &"f".repeat(40));
+    assert!(sibling_of(&card, &earlier), "{card} reads {earlier}");
+    assert!(!sibling_of(&card, &card), "its own folder is its own");
+    assert!(!sibling_of(&card, &other), "another surface");
+    assert!(!sibling_of(&card, "0123456789ab-0123456789ab"), "a range");
+    assert!(!sibling_of(&card, "card_1"), "an item");
+    assert!(sibling_of(
+        "0123456789ab-0123456789ab",
+        "ba9876543210-ba9876543210"
+    ));
+    assert!(!sibling_of("0123456789ab-0123456789ab", &earlier));
+    assert!(
+        !sibling_of("card_1", "card_2"),
+        "an item reads its own only"
+    );
+}
+
+/// What a surface's attack confirms is followed up, as a retro's is: the
+/// code was there before anyone asked, and nothing holds it back.
+#[test]
+fn a_surface_attack_is_followed_up_whatever_it_confirmed() {
+    let block_on = [Severity::Critical, Severity::High];
+    let mut report = json!({ "mode": "surface", "hypotheses": [
+        { "id": "h1", "status": "confirmed", "severity": "critical", "exploit": { "test": "t" } }] });
+    settled(&mut report, &block_on);
+    assert_eq!(report["verdict"], "follow_up", "{report:#}");
+    report["mode"] = json!("range");
+    settled(&mut report, &block_on);
+    assert_eq!(report["verdict"], "request_changes");
+}
+
+/// A surface has no diff: its files are its scope. A variant its second
+/// turn finds under the surface's paths holds as any of its hypotheses; one
+/// elsewhere in the repository is outside it, followed up apart.
+#[test]
+fn a_variant_of_a_surface_is_in_scope_under_its_paths_and_outside_otherwise() {
+    let dir = tempfile::tempdir().expect("dir");
+    crate::git::fixture::repo(dir.path());
+    std::fs::create_dir_all(dir.path().join("store/sub")).expect("store");
+    for file in ["store/store.go", "store/sub/archive.go", "other.go"] {
+        std::fs::write(dir.path().join(file), "package store\n").expect("code");
+    }
+    crate::git::fixture::commit(dir.path(), "store");
+    let head = crate::git::head_of(dir.path()).expect("head");
+    let paths = crate::surface::paths(dir.path(), &["store".to_owned()]).expect("paths");
+    let files = crate::surface::files(dir.path(), &head, &paths).expect("files");
+    let mut hypotheses = vec![confirmed_hole("h1")];
+    let found = vec![
+        variant("h1", "store/sub/archive.go", 3),
+        variant("h1", "other.go", 7),
+    ];
+    let (added, _) = variants_in(&mut hypotheses, found, &files, &|_| true);
+    assert_eq!(added, ["h2", "h3"]);
+    assert_eq!(hypotheses[1]["outside_diff"], false, "under the surface");
+    assert_eq!(hypotheses[2]["outside_diff"], true, "outside the surface");
+}

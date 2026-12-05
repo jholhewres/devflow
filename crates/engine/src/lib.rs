@@ -80,6 +80,8 @@ pub mod stack;
 pub mod stage;
 pub mod started;
 #[doc(hidden)]
+pub mod surface;
+#[doc(hidden)]
 pub mod vault;
 #[doc(hidden)]
 pub mod verdict;

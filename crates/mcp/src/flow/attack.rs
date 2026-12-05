@@ -64,7 +64,9 @@ pub fn attack(server: &Server, params: Value) -> Result<Value, String> {
     let config = super::config_for(&project, &state, &server.consent, "attack")?;
     let (config, budget_note) = budgeted(server, &project, config);
     let config = &config;
-    let mut answer = if item_of(&params).is_none() && super::text(&params, "head").is_some() {
+    let mut answer = if params.get("surface").is_some_and(|said| !said.is_null()) {
+        on_surface(server, &project, config, &params, &super::review::reach)
+    } else if item_of(&params).is_none() && super::text(&params, "head").is_some() {
         on_range(server, &project, config, &params, &super::review::reach)
     } else {
         on_item(server, &project, config, &params, &super::review::reach)
@@ -142,34 +144,182 @@ pub fn on_range(
     if read.files.is_empty() || read.diff.trim().is_empty() {
         return Err(format!("nothing to attack: {base}..{head} changes nothing"));
     }
-    let teams = project.teams();
-    let personal = project::personal_reviewers();
-    let redacting = |text: &str| redact(text);
     let title = format!(
         "{}..{}",
         &base[..12.min(base.len())],
         &head[..12.min(head.len())]
     );
+    let done = vaulted(
+        project,
+        config,
+        &Vaulted {
+            runs: &runs,
+            ledger: &ledger,
+            tree: &tree,
+            label: &label,
+            title: &title,
+            git: Git {
+                base: &base,
+                head: &head,
+                files: &read.files,
+                diff: &read.diff,
+            },
+            retro: super::text(params, "mode").as_deref() == Some("retro"),
+            at,
+        },
+        reach,
+    );
+    drop(detached);
+    done
+}
+
+/// The attack on a surface: files and folders of the repository as they
+/// stand at HEAD, with no change to read. Every path is checked, and the
+/// files under them counted, before anything runs. Its run and each exploit
+/// are kept in the vault as a range's are, under a name its paths and HEAD
+/// make ([`devflow_engine::surface::label`]), so the same paths attacked at
+/// a newer HEAD run again what this one left open.
+pub fn on_surface(
+    server: &Server,
+    project: &Project,
+    config: &Config,
+    params: &Value,
+    reach: devflow_engine::review::Reach,
+) -> Result<Value, String> {
+    use devflow_engine::{git, surface};
+    let said = |err: git::GitError| err.to_string();
+    if let Some(key) = ["item", "card", "base", "head", "mode", "flow"]
+        .into_iter()
+        .find(|key| params.get(key).is_some_and(|said| !said.is_null()))
+    {
+        return Err(format!(
+            "a surface is attacked alone, as it stands at HEAD: leave out `{key}`"
+        ));
+    }
+    if proving_of(params)? {
+        return Err(
+            "`prove` shows a fix between two commits: a surface has none to prove".to_owned(),
+        );
+    }
+    let root = project.root.as_path();
+    let paths = surface::paths(root, &surface_asked(params)?)?;
+    let head = git::head_of(root).map_err(said)?;
+    let files = surface::files(root, &head, &paths)?;
+    let label = surface::label(&paths, &head);
+    let home = devflow_engine::vault::home(&project.cache(), root)?;
+    let runs = devflow_engine::vault::runs(home, root);
+    let ledger = project.runs().home;
+    if let Some(run) = super::text(params, "run") {
+        if verified_of(params)?.is_empty() {
+            return Err("with `run`, send `verified`: what each exploit run showed".to_owned());
+        }
+        return range_run(
+            server,
+            project,
+            config,
+            params,
+            (&runs, &label, &run),
+            (&ledger, reach),
+        );
+    }
+    if params.get("verified").is_some_and(|said| !said.is_null()) {
+        return Err("`verified` goes with the surface's attack `run`".to_owned());
+    }
+    let at = SystemTime::now();
+    attack::month_left(&ledger, config.stages.attack.budget, at)?;
+    let tree = project.review_trees().join(format!(
+        "attack-{label}-{}",
+        devflow_engine::runs::stamp(at)
+    ));
+    git::add_detached(root, &tree, &head).map_err(said)?;
+    let detached = super::review::Detached {
+        root,
+        at: tree.clone(),
+    };
+    let title = paths.join(", ");
+    let done = vaulted(
+        project,
+        config,
+        &Vaulted {
+            runs: &runs,
+            ledger: &ledger,
+            tree: &tree,
+            label: &label,
+            title: &title,
+            git: Git {
+                base: &head,
+                head: &head,
+                files: &files,
+                diff: "",
+            },
+            retro: false,
+            at,
+        },
+        reach,
+    );
+    drop(detached);
+    let mut answer = done?;
+    answer["surface"] = json!(paths);
+    Ok(answer)
+}
+
+/// The paths a surface is asked with: a list of text.
+fn surface_asked(params: &Value) -> Result<Vec<String>, String> {
+    let refused = || {
+        format!(
+            "`surface` is a list of 1 to {} files or folders of the repository",
+            devflow_engine::surface::MOST_PATHS
+        )
+    };
+    params["surface"]
+        .as_array()
+        .ok_or_else(refused)?
+        .iter()
+        .map(|one| one.as_str().map(str::to_owned).ok_or_else(refused))
+        .collect()
+}
+
+/// What an attack with no item is given: the vault's runs and the project's
+/// ledger, the worktree it reads at HEAD, its name and title in the vault,
+/// what it reads there, whether it is already in production, and when.
+struct Vaulted<'a> {
+    runs: &'a devflow_engine::runs::Runs,
+    ledger: &'a std::path::Path,
+    tree: &'a std::path::Path,
+    label: &'a str,
+    title: &'a str,
+    git: Git<'a>,
+    retro: bool,
+    at: SystemTime,
+}
+
+/// An attack with no item, a range's or a surface's, run in its worktree:
+/// its run and each exploit kept in the vault, and the answer naming them
+/// and how one is copied into the repository once its fix lands.
+fn vaulted(
+    project: &Project,
+    config: &Config,
+    given: &Vaulted,
+    reach: devflow_engine::review::Reach,
+) -> Result<Value, String> {
+    let teams = project.teams();
+    let personal = project::personal_reviewers();
+    let redacting = |text: &str| redact(text);
     let done = attack::attacked(&Given {
-        root: &tree,
-        runs: &runs,
+        root: given.tree,
+        runs: given.runs,
         config,
         card: Card {
-            id: &label,
-            title: &title,
+            id: given.label,
+            title: given.title,
             body: "",
         },
-        git: Git {
-            base: &base,
-            head: &head,
-            files: &read.files,
-            diff: &read.diff,
-        },
+        git: given.git,
         brief: None,
         evidence: None,
         review: None,
         env: &super::review::standalone_env(),
-        at,
+        at: given.at,
         budget: BUDGET,
         reach,
         redact: &redacting,
@@ -178,15 +328,14 @@ pub fn on_range(
             personal: personal.as_deref(),
             teams: &teams,
         },
-        retro: super::text(params, "mode").as_deref() == Some("retro"),
+        retro: given.retro,
         scratch: Some(&project.cache().join("trees")),
         flow: None,
         stack: None,
-        ledger: Some(&ledger),
+        ledger: Some(given.ledger),
         lineage: None,
-    });
-    drop(detached);
-    let done = done?;
+    })?;
+    let label = given.label;
     let folder = std::path::PathBuf::from(&done.folder);
     let mut answer = with_files(&folder, &done.report, attack::summary(&done));
     answer["attacked"] = json!(label);

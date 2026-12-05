@@ -85,6 +85,16 @@ the same `base`, `head` and the attack's `run`. `devflow attack <range>
 --promote <hypothesis> --run <run>` copies one into the repository at its
 path once its fix lands; the answer's `next` says it.
 
+A surface of the project, files and folders of the repository as they
+stand at HEAD, is attacked with no diff: `attack` with `surface` (1
+to 20 paths from the repository's top, never hidden nor through a link, at
+most 200 files under them), or `devflow attack --surface <path>...`
+headless, as CI runs a range. Its run and exploits stay in the vault as a
+range's do, what it confirms is followed up and never held, and the same
+paths attacked at a newer HEAD run again what it left open. Send `verified`
+with the same `surface` and the attack's `run`; a surface has no fix to
+prove.
+
 A hypothesis whose run says `env_error` failed on its environment or build
 (a build tag, a module, a service), not on its assertion: it shows nothing.
 Say so, with the `env_warning` when there is one: the person fixes
