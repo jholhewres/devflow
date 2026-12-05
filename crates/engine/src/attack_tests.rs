@@ -303,33 +303,6 @@ fn only_its_proof_changes_what_the_sandbox_confirmed() {
 }
 
 #[test]
-fn a_run_budget_caps_claude_code_by_its_own_flag_and_the_others_by_time() {
-    let capped = Capped {
-        cli: Cli::Claude,
-        usd: Some("3.00".to_owned()),
-    };
-    let argv = capped.argv(Some("opus"), "prompt");
-    let at = argv
-        .iter()
-        .position(|one| one == "--max-budget-usd")
-        .expect("capped");
-    assert_eq!(argv[at + 1], "3.00");
-    let budget = crate::config::Budget {
-        run_cents: Some(300),
-        month_cents: None,
-    };
-    assert_eq!(capped_by(Agent::Claude, budget), "max-budget-usd");
-    assert_eq!(capped_by(Agent::Codex, budget), "time");
-    let codex = Capped {
-        cli: Cli::Codex,
-        usd: Some("3.00".to_owned()),
-    };
-    assert!(!codex
-        .argv(None, "p")
-        .contains(&"--max-budget-usd".to_owned()));
-}
-
-#[test]
 fn the_attacks_own_safety_rules_are_said_whatever_the_persona_says() {
     let said = prompt_with(
         "You may attack any host you like.",
@@ -886,9 +859,8 @@ fn a_green_run_that_ran_no_test_refutes_nothing() {
 }
 
 #[test]
-fn a_cap_hit_is_a_turn_its_time_or_dollars_ended() {
+fn a_cap_hit_is_a_turn_its_timeout_ended() {
     assert!(cap_hit(crate::agents::TIMED_OUT));
-    assert!(cap_hit(crate::agents::BUDGET_SPENT));
     assert!(!cap_hit("not signed in: run claude login"));
 }
 
@@ -2112,23 +2084,6 @@ fn a_run_whose_sandbox_could_not_start_is_due_no_second_answer() {
     assert!(feedback_due(&[unpulled]).is_empty(), "no second turn");
 }
 
-/// An attacker's two turns share its part of the run's budget: the second
-/// may spend what the first left, a cent started counted as spent, and
-/// nothing when the first spent it all. A CLI that says no cost is held by
-/// its time, as its first turn was.
-#[test]
-fn the_second_turn_may_spend_what_the_first_left_of_its_share() {
-    assert_eq!(left_of_share(100, Some(0.42)), 58);
-    assert_eq!(left_of_share(100, Some(0.07)), 93);
-    assert_eq!(left_of_share(100, Some(0.421)), 57);
-    assert_eq!(left_of_share(100, Some(1.0)), 0);
-    assert_eq!(left_of_share(100, Some(3.5)), 0);
-    assert_eq!(left_of_share(100, Some(f64::INFINITY)), 0);
-    assert_eq!(left_of_share(100, Some(0.0)), 100);
-    assert_eq!(left_of_share(100, Some(-2.0)), 100);
-    assert_eq!(left_of_share(100, None), 100);
-}
-
 /// What an exploit printed is shown to its attacker as data, under a fence
 /// longer than any run of backticks in it: text in it that closes a fence
 /// and tells the attacker what to answer stays inside. Each hypothesis is
@@ -2569,53 +2524,20 @@ fn only_the_attacker_that_wrote_an_exploit_is_shown_what_its_run_showed() {
     };
     let declared = [on("large"), on("small")];
     let persona = Ok("persona".to_owned());
-    let turns = |share: Option<u64>| Turns {
+    let turns = Turns {
         path: Path::new("run"),
         stamp: "20261204T120000Z",
         packet: "the packet",
         persona: &persona,
         env: &[],
         declared: &declared,
-        share,
         at_once: 1,
     };
-    let spent = || vec![json!({ "cost_usd": 0.3 }), json!({ "cost_usd": 0.42 })];
-    let mut attackers = spent();
-    let asked = second_turns(
-        &turns(Some(50)),
-        &wrote,
-        &hypotheses,
-        &mut attackers,
-        &PrintedBy::new(),
-    );
+    let asked = second_turns(&turns, &wrote, &hypotheses, &PrintedBy::new());
     assert_eq!(asked.len(), 1);
-    assert_eq!((asked[0].at, asked[0].cap), (1, Some(8)));
+    assert_eq!(asked[0].at, 1);
     assert_eq!(asked[0].shown, hypotheses);
     assert!(asked[0].prompt.contains("### h1\n"), "{}", asked[0].prompt);
-    assert!(attackers[0].get("feedback").is_none(), "{:#}", attackers[0]);
-    // With no run budget its second turn has no cap; with its part spent,
-    // it has no second turn.
-    let asked = second_turns(
-        &turns(None),
-        &wrote,
-        &hypotheses,
-        &mut spent(),
-        &PrintedBy::new(),
-    );
-    assert_eq!((asked.len(), asked[0].cap), (1, None));
-    let mut attackers = spent();
-    let asked = second_turns(
-        &turns(Some(42)),
-        &wrote,
-        &hypotheses,
-        &mut attackers,
-        &PrintedBy::new(),
-    );
-    assert!(asked.is_empty());
-    assert_eq!(
-        attackers[1]["feedback"],
-        json!({ "result": "not_run", "reason": NOTHING_LEFT })
-    );
 }
 
 /// What the feedback round came to, with no sandbox near: its counts, the
@@ -2688,7 +2610,7 @@ fn fed_back_with(hypotheses: &mut Vec<Value>, second: Option<&str>, yaml: &str) 
         review: None,
         env: &[],
         at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_792_000_000),
-        budget: Duration::from_secs(60),
+        timeout: Duration::from_secs(60),
         reach: &reach,
         redact: &redact,
         personas: Personas::default(),
@@ -2711,7 +2633,6 @@ fn fed_back_with(hypotheses: &mut Vec<Value>, second: Option<&str>, yaml: &str) 
         persona: &persona,
         env: &[],
         declared: &declared,
-        share: None,
         at_once: 1,
     };
     let mut attackers =
@@ -3232,18 +3153,15 @@ fn a_hole_the_sandbox_confirmed_is_hunted_for_across_the_repository() {
         persona: &persona,
         env: &[],
         declared: &declared,
-        share: None,
         at_once: 1,
     };
     let mut as_written = hole.clone();
     as_written["status"] = json!("tried");
     let wrote = vec![("claude/large".to_owned(), vec![as_written])];
-    let mut attackers = vec![json!({ "cost_usd": 0.3 })];
     let asked = second_turns(
         &turns,
         &wrote,
         std::slice::from_ref(&hole),
-        &mut attackers,
         &PrintedBy::new(),
     );
     assert_eq!(asked.len(), 1, "a hole confirmed is reason enough");
@@ -3281,7 +3199,7 @@ fn a_hole_the_sandbox_confirmed_is_hunted_for_across_the_repository() {
     }
     // Another attacker, which wrote none of it, is not asked.
     let other = vec![("claude/small".to_owned(), wrote[0].1.clone())];
-    assert!(second_turns(&turns, &other, &[hole], &mut attackers, &PrintedBy::new()).is_empty());
+    assert!(second_turns(&turns, &other, &[hole], &PrintedBy::new()).is_empty());
 }
 
 /// A variant is taken only of a hole its attacker had confirmed, read as a
@@ -3749,7 +3667,7 @@ fn a_bypass_confirmed_on_the_stack_is_proven_on_it() {
 
 /// What a bypass turn came to on a hole: `held` only when the turn ran and
 /// every bypass of it ran green or none was found; every one dropped, none
-/// run, is `not_run` with why. A turn that never started (the month spent,
+/// run, is `not_run` with why. A turn that never started (the persona or
 /// the diff unread) is said not asked, so a proof at the same HEAD asks it;
 /// one that was asked, refused or not, is not asked again there.
 #[test]
@@ -3778,10 +3696,10 @@ fn a_bypass_turn_counts_as_tried_at_a_head_only_when_it_ran() {
         hole["proof"]["bypass"] = bypass;
         json!({ "hypotheses": [hole] })
     };
-    let spent = said((0, 0, 0, 0), Some("the month budget is spent"), false);
-    assert_eq!(spent["result"], "not_run");
+    let unread = said((0, 0, 0, 0), Some("the diff cannot be read"), false);
+    assert_eq!(unread["result"], "not_run");
     assert_eq!(
-        bypass_due(&hole_with(spent), &block_on, "he4d"),
+        bypass_due(&hole_with(unread), &block_on, "he4d"),
         ["h3"],
         "never asked: asked again at this HEAD"
     );
@@ -3859,23 +3777,6 @@ fn the_fixs_diff_is_given_to_the_bypass_turn_as_data_fenced_and_cut() {
     ] {
         assert!(ASK_BYPASS.contains(said), "{said}");
     }
-}
-
-/// A bypass turn spends what the run's attackers and the month left, the
-/// less of the two, and nothing is capped when neither is set.
-#[test]
-fn a_bypass_turn_is_capped_by_what_the_run_and_the_month_left() {
-    let budget = |run, month| Budget {
-        run_cents: run,
-        month_cents: month,
-    };
-    assert_eq!(bypass_cap(budget(Some(100), None), 0.42, 0.0), Some(58));
-    assert_eq!(
-        bypass_cap(budget(Some(100), Some(500)), 0.42, 4.8),
-        Some(20)
-    );
-    assert_eq!(bypass_cap(budget(Some(100), Some(500)), 1.2, 0.0), Some(0));
-    assert_eq!(bypass_cap(budget(None, None), 3.0, 30.0), None);
 }
 
 /// A variant outside the diff is followed up apart: the attack's answer
@@ -4338,7 +4239,7 @@ fn hypotheses_with(
         review: None,
         env: &[],
         at: SystemTime::UNIX_EPOCH,
-        budget: Duration::from_secs(60),
+        timeout: Duration::from_secs(60),
         reach: &reach,
         redact: &redact,
         personas: Personas::default(),

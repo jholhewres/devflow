@@ -324,23 +324,17 @@ fn project(root: &Path, consent: &Consent) -> Vec<Said> {
             said.push(bad(format!("{} is invalid: {invalid}", layout.file)));
             return said;
         }
-        State::Valid(_, config) => {
+        State::Valid(text, config) => {
             said.push(ok(format!("{} reads", layout.file)));
             if layout.dir == devflow_engine::folder::LEGACY {
                 said.push(ok("the project is on devpit's layout, read where it is"));
             }
             said.push(switch(&project, &config, consent));
             said.extend(consented(&project.root, consent));
-            let filled =
-                crate::ready::prefilled(&project.root, consent, config.stages.attack.budget);
-            if !filled.is_empty() {
-                said.push(maybe(format!(
-                    "{}: stages.attack.budget ({}) was filled in by the attack's question of \
-                     devflow 0.6.2 or 0.6.3, never chosen, so it no longer holds the attack: \
-                     `devflow config set stages.attack.budget null` takes it out",
-                    layout.file,
-                    crate::ready::described(filled)
-                )));
+            // A field it leaves out, an older devflow's budget among them.
+            let unread = devflow_engine::config::unread(&text);
+            if let Some(note) = crate::flow::setup::unread_note(&unread) {
+                said.push(maybe(format!("{}: {note}", layout.file)));
             }
             let path = std::env::var_os("PATH").unwrap_or_default();
             if config.stages_on().contains(&"attack") {

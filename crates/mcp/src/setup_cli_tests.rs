@@ -61,7 +61,7 @@ fn the_attack_is_set_up_after_one_yes_on_a_terminal() {
         Some("sh \"$DEVFLOW_EXPLOIT\""),
         "the flag over what was found"
     );
-    assert!(attack.budget.is_empty(), "no budget is written");
+    assert!(!text.contains("budget"), "no budget is written: {text}");
     assert!(consent.made(&project.root, Ask::Enable));
     let given = consent.given(&project.root);
     assert!(

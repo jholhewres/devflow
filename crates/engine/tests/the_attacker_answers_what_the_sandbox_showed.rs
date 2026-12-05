@@ -229,7 +229,7 @@ fn attacked(turns: &[Turn], yaml: &str) -> Attacked {
         review: None,
         env: &[],
         at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_792_000_000),
-        budget: Duration::from_secs(60),
+        timeout: Duration::from_secs(60),
         reach: &reach,
         redact: &redact,
         personas: devflow_engine::review::Personas::default(),
@@ -327,7 +327,7 @@ fn an_exploit_green_at_first_and_red_once_rewritten_ends_confirmed_with_both_tri
     assert_eq!(attacker["feedback"]["result"], "answered");
     assert_eq!(attacker["feedback"]["cost_usd"], 0.42);
     assert_eq!(attacker["cost_usd"], 0.84);
-    assert_eq!(report["metrics"]["cost_usd"], 0.84);
+    assert_eq!(report["metrics"]["duration_ms"], attacker["duration_ms"]);
     assert!(
         report["profile"]["feedback_ms"].is_u64(),
         "{:#}",
@@ -406,62 +406,30 @@ fn with_feedback_off_or_nothing_to_show_no_second_turn_is_started() {
     assert_eq!(confirmed.hypothesis(0)["status"], "confirmed");
 }
 
-/// An attacker's two turns share its part of `run_usd`: its second is
-/// capped by what its first left (US$ 0.42 spent of 1.00 leaves 0.58), and
-/// one whose first spent its part is given no second, the report saying
-/// so. Several attackers each have their own part.
+/// Abuse case: a devflow.yaml that still says `budget: { run_usd: 0.01 }`
+/// neither stops a run nor errors. No turn is given a dollar cap, and the
+/// second turn runs though the first's CLI said it spent more than that:
+/// each turn is held to its timeout alone.
 #[cfg(unix)]
 #[test]
-fn the_second_turn_is_capped_by_what_the_first_left_of_its_part_of_the_run_budget() {
-    let turns = || {
-        [
-            Turn::Answers(json!([tried("h1", PASSES)])),
-            Turn::Answers(json!([tried("h1", FAILS_AS_SAID)])),
-        ]
-    };
-    let Some(yaml) = sandboxed("    budget: { run_usd: 1 }\n") else {
+fn abuse_case_a_cent_of_run_budget_neither_caps_a_turn_nor_stops_the_second() {
+    let turns = [
+        Turn::Answers(json!([tried("h1", PASSES)])),
+        Turn::Answers(json!([tried("h1", FAILS_AS_SAID)])),
+    ];
+    let Some(yaml) = sandboxed("    budget: { run_usd: 0.01 }\n") else {
         return;
     };
-    let ran = attacked(&turns(), &yaml);
-    assert_eq!(ran.calls.len(), 2, "{:?}", ran.calls);
-    assert!(
-        ran.calls[0].contains("--max-budget-usd 1.00"),
-        "{}",
-        ran.calls[0]
-    );
-    assert!(
-        ran.calls[1].contains("--max-budget-usd 0.58"),
-        "{}",
-        ran.calls[1]
-    );
+    let ran = attacked(&turns, &yaml);
+    assert_eq!(ran.calls.len(), 2, "both turns ran: {:?}", ran.calls);
+    for call in &ran.calls {
+        assert!(!call.contains("--max-budget-usd"), "{call}");
+    }
     assert_eq!(ran.hypothesis(0)["status"], "confirmed");
-    assert_eq!(ran.done.report["budget"]["run_share_usd"], 1.0);
-
-    let spent = sandboxed("    budget: { run_usd: 0.42 }\n").expect("found above");
-    let ran = attacked(&turns(), &spent);
-    assert_eq!(
-        ran.calls.len(),
-        1,
-        "nothing was left for a second: {:?}",
-        ran.calls
-    );
     let attacker = &ran.done.report["attackers"][0];
-    assert_eq!(attacker["turns"], 1, "{attacker:#}");
-    assert_eq!(attacker["feedback"]["result"], "not_run");
-    assert!(
-        attacker["feedback"]["reason"]
-            .as_str()
-            .expect("why")
-            .contains("left nothing of its part of the run's budget"),
-        "{attacker:#}"
-    );
-    assert_eq!(ran.done.report["feedback"]["asked"], 0);
-    assert_eq!(
-        ran.hypothesis(0)["status"],
-        "refuted",
-        "as the first round left it"
-    );
-    assert_eq!(attacker["cost_usd"], 0.42);
+    assert_eq!(attacker["turns"], 2, "{attacker:#}");
+    assert_eq!(attacker["feedback"]["result"], "answered", "{attacker:#}");
+    assert!(ran.done.report.get("budget").is_none());
 }
 
 /// A script that fails another way than its exploit said, and prints text

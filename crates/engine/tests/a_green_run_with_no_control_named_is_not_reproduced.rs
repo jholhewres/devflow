@@ -119,7 +119,7 @@ impl Project {
             review: None,
             env: &[],
             at: SystemTime::UNIX_EPOCH + Duration::from_secs(at),
-            budget: Duration::from_secs(60),
+            timeout: Duration::from_secs(60),
             reach: &reach,
             redact: &redact,
             personas: devflow_engine::review::Personas::default(),

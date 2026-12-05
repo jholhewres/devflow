@@ -1,8 +1,7 @@
 //! The attack's numbers. Each run's are kept on its report and in the
 //! project's ledger, beside its runs and never in the repository; the
 //! project's are the ledger added up, with what the review's security reader
-//! missed and the run mode they suggest. The month's budget is read from the
-//! same ledger, so a run past it is refused before it starts.
+//! missed and the run mode they suggest.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -10,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
+use crate::agents::Tokens;
 use crate::config::AttackRun;
 
 /// The ledger, one line a run, in the runs' home.
@@ -23,13 +23,18 @@ const SEEN_ENOUGH: usize = 10;
 const MOST_HOLES: usize = 50;
 const MOST_REFUTED: usize = 50;
 
-fn number(value: &Value) -> f64 {
-    value.as_f64().unwrap_or_default()
+/// The tokens in `values`, added up as their CLIs counted them; none when
+/// no CLI said, never a count of nought.
+fn tokens_in<'a>(values: impl Iterator<Item = &'a Value>) -> Option<Tokens> {
+    values.filter_map(Tokens::of).reduce(|mut sum, one| {
+        sum.add(one);
+        sum
+    })
 }
 
-/// One run's numbers: hypotheses by result, cost and time over its
-/// attackers, cost per confirmed hypothesis, and how many it confirmed
-/// that the review's findings did not start (what the review missed).
+/// One run's numbers: hypotheses by result, time and tokens over its
+/// attackers, and how many it confirmed that the review's findings did not
+/// start (what the review missed). Never a dollar figure.
 pub fn of_report(report: &Value) -> Value {
     let hypotheses = report["hypotheses"].as_array().cloned().unwrap_or_default();
     let count = |status: &str| {
@@ -40,7 +45,7 @@ pub fn of_report(report: &Value) -> Value {
     };
     let confirmed = count("confirmed");
     let attackers = report["attackers"].as_array().cloned().unwrap_or_default();
-    let cost: f64 = attackers.iter().map(|one| number(&one["cost_usd"])).sum();
+    let tokens = tokens_in(attackers.iter().map(|one| &one["tokens"]));
     let time: u64 = attackers
         .iter()
         .filter_map(|one| one["duration_ms"].as_u64())
@@ -56,7 +61,7 @@ pub fn of_report(report: &Value) -> Value {
         .count();
     json!({
         "tried": count("tried"), "confirmed": confirmed, "refuted": count("refuted"),
-        "not_run": count("not_run"), "cost_usd": cost, "duration_ms": time,
+        "not_run": count("not_run"), "duration_ms": time, "tokens": tokens,
         // Exploits stopped by their environment or build: several say the
         // attack's test command lacks what the project needs.
         "env_error": report["counts"]["env_error"].as_u64().unwrap_or_default(),
@@ -65,11 +70,10 @@ pub fn of_report(report: &Value) -> Value {
         // Of the refuted, those a green run alone refuted, no control named.
         "not_reproduced": report["counts"]["not_reproduced"].as_u64().unwrap_or_default(),
         "wall_ms": report["profile"]["total_ms"].as_u64(),
-        "cost_per_confirmed": (confirmed > 0).then(|| cost / confirmed as f64),
         "missed_by_review": missed,
         "by_attacker": attackers.iter().map(|one| json!({
             "agent": one["agent"], "model": one["model"], "lens": one["lens"],
-            "cost_usd": one["cost_usd"], "duration_ms": one["duration_ms"],
+            "duration_ms": one["duration_ms"], "tokens": Tokens::of(&one["tokens"]),
         })).collect::<Vec<_>>(),
         // Each hole it confirmed, and each place a control was said to stop
         // an attempt: what a later run is held against.
@@ -200,11 +204,11 @@ fn at_home(home: &Path) -> Option<PathBuf> {
 }
 
 /// The ledger's runs, the last line of each; none when nothing ran yet.
-/// Past its ceiling the newest part is read: what a month spent is never
-/// left uncounted for its size. One that is there and cannot be read is an
-/// error, never "nothing spent".
+/// Past its ceiling the newest part is read: the latest runs are never left
+/// out for its size. One that is there and cannot be read is an error,
+/// never "no run yet".
 pub fn read_ledger(home: &Path) -> Result<Vec<Value>, String> {
-    // A project's first attack: nothing ran, so nothing was spent.
+    // A project's first attack: nothing ran yet.
     match std::fs::symlink_metadata(home) {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(err) => return Err(format!("{}: {err}", home.display())),
@@ -249,19 +253,6 @@ pub fn ledger(home: &Path) -> Vec<Value> {
     read_ledger(home).unwrap_or_default()
 }
 
-/// The calendar month of a run's stamp, `YYYYMM`.
-pub fn month_of(stamp: &str) -> &str {
-    stamp.get(..6).unwrap_or_default()
-}
-
-/// What the month's runs spent, in dollars.
-pub fn spent_in(runs: &[Value], month: &str) -> f64 {
-    runs.iter()
-        .filter(|one| month_of(one["run"].as_str().unwrap_or_default()) == month)
-        .map(|one| number(&one["metrics"]["cost_usd"]))
-        .sum()
-}
-
 /// The project's numbers: every run added up, and the mode they suggest.
 pub fn project(runs: &[Value], run_on: AttackRun) -> Value {
     let sum = |key: &str| -> u64 {
@@ -269,17 +260,13 @@ pub fn project(runs: &[Value], run_on: AttackRun) -> Value {
             .filter_map(|one| one["metrics"][key].as_u64())
             .sum()
     };
-    let cost: f64 = runs
-        .iter()
-        .map(|one| number(&one["metrics"]["cost_usd"]))
-        .sum();
     let confirmed = sum("confirmed");
     let mut said = json!({
-        "runs": runs.len(), "cost_usd": cost, "duration_ms": sum("duration_ms"),
+        "runs": runs.len(), "duration_ms": sum("duration_ms"),
+        "tokens": tokens_in(runs.iter().map(|one| &one["metrics"]["tokens"])),
         "tried": sum("tried"), "confirmed": confirmed, "refuted": sum("refuted"),
         "not_run": sum("not_run"), "not_reproduced": sum("not_reproduced"),
         "missed_by_review": sum("missed_by_review"),
-        "cost_per_confirmed": (confirmed > 0).then(|| cost / confirmed as f64),
     });
     if let Some(suggested) = suggestion(runs.len(), confirmed, sum("missed_by_review"), run_on) {
         said["suggestion"] = json!(suggested);

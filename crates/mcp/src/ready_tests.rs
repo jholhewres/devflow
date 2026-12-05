@@ -103,8 +103,7 @@ fn a_project_devpit_switched_on_is_asked_once_and_keeps_devpits_words() {
         Some("npx jest \"$DEVFLOW_EXPLOIT\"")
     );
     assert_eq!(attack.sandbox, None, "auto is not written");
-    assert!(attack.budget.is_empty(), "no budget is written");
-    assert!(!text.contains("budget"), "{text}");
+    assert!(!text.contains("budget"), "no budget is written: {text}");
     assert!(consent.made(&project.root, devflow_engine::Ask::Enable));
     let given = consent.given(&project.root);
     assert_eq!(given[0].what, "enabled");
@@ -252,7 +251,6 @@ fn a_project_with_nothing_set_up_gets_the_recommended_setup_with_the_attack() {
         None => panic!("the command was wanted"),
     };
     assert_eq!(config.stages.attack.test.as_deref(), Some(found.as_str()));
-    assert!(config.stages.attack.budget.is_empty());
     assert!(consent.made(&project.root, devflow_engine::Ask::Enable));
 }
 
@@ -412,58 +410,6 @@ fn the_question_is_a_flat_form_of_what_elicitation_allows() {
             assert!(allowed.contains(&key.as_str()), "{name}.{key}");
         }
     }
-}
-
-/// consent.json saying the question asked `parts` in the project.
-fn answered(consent: &Consent, project: &Project, parts: &[&str]) {
-    let parts: Vec<String> = parts.iter().map(|part| (*part).to_owned()).collect();
-    consent
-        .keep_answer(
-            &project.root,
-            &crate::consent::Answered {
-                switched_on: true,
-                targets: None,
-                yeses: &["enabled", "stages.attack"],
-                parts: &parts,
-                how: How::Elicitation,
-                asked_for: "attack",
-                at: at(),
-            },
-        )
-        .unwrap();
-}
-
-fn budget(run: Option<u64>, month: Option<u64>) -> Budget {
-    Budget {
-        run_cents: run,
-        month_cents: month,
-    }
-}
-
-#[test]
-fn a_budget_the_old_question_prefilled_no_longer_holds_the_attack() {
-    let (dir, project) = repo(&[(".devpit/devflow/devflow.yaml", &devpits())]);
-    let consent = Consent::at(&dir.path().join("home"));
-    let old = budget(Some(500), Some(5_000));
-    // Written by hand: the question never asked it.
-    assert_eq!(in_force(&project.root, &consent, old), old);
-    assert!(prefilled(&project.root, &consent, old).is_empty());
-
-    answered(
-        &consent,
-        &project,
-        &["test", "sandbox", "run_usd", "month_usd"],
-    );
-    assert_eq!(prefilled(&project.root, &consent, old), old);
-    assert!(in_force(&project.root, &consent, old).is_empty());
-    assert_eq!(described(old), "US$ 5 per attack, US$ 50 a month");
-
-    // What the person changed in the form, they chose: it still holds.
-    let changed = budget(Some(1_000), Some(5_000));
-    assert_eq!(
-        in_force(&project.root, &consent, changed),
-        budget(Some(1_000), None)
-    );
 }
 
 /// devpit's file from before the attack was a stage: `review.attack`, its

@@ -334,7 +334,7 @@ pub const TESTS: [SandboxTest; 23] = [
     ),
     needs(
         FIX,
-        "the_bypass_turn_spends_within_the_runs_budget_and_a_spent_month_refuses_it",
+        "the_bypass_turn_is_held_by_its_timeout_alone_whatever_the_month_spent",
     ),
     needs(
         SHOWED,
@@ -346,7 +346,7 @@ pub const TESTS: [SandboxTest; 23] = [
     ),
     needs(
         SHOWED,
-        "the_second_turn_is_capped_by_what_the_first_left_of_its_part_of_the_run_budget",
+        "abuse_case_a_cent_of_run_budget_neither_caps_a_turn_nor_stops_the_second",
     ),
     needs(
         SHOWED,

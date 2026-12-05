@@ -10,8 +10,8 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::{json, Value};
 
-use crate::agents::{Cli, ReviewAgent};
-use crate::config::{Agent, Attacker, Budget, Config, Lens, Severity};
+use crate::agents::Cli;
+use crate::config::{Agent, Attacker, Config, Lens, Severity};
 use crate::dialect::Dialect;
 use crate::evidence::Card;
 use crate::findings;
@@ -150,8 +150,8 @@ pub struct Given<'a> {
     /// The item's context, as the checks' environment carries it.
     pub env: &'a [(String, String)],
     pub at: SystemTime,
-    /// How long the attacker may take.
-    pub budget: Duration,
+    /// The attacker's turn's timeout: how long one turn may take.
+    pub timeout: Duration,
     pub reach: Reach<'a>,
     pub redact: &'a (dyn Fn(&str) -> String + Sync),
     pub personas: Personas<'a>,
@@ -3038,63 +3038,9 @@ fn code_kept(folder: &Path, exploit: &mut Value, under: &str) -> Result<(), Stri
     Ok(())
 }
 
-/// Whether a turn that gave no answer was ended by its cap: its time ran
-/// out, or it spent its dollars.
+/// Whether a turn that gave no answer was ended by its cap: its timeout.
 fn cap_hit(why: &str) -> bool {
-    why == crate::agents::TIMED_OUT || why == crate::agents::BUDGET_SPENT
-}
-
-/// How one run is held to its budget: the CLI's own spending cap where it
-/// has one (Claude Code's `--max-budget-usd`), else the turn's time.
-fn capped_by(agent: Agent, budget: Budget) -> &'static str {
-    match (agent, budget.run_cents) {
-        (Agent::Claude, Some(_)) => "max-budget-usd",
-        _ => "time",
-    }
-}
-
-/// A CLI held to a run's dollars, where it can be.
-struct Capped {
-    cli: Cli,
-    usd: Option<String>,
-}
-
-impl ReviewAgent for Capped {
-    fn id(&self) -> &'static str {
-        self.cli.id()
-    }
-
-    fn program(&self) -> &'static str {
-        self.cli.program()
-    }
-
-    fn argv(&self, model: Option<&str>, prompt: &str) -> Vec<String> {
-        let mut argv = crate::agents::argv(self.cli, model, prompt);
-        if let (Cli::Claude, Some(usd)) = (self.cli, &self.usd) {
-            argv.splice(1..1, ["--max-budget-usd".to_owned(), usd.clone()]);
-        }
-        argv
-    }
-
-    fn on_stdin(&self) -> bool {
-        crate::agents::on_stdin(self.cli)
-    }
-
-    fn answer_of(&self, stdout: &str) -> Result<(String, Option<f64>), String> {
-        self.cli.answer_of(stdout)
-    }
-
-    fn signed_out(&self, said: &str) -> bool {
-        self.cli.signed_out(said)
-    }
-
-    fn tokens_of(&self, stdout: &str) -> Option<crate::agents::Tokens> {
-        self.cli.tokens_of(stdout)
-    }
-
-    fn cost_of(&self, stdout: &str) -> Option<f64> {
-        self.cli.cost_of(stdout)
-    }
+    why == crate::agents::TIMED_OUT
 }
 
 /// Why an attacker's turn gave no answer, and what its CLI said the turn
@@ -3114,13 +3060,13 @@ impl From<String> for Unanswered {
 }
 
 /// What an attacker's headless turn is run with: the checkout it reads,
-/// how its CLI is reached, how long it may take, and how what it says is
-/// redacted. An attack's turns and a proof's bypass turn share it.
+/// how its CLI is reached, its timeout, and how what it says is redacted.
+/// An attack's turns and a proof's bypass turn share it.
 #[derive(Clone, Copy)]
 struct Asking<'a> {
     root: &'a Path,
     reach: Reach<'a>,
-    budget: Duration,
+    timeout: Duration,
     redact: &'a (dyn Fn(&str) -> String + Sync),
 }
 
@@ -3130,36 +3076,31 @@ impl<'a> Given<'a> {
         Asking {
             root: self.root,
             reach: self.reach,
-            budget: self.budget,
+            timeout: self.timeout,
             redact: self.redact,
         }
     }
 }
 
-/// The attacker's one headless turn, held to the run's budget.
+/// The attacker's one headless turn, held to its timeout alone.
 fn turn(
     given: &Asking,
     agent: Agent,
     model: Option<&str>,
     prompt: &str,
     env: &[(String, String)],
-    cents: Option<u64>,
 ) -> Result<crate::agents::Reviewed, Unanswered> {
     let program = (given.reach)(agent)?;
     let cli = Cli::of(agent.word()).ok_or_else(|| "this CLI does not run headless".to_owned())?;
     let model = review::model_for(agent, model);
-    let capped = Capped {
-        cli,
-        usd: cents.map(|cents| format!("{:.2}", Budget::usd(cents))),
-    };
     crate::agents::review(&crate::agents::Review {
-        agent: &capped,
+        agent: &cli,
         program: &program,
         prompt,
         cwd: given.root,
         model: model.as_deref(),
         env,
-        deadline: given.budget,
+        deadline: given.timeout,
     })
     .map_err(|unreviewed| Unanswered {
         why: unreviewed.reason(),
@@ -3500,35 +3441,6 @@ fn scanner_reached(given: &[Value], said: &[Value]) -> Vec<Value> {
         .collect()
 }
 
-/// Refuses before anything is spent when the attacks in the ledger at
-/// `home` spent the month's budget; a ledger it cannot read refuses too,
-/// never counted as nothing spent. What the month spent so far, in dollars.
-pub fn month_left(home: &Path, budget: Budget, at: std::time::SystemTime) -> Result<f64, String> {
-    let runs_so_far = match crate::attack_metrics::read_ledger(home) {
-        Ok(runs) => runs,
-        Err(why) if budget.month_cents.is_some() => {
-            return Err(format!(
-                "the attack's ledger cannot be read ({why}), so the month's budget cannot be checked: fix or remove that file, or take stages.attack.budget.month_usd out"
-            ))
-        }
-        Err(_) => Vec::new(),
-    };
-    let spent = crate::attack_metrics::spent_in(
-        &runs_so_far,
-        crate::attack_metrics::month_of(&crate::runs::stamp(at)),
-    );
-    match budget
-        .month_cents
-        .filter(|month| spent * 100.0 >= *month as f64)
-    {
-        Some(month) => Err(format!(
-            "the attack's month budget is spent: US$ {spent:.2} of US$ {:.2} (stages.attack.budget.month_usd); raise it, or wait for next month",
-            Budget::usd(month)
-        )),
-        None => Ok(spent),
-    }
-}
-
 /// What the attacker is given besides the packet: the regression cases, a
 /// flow's contract, the stack's targets and the scanner's findings.
 fn sections_of(given: &Given, regression: &str, scanner: &[Value]) -> String {
@@ -3743,7 +3655,6 @@ fn turn_read(
     path: &Path,
     raw: &str,
     outcome: Option<Result<crate::agents::Reviewed, Unanswered>>,
-    cap: Option<u64>,
     read: &dyn Fn(&str) -> Result<Value, String>,
 ) -> Result<(Value, Option<Value>), String> {
     let mut ran = json!({});
@@ -3771,13 +3682,9 @@ fn turn_read(
             ran["cap_hit"] = json!(cap_hit(&why));
             ran["reason"] = json!(why);
             ran["result"] = json!("not_run");
-            // What its CLI said it spent stands; when it said nothing, its
-            // cap, when it has one, stands for it, said as an estimate.
+            // What its CLI said it spent stands.
             if let Some(usd) = cost_usd {
                 ran["cost_usd"] = json!(usd);
-            } else if let Some(cents) = cap {
-                ran["cost_usd"] = json!(Budget::usd(cents));
-                ran["cost_estimated"] = json!(true);
             }
             None
         }
@@ -3809,20 +3716,17 @@ fn answers_of(
     path: &Path,
     declared: &[Attacker],
     outcomes: Vec<Option<Result<crate::agents::Reviewed, Unanswered>>>,
-    share: Option<u64>,
 ) -> Result<Answers, String> {
-    let budget = given.config.stages.attack.budget;
     let mut answers = Answers::default();
     for (attacker, outcome) in declared.iter().zip(outcomes) {
         let who = who_of(attacker);
         let mut ran = json!({
             "agent": attacker.agent.word(), "persona": models::ATTACK_PERSONA,
             "model": attacker.model, "lens": attacker.lens,
-            "by": given.personas.dialect.product, "capped_by": capped_by(attacker.agent, budget),
-            "cap_hit": false, "turns": 1,
+            "by": given.personas.dialect.product, "cap_hit": false, "turns": 1,
         });
         let raw = format!("raw-attack-{}.txt", answers.attackers.len() + 1);
-        let (how, answer) = turn_read(&given.asking(), path, &raw, outcome, share, &read_answer)?;
+        let (how, answer) = turn_read(&given.asking(), path, &raw, outcome, &read_answer)?;
         for (key, value) in how.as_object().into_iter().flatten() {
             ran[key.as_str()] = value.clone();
         }
@@ -4407,7 +4311,7 @@ fn written_by<'a>(one: &Value, wrote: &'a [(String, Vec<Value>)]) -> Option<&'a 
 
 /// What every turn of one attack is given beside its prompt: the run's
 /// folder and stamp, the packet and persona it reads, its environment, the
-/// declared attackers and how they share the run.
+/// declared attackers and how many run at once.
 struct Turns<'a> {
     path: &'a Path,
     stamp: &'a str,
@@ -4415,8 +4319,6 @@ struct Turns<'a> {
     persona: &'a Result<String, String>,
     env: &'a [(String, String)],
     declared: &'a [Attacker],
-    /// Each attacker's part of the run's budget, in cents.
-    share: Option<u64>,
     /// How many attackers run at once.
     at_once: usize,
 }
@@ -4433,23 +4335,15 @@ struct SecondTurn {
     /// is words of its own for what it writes in this turn.
     printed: Vec<(String, sandbox::Printed)>,
     prompt: String,
-    /// What its first turn left of its share, in cents.
-    cap: Option<u64>,
 }
-
-/// Why an attacker with something to answer was given no second turn.
-const NOTHING_LEFT: &str =
-    "its first turn left nothing of its part of the run's budget (stages.attack.budget.run_usd)";
 
 /// The second turns to start: one for each attacker that wrote an exploit
 /// a sandbox ran without confirming it ([`feedback_due`]), or one it
-/// confirmed ([`hunt_due`]), capped by what its first turn left of its
-/// share. One with nothing left is given none, its report saying so.
+/// confirmed ([`hunt_due`]), each held to its timeout as the first was.
 fn second_turns(
     turns: &Turns,
     wrote: &[(String, Vec<Value>)],
     hypotheses: &[Value],
-    attackers: &mut [Value],
     printed: &PrintedBy,
 ) -> Vec<SecondTurn> {
     let Ok(persona) = turns.persona else {
@@ -4475,12 +4369,6 @@ fn second_turns(
         if shown.is_empty() && confirmed.is_empty() {
             continue;
         }
-        let spent = attackers[at]["cost_usd"].as_f64();
-        let cap = turns.share.map(|share| left_of_share(share, spent));
-        if cap == Some(0) {
-            attackers[at]["feedback"] = json!({ "result": "not_run", "reason": NOTHING_LEFT });
-            continue;
-        }
         let printed = shown
             .iter()
             .chain(&confirmed)
@@ -4495,7 +4383,6 @@ fn second_turns(
             shown,
             confirmed,
             printed,
-            cap,
         });
     }
     asked
@@ -4518,10 +4405,8 @@ fn turn_added(attacker: &mut Value, more: Value) {
         let so_far = attacker["tokens"][kind.as_str()].as_u64().unwrap_or(0);
         attacker["tokens"][kind.as_str()] = json!(so_far + spent.as_u64().unwrap_or(0));
     }
-    for key in ["cap_hit", "cost_estimated"] {
-        if more[key] == true {
-            attacker[key] = json!(true);
-        }
+    if more["cap_hit"] == true {
+        attacker["cap_hit"] = json!(true);
     }
     attacker["feedback"] = more;
 }
@@ -4544,7 +4429,7 @@ fn fed_back(
     (warm, printed): (&mut Option<sandbox::Tree>, &PrintedBy),
 ) -> Result<(Value, u64), String> {
     let asked = if given.config.stages.attack.feeds_back() && !crate::call::cancelled() {
-        second_turns(turns, wrote, hypotheses, attackers, printed)
+        second_turns(turns, wrote, hypotheses, printed)
     } else {
         Vec::new()
     };
@@ -4556,7 +4441,6 @@ fn fed_back(
             attacker.model.as_deref(),
             &second.prompt,
             turns.env,
-            second.cap,
         )
     };
     let outcomes: Vec<_> = asked
@@ -4572,14 +4456,7 @@ fn fed_back(
     let (mut hunted, mut found) = (0, Vec::new());
     for (second, outcome) in asked.iter().zip(outcomes) {
         let raw = format!("raw-attack-{}-again.txt", second.at + 1);
-        let (mut ran, answer) = turn_read(
-            &given.asking(),
-            turns.path,
-            &raw,
-            outcome,
-            second.cap,
-            &read_again,
-        )?;
+        let (mut ran, answer) = turn_read(&given.asking(), turns.path, &raw, outcome, &read_again)?;
         shown += second.shown.len();
         hunted += second.confirmed.len();
         ran["asked"] = json!(second.shown.len());
@@ -4646,22 +4523,11 @@ fn fed_back(
     Ok((counts, timing))
 }
 
-/// What an attacker's first turn left of its part of the run's budget, in
-/// cents, for its second: the two share it. A cent started is spent; a CLI
-/// that says no cost is held by its time, so its part is left whole.
-fn left_of_share(share: u64, spent: Option<f64>) -> u64 {
-    // Dollars are not exact in binary: 0.07 is a hair past seven cents.
-    let cents = (spent.unwrap_or(0.0) * 100.0 - 1e-6).ceil().max(0.0);
-    share.saturating_sub(cents as u64)
-}
-
 /// Runs the attacker on the item's change and keeps its report in a new run.
 pub fn attacked(given: &Given) -> Result<Done, String> {
     let began = std::time::Instant::now();
     let dialect: &Dialect = given.personas.dialect;
-    let budget = given.config.stages.attack.budget;
     let ledger = given.ledger.unwrap_or(&given.runs.home);
-    let spent = month_left(ledger, budget, given.at)?;
     // What an earlier attack of the item refuted with no new code in its
     // path since, and what it did not run, before this run is made.
     let lineage = given.lineage.unwrap_or(given.runs);
@@ -4717,7 +4583,6 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
     // what it showed is settled, and only what it did not look at is left.
     let answered_whole = |earlier: &Value| {
         failed(earlier).is_none()
-            && earlier["budget"]["run_cap_hit"] != true
             && !earlier["attackers"]
                 .as_array()
                 .into_iter()
@@ -4746,11 +4611,7 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
     carried_told(&carried, &mut sections);
     let (packet, persona) = attack_packet(given, &path)?;
     let started = from_review(given.review);
-    // Their run budget shared out, so two never spend more than one.
     let declared = attackers_of(given.config);
-    let share = budget
-        .run_cents
-        .map(|cents| cents / declared.len().max(1) as u64);
     let packet_at = path.join(PACKET).display().to_string();
     let env = review::env_of_in(
         dialect,
@@ -4776,7 +4637,6 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
                 &format!("{sections}{}", lens_of(attacker)),
             ),
             &env,
-            share,
         )
     };
     // At most `concurrency` attackers at once: one after another unless said.
@@ -4811,7 +4671,7 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
         (millis(began).saturating_sub(prepare_ms), 0)
     });
     run_again_said(&mut again);
-    let mut answers = answers_of(given, &path, &declared, outcomes, share)?;
+    let mut answers = answers_of(given, &path, &declared, outcomes)?;
     // What the attackers said is at fault in each run again.
     for one in again.iter_mut() {
         let cause = one["id"].as_str().and_then(|id| answers.causes.get(id));
@@ -4837,7 +4697,6 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
         persona: &persona,
         env: &env,
         declared: &declared,
-        share,
         at_once,
     };
     let (feedback, feedback_timing_ms) = fed_back(
@@ -4898,14 +4757,6 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
         // The second turns: how many hypotheses were shown again, and what
         // their attackers answered of them.
         "feedback": feedback,
-        "budget": {
-            "run_usd": budget.run_cents.map(Budget::usd),
-            "month_usd": budget.month_cents.map(Budget::usd),
-            "month_spent_before": spent,
-            "run_capped_by": capped_by(declared[0].agent, budget),
-            "run_cap_hit": answers.attackers.iter().any(|ran| ran["cap_hit"] == true),
-            "run_share_usd": share.map(Budget::usd),
-        },
         // Where the time went: what came before the attackers, the runs
         // again (beside their turns), their turns, the proofs of what they
         // wrote, their second turns with what those rewrote run again, and
@@ -5076,8 +4927,8 @@ pub struct Bypassing<'a> {
     pub reach: Reach<'a>,
     pub redact: &'a (dyn Fn(&str) -> String + Sync),
     pub personas: Personas<'a>,
-    /// How long the attacker may take.
-    pub budget: Duration,
+    /// The bypass turn's timeout: how long it may take.
+    pub timeout: Duration,
     /// The item's context, as the checks' environment carries it.
     pub env: &'a [(String, String)],
 }
@@ -5290,7 +5141,7 @@ fn proved(
         let turn_at = std::time::Instant::now();
         // The turns to get past a fix, added up over the run's proofs: only
         // one the attacker was asked counts.
-        if bypassed(given, bypassing, &mut report, ledger, &ran)? {
+        if bypassed(given, bypassing, &mut report, &ran)? {
             let before = report["profile"]["bypass_ms"].as_u64().unwrap_or_default();
             report["profile"]["bypass_ms"] = json!(before.saturating_add(millis(turn_at)));
         }
@@ -5312,35 +5163,6 @@ struct BypassRuns<'a> {
 
 /// The most bypasses one proof takes across its holes.
 const MOST_BYPASSES: usize = 10;
-
-/// Why a bypass turn was given no budget to spend.
-const NOTHING_LEFT_TO_BYPASS: &str =
-    "nothing is left of the run's or the month's budget (stages.attack.budget)";
-
-/// The runs' home whose ledger counts this run: `ledger`'s when said, else
-/// the one its folder, `<home>/<item>/<run>`, is in.
-fn ledger_home<'a>(folder: &'a Path, ledger: Option<(&'a Path, &str)>) -> Option<&'a Path> {
-    match ledger {
-        Some((home, _)) => Some(home),
-        None => folder.parent().and_then(Path::parent),
-    }
-}
-
-/// What a bypass turn may spend, in cents: what the run's attackers left of
-/// its budget (`run_spent` in dollars), and of the month's (`month_spent`),
-/// the less of the two; `None` when neither is set.
-fn bypass_cap(budget: Budget, run_spent: f64, month_spent: f64) -> Option<u64> {
-    let run = budget
-        .run_cents
-        .map(|cents| left_of_share(cents, Some(run_spent)));
-    let month = budget
-        .month_cents
-        .map(|cents| left_of_share(cents, Some(month_spent)));
-    match (run, month) {
-        (Some(run), Some(month)) => Some(run.min(month)),
-        (run, month) => run.or(month),
-    }
-}
 
 /// What a bypass turn came to on one hole, as its proof keeps it: how many
 /// bypasses ran and how many got past, when and at what HEAD; `passed` when
@@ -5562,17 +5384,15 @@ fn bypass_added(report: &mut Value, attacker: &Attacker, more: Value) {
 }
 
 /// The bypass turn of a proof ([`prove_bypassing`]): when holes are due
-/// ([`bypass_due`]) and the month's budget is not spent, the first declared
-/// attacker is shown the fix and the holes and asked to get past it, held
-/// to what the run and the month have left; each bypass it writes runs at
-/// HEAD, and a red one is appended to the hypotheses, confirmed, its exploit
-/// kept. Each hole's proof says what came of it. Whether the attacker was
-/// asked.
+/// ([`bypass_due`]), the first declared attacker is shown the fix and the
+/// holes and asked to get past it, held to its timeout alone; each bypass
+/// it writes runs at HEAD, and a red one is appended to the hypotheses,
+/// confirmed, its exploit kept. Each hole's proof says what came of it.
+/// Whether the attacker was asked.
 fn bypassed(
     given: &Proving,
     bypassing: &Bypassing,
     report: &mut Value,
-    ledger: Option<(&Path, &str)>,
     runs: &BypassRuns,
 ) -> Result<bool, String> {
     let config = given.config;
@@ -5595,33 +5415,6 @@ fn bypassed(
         }
     };
     let none = |_: &str| (0, 0, 0, 0);
-    // The month is checked before anything is spent, as an attack's is.
-    let budget = config.stages.attack.budget;
-    let month = match ledger_home(given.folder, ledger) {
-        Some(home) => month_left(home, budget, given.at),
-        None if budget.month_cents.is_some() => {
-            Err("the run's ledger is not found, so the month's budget cannot be checked".to_owned())
-        }
-        None => Ok(0.0),
-    };
-    let month_spent = match month {
-        Ok(spent) => spent,
-        Err(why) => {
-            said_of(report, &none, Some(&why), false);
-            return Ok(false);
-        }
-    };
-    let run_spent: f64 = report["attackers"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|one| one["cost_usd"].as_f64())
-        .sum();
-    let cap = bypass_cap(budget, run_spent, month_spent);
-    if cap == Some(0) {
-        said_of(report, &none, Some(NOTHING_LEFT_TO_BYPASS), false);
-        return Ok(false);
-    }
     let attacker = attackers_of(config).remove(0);
     let persona =
         match review::effective_persona(given.root, bypassing.personas, models::ATTACK_PERSONA) {
@@ -5676,7 +5469,7 @@ fn bypassed(
     let asking = Asking {
         root: given.root,
         reach: bypassing.reach,
-        budget: bypassing.budget,
+        timeout: bypassing.timeout,
         redact: bypassing.redact,
     };
     let prompt = (bypassing.redact)(&bypass_prompt(&persona, &attacker, &diff, &holes));
@@ -5686,12 +5479,10 @@ fn bypassed(
         attacker.model.as_deref(),
         &prompt,
         bypassing.env,
-        cap,
     );
     crate::call::progress("the attacker tried to get past the fix");
     let raw = format!("raw-attack-bypass-{stamp}.txt");
-    let (mut ran, answer) =
-        turn_read(&asking, given.folder, &raw, Some(outcome), cap, &read_again)?;
+    let (mut ran, answer) = turn_read(&asking, given.folder, &raw, Some(outcome), &read_again)?;
     let Some(answer) = answer else {
         let why = text(&ran, "reason");
         bypass_added(report, &attacker, ran);

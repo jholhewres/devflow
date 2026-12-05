@@ -274,9 +274,6 @@ pub(crate) fn step_json(config: &Config, step: &Step) -> Json {
             if let Some(image) = &stages.attack.image {
                 item["image"] = json!(image);
             }
-            if !stages.attack.budget.is_empty() {
-                item["budget"] = json!(stages.attack.budget);
-            }
             if !stages.attack.attackers.is_empty() {
                 item["attackers"] = json!(stages.attack.attackers);
             }

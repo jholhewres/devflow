@@ -6,17 +6,14 @@
 //! Through the client (MCP's `elicitation/create`), or, where the client
 //! cannot ask, by one command on a terminal. Either way the answer is
 //! applied here: devflow.yaml edited in place, keeping what devpit or the
-//! person wrote, and each yes kept in consent.json with how it came. A
-//! budget is never asked: the attack runs on the person's own CLI, most
-//! often a subscription, and `stages.attack.budget` is theirs to set.
+//! person wrote, and each yes kept in consent.json with how it came.
 //! The `setup` tool asks a part of it, the same way, once it wrote its
 //! files: the switch, and what devflow found for a stage the file has on.
 
 use std::ffi::OsStr;
-use std::path::Path;
 use std::time::SystemTime;
 
-use devflow_engine::config::{Budget, Config, SandboxChoice};
+use devflow_engine::config::{Config, SandboxChoice};
 use devflow_engine::detect::{self, ExploitTest};
 use devflow_engine::folder::State;
 use devflow_engine::preset::Preset;
@@ -33,10 +30,6 @@ use crate::server::Server;
 /// The one command that does it all on a terminal, for a client that cannot
 /// ask the person.
 pub const COMMAND: &str = "devflow setup --attack";
-/// What the attack's question of devflow 0.6.2 and 0.6.3 filled the budget
-/// in with, in cents: per attack, and per calendar month.
-const PREFILLED_RUN_CENTS: u64 = 500;
-const PREFILLED_MONTH_CENTS: u64 = 5_000;
 
 /// What a question is asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -787,44 +780,6 @@ pub fn apply(
         set,
         targets: allowed.map(|(targets, _)| targets).unwrap_or_default(),
     })
-}
-
-/// The parts of `budget` the attack's question of devflow 0.6.2 and 0.6.3
-/// filled in with what it started at (US$ 5 per attack, US$ 50 a month) in
-/// a project where consent.json says it asked them. The person never chose
-/// them, and most pay their CLI by subscription, so they no longer hold the
-/// attack; one the person changed, or wrote, still does.
-pub fn prefilled(root: &Path, consent: &Consent, budget: Budget) -> Budget {
-    let answered = consent.answered(root);
-    Budget {
-        run_cents: budget
-            .run_cents
-            .filter(|cents| *cents == PREFILLED_RUN_CENTS && answered.contains("run_usd")),
-        month_cents: budget
-            .month_cents
-            .filter(|cents| *cents == PREFILLED_MONTH_CENTS && answered.contains("month_usd")),
-    }
-}
-
-/// A budget as a person reads it.
-pub fn described(budget: Budget) -> String {
-    let mut said = Vec::new();
-    if let Some(cents) = budget.run_cents {
-        said.push(format!("US$ {} per attack", Budget::usd(cents)));
-    }
-    if let Some(cents) = budget.month_cents {
-        said.push(format!("US$ {} a month", Budget::usd(cents)));
-    }
-    said.join(", ")
-}
-
-/// `budget` as it holds the attack: without what the question prefilled.
-pub fn in_force(root: &Path, consent: &Consent, budget: Budget) -> Budget {
-    let filled = prefilled(root, consent, budget);
-    Budget {
-        run_cents: budget.run_cents.filter(|_| filled.run_cents.is_none()),
-        month_cents: budget.month_cents.filter(|_| filled.month_cents.is_none()),
-    }
 }
 
 /// The question as a terminal shows it: its message, then each field with

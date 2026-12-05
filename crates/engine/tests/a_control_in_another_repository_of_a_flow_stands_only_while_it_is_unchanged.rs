@@ -177,7 +177,7 @@ impl World {
             review: None,
             env: &[],
             at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_792_000_000 + 600 * self.attacks),
-            budget: Duration::from_secs(60),
+            timeout: Duration::from_secs(60),
             reach: &reach,
             redact: &redact,
             personas: devflow_engine::review::Personas::default(),

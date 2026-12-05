@@ -797,24 +797,43 @@ fn the_json_report_lists_the_confirmed_exploits_and_what_holds_them() {
     }
 }
 
-/// attack-report.json says whether a cap ended a turn, as attack.json does,
-/// and the markdown says so in its header.
+/// attack-report.json says whether a timeout ended a turn, as each of
+/// attack.json's attackers does, and the markdown says so in its header.
+/// An older report's `budget` says nothing the attackers do not.
 #[test]
-fn the_json_report_says_whether_a_cap_ended_a_turn() {
+fn the_json_report_says_whether_a_timeout_ended_a_turn() {
     let mut report = report();
     assert_eq!(json_of(&report, &none())["run_cap_hit"], false);
     assert!(!markdown(&report, &none()).contains("run_cap_hit"));
-    report["budget"] = json!({ "run_capped_by": "time", "run_cap_hit": true });
+    report["attackers"] = json!([{ "agent": "claude", "cap_hit": true }]);
     assert_eq!(json_of(&report, &none())["run_cap_hit"], true);
     let md = markdown(&report, &none());
     assert!(
-        md.contains("A cap ended an attacker's turn (`run_cap_hit`)"),
+        md.contains("An attacker's turn reached its timeout (`run_cap_hit`)"),
         "{md}"
     );
-    // An attacker's own cap counts though the budget did not say it.
-    let mut report = self::report();
-    report["attackers"] = json!([{ "agent": "claude", "cap_hit": true }]);
-    assert_eq!(json_of(&report, &none())["run_cap_hit"], true);
+    let mut older = self::report();
+    older["budget"] =
+        json!({ "run_capped_by": "max-budget-usd", "run_cap_hit": false, "run_usd": 3.0 });
+    older["attackers"] =
+        json!([{ "agent": "claude", "cap_hit": false, "capped_by": "max-budget-usd" }]);
+    assert_eq!(json_of(&older, &none())["run_cap_hit"], false);
+    assert!(!json_of(&older, &none()).to_string().contains("usd"));
+}
+
+/// The markdown's header says the run's time and tokens, and no dollar
+/// figure, whatever an older report's numbers held.
+#[test]
+fn the_markdown_says_a_runs_time_and_tokens_and_no_dollar_figure() {
+    let mut report = report();
+    report["metrics"] = json!({ "duration_ms": 180_000, "cost_usd": 1.5,
+        "tokens": { "input": 10, "output": 30, "cache_read": 100, "cache_write": 5 } });
+    let md = markdown(&report, &none());
+    assert!(md.contains("Time 3 min; tokens 115 in, 30 out.\n"), "{md}");
+    assert!(!md.contains("US$") && !md.contains("Cost"), "{md}");
+    report["metrics"] = json!({ "duration_ms": 60_000 });
+    let md = markdown(&report, &none());
+    assert!(md.contains("Time 1 min.\n"), "{md}");
 }
 
 /// Each hypothesis that took others in says so in one line of the markdown:

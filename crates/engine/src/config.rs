@@ -384,9 +384,6 @@ pub struct Attack {
     /// The docker image a docker sandbox runs the test in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
-    /// What one run and the month's runs may spend.
-    #[serde(skip_serializing_if = "Budget::is_empty")]
-    pub budget: Budget,
     /// Payload classes whose cases every attack runs again.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub regression: Vec<String>,
@@ -435,72 +432,6 @@ pub struct Attacker {
 /// The most attackers one attack declares.
 pub const MOST_ATTACKERS: usize = 4;
 
-/// `stages.attack.budget`: US$ per run and per calendar month, kept in
-/// cents so a configuration compares exactly.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Budget {
-    pub run_cents: Option<u64>,
-    pub month_cents: Option<u64>,
-}
-
-impl Budget {
-    pub fn is_empty(&self) -> bool {
-        self.run_cents.is_none() && self.month_cents.is_none()
-    }
-
-    /// Cents as the dollars a person writes.
-    pub fn usd(cents: u64) -> f64 {
-        cents as f64 / 100.0
-    }
-}
-
-impl Serialize for Budget {
-    fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeMap;
-        let mut map = to.serialize_map(None)?;
-        if let Some(cents) = self.run_cents {
-            map.serialize_entry("run_usd", &Budget::usd(cents))?;
-        }
-        if let Some(cents) = self.month_cents {
-            map.serialize_entry("month_usd", &Budget::usd(cents))?;
-        }
-        map.end()
-    }
-}
-
-/// The most a budget says, in dollars: a typo of zeros is refused.
-const MOST_USD: f64 = 100_000.0;
-
-/// A number of dollars, in cents.
-fn dollars(field: Option<(&Node, String)>) -> Result<Option<u64>, Invalid> {
-    let Some((node, path)) = field else {
-        return Ok(None);
-    };
-    let (said, _) = scalar(node, &path, "a number of dollars")?;
-    match said.parse::<f64>() {
-        Ok(usd) if usd.is_finite() && usd > 0.0 && usd <= MOST_USD => {
-            Ok(Some((usd * 100.0).round() as u64))
-        }
-        _ => Err(Invalid::at(
-            node.line(),
-            &path,
-            &format!("a number of dollars above 0 and at most {MOST_USD}"),
-        )),
-    }
-}
-
-/// `budget: { run_usd, month_usd }`, dollars as numbers.
-fn budget(node: &Node, path: &str) -> Result<Budget, Invalid> {
-    let mut fields = Fields::of(node, path)?;
-    let run_cents = dollars(fields.get("run_usd"))?;
-    let month_cents = dollars(fields.get("month_usd"))?;
-    fields.done()?;
-    Ok(Budget {
-        run_cents,
-        month_cents,
-    })
-}
-
 impl Default for Attack {
     /// `off`: a devflow.yaml that names no attack stage behaves as 0.5.x
     /// did. `devflow setup` writes `sensitive` for a new project, and a
@@ -512,7 +443,6 @@ impl Default for Attack {
             test: None,
             sandbox: None,
             image: None,
-            budget: Budget::default(),
             regression: Vec::new(),
             attackers: Vec::new(),
             concurrency: None,
@@ -932,6 +862,26 @@ impl<'a> Fields<'a> {
             None => left.into_iter().next().map_or(Ok(()), Err),
         })
     }
+}
+
+/// Why `stages.attack.budget` is no longer read.
+pub const NO_BUDGET: &str = "no longer read: devflow measures an attack by time, tokens and outcome, never by dollars, and an attacker's turn is held by its timeout alone; take it out";
+
+/// A field an older devflow read and this one does not, whatever it holds:
+/// told and skipped in a file, as a field this build does not know is, with
+/// `why`; refused in a change made through devpit.
+fn retired(field: Option<(&Node, String)>, why: &str) -> Result<(), Invalid> {
+    let Some((node, path)) = field else {
+        return Ok(());
+    };
+    let told = Invalid::at(node.line(), &path, why);
+    UNREAD.with(|unread| match unread.borrow_mut().as_mut() {
+        Some(unread) => {
+            unread.push(told);
+            Ok(())
+        }
+        None => Err(told),
+    })
 }
 
 pub(crate) fn scalar<'a>(
@@ -1643,10 +1593,7 @@ pub(crate) fn attack_in(fields: &mut Fields) -> Result<Attack, Invalid> {
         }
         None => None,
     };
-    let budget = match fields.get("budget") {
-        Some((node, path)) => budget(node, &path)?,
-        None => Budget::default(),
-    };
+    retired(fields.get("budget"), NO_BUDGET)?;
     let mut regression: Vec<String> = Vec::new();
     if let Some((node, path)) = fields.get("regression") {
         for (index, item) in items(node, &path)?.iter().enumerate() {
@@ -1729,7 +1676,6 @@ pub(crate) fn attack_in(fields: &mut Fields) -> Result<Attack, Invalid> {
         test,
         sandbox,
         image,
-        budget,
         regression,
         attackers,
         concurrency,

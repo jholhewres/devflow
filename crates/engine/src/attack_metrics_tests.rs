@@ -2,17 +2,20 @@ use serde_json::json;
 
 use super::*;
 
-fn report(cost: f64, statuses: &[(&str, &str)]) -> Value {
+/// A run's report whose one attacker spent `output` tokens out, and said
+/// what its CLI estimated in dollars, as an older devflow kept it.
+fn report(output: u64, statuses: &[(&str, &str)]) -> Value {
     json!({
-        "attackers": [{ "agent": "claude", "model": "large", "cost_usd": cost, "duration_ms": 1000 }],
+        "attackers": [{ "agent": "claude", "model": "large", "cost_usd": 3.0, "duration_ms": 1000,
+                        "tokens": { "input": 10, "output": output, "cache_read": 100, "cache_write": 5 } }],
         "hypotheses": statuses.iter().map(|(status, from)| json!({ "status": status, "from": from })).collect::<Vec<_>>(),
     })
 }
 
 #[test]
-fn a_runs_numbers_say_what_it_cost_per_confirmed_hole_and_what_the_review_missed() {
+fn a_runs_numbers_say_its_time_tokens_and_outcome_and_never_a_dollar_figure() {
     let said = of_report(&report(
-        3.0,
+        30,
         &[
             ("confirmed", "attack"),
             ("confirmed", "r0"),
@@ -23,34 +26,36 @@ fn a_runs_numbers_say_what_it_cost_per_confirmed_hole_and_what_the_review_missed
     assert_eq!(said["confirmed"], 2);
     assert_eq!(said["refuted"], 1);
     assert_eq!(said["not_run"], 1);
-    assert_eq!(said["cost_usd"], 3.0);
-    assert_eq!(said["cost_per_confirmed"], 1.5);
+    assert_eq!(said["duration_ms"], 1000);
+    assert_eq!(
+        said["tokens"],
+        json!({ "input": 10, "output": 30, "cache_read": 100, "cache_write": 5 })
+    );
     assert_eq!(said["missed_by_review"], 1, "only what the attack started");
     assert_eq!(said["by_attacker"][0]["agent"], "claude");
-    assert!(of_report(&report(2.0, &[]))
-        .get("cost_per_confirmed")
-        .is_some_and(Value::is_null));
+    assert_eq!(said["by_attacker"][0]["tokens"]["output"], 30);
+    assert!(!said.to_string().contains("cost"), "{said:#}");
 }
 
 #[test]
-fn the_ledger_keeps_the_last_word_on_each_run_and_adds_up_the_month() {
+fn the_ledger_keeps_the_last_word_on_each_run_and_adds_up_its_tokens() {
     let dir = tempfile::tempdir().expect("dir");
     let home = dir.path();
     record(
         home,
         "card_1",
         "20261119T100000Z",
-        &report(2.0, &[("tried", "attack")]),
+        &report(2, &[("tried", "attack")]),
     )
     .expect("one");
     record(
         home,
         "card_1",
         "20261119T100000Z",
-        &report(2.0, &[("confirmed", "attack")]),
+        &report(2, &[("confirmed", "attack")]),
     )
     .expect("again");
-    record(home, "card_2", "20261020T100000Z", &report(5.0, &[])).expect("last month");
+    record(home, "card_2", "20261020T100000Z", &report(5, &[])).expect("last month");
     let runs = ledger(home);
     assert_eq!(runs.len(), 2);
     let first = runs
@@ -58,12 +63,12 @@ fn the_ledger_keeps_the_last_word_on_each_run_and_adds_up_the_month() {
         .find(|one| one["item"] == "card_1")
         .expect("card_1");
     assert_eq!(first["metrics"]["confirmed"], 1, "the later line stands");
-    assert_eq!(spent_in(&runs, "202611"), 2.0);
-    assert_eq!(spent_in(&runs, "202610"), 5.0);
     let project = project(&runs, AttackRun::Sensitive);
     assert_eq!(project["runs"], 2);
-    assert_eq!(project["cost_usd"], 7.0);
-    assert_eq!(project["cost_per_confirmed"], 7.0);
+    assert_eq!(project["duration_ms"], 2000);
+    assert_eq!(project["tokens"]["output"], 7);
+    assert_eq!(project["tokens"]["cache_read"], 200);
+    assert!(!project.to_string().contains("cost"), "{project:#}");
 }
 
 #[test]
@@ -87,12 +92,10 @@ fn a_ledger_past_its_ceiling_still_counts_its_newest_runs() {
     let filler = format!("{}\n", "x".repeat(1023));
     let old: String = filler.repeat((MOST_LEDGER / 1024 + 64) as usize);
     std::fs::write(dir.path().join(LEDGER), old).expect("big");
-    record(dir.path(), "card_1", "20261119T100000Z", &report(9.0, &[])).expect("newest");
-    assert_eq!(
-        spent_in(&ledger(dir.path()), "202611"),
-        9.0,
-        "the month is still counted"
-    );
+    record(dir.path(), "card_1", "20261119T100000Z", &report(9, &[])).expect("newest");
+    let runs = ledger(dir.path());
+    assert_eq!(runs.len(), 1, "the newest run is still read");
+    assert_eq!(runs[0]["metrics"]["tokens"]["output"], 9);
 }
 
 #[cfg(unix)]
@@ -104,7 +107,7 @@ fn the_ledger_is_never_reached_through_a_link_out_of_its_home() {
     let outside = dir.path().join("outside.jsonl");
     std::fs::write(&outside, "").expect("outside");
     std::os::unix::fs::symlink(&outside, home.join(LEDGER)).expect("link");
-    assert!(record(&home, "card_1", "20261119T100000Z", &report(1.0, &[])).is_err());
+    assert!(record(&home, "card_1", "20261119T100000Z", &report(1, &[])).is_err());
     assert_eq!(
         std::fs::read_to_string(&outside).expect("outside"),
         "",
@@ -112,10 +115,10 @@ fn the_ledger_is_never_reached_through_a_link_out_of_its_home() {
     );
 }
 
-/// A runs' home that is there but cannot be read is an error, never a month
-/// with nothing spent.
+/// A runs' home that is there but cannot be read is an error, never a
+/// project with no run yet.
 #[test]
-fn a_home_that_cannot_be_read_is_never_nothing_spent() {
+fn a_home_that_cannot_be_read_is_never_no_run_yet() {
     let dir = tempfile::tempdir().expect("dir");
     let file = dir.path().join("a-file");
     std::fs::write(&file, "x").expect("file");
@@ -395,8 +398,8 @@ fn a_ledger_line_keeps_at_most_fifty_holes_and_fifty_refuted_keys() {
 fn a_variant_outside_the_diff_is_not_missed_by_the_review_and_each_attacker_names_its_lens() {
     let report = json!({
         "attackers": [
-            { "agent": "claude", "model": "large", "lens": "access", "cost_usd": 1.0, "duration_ms": 10 },
-            { "agent": "codex", "model": null, "lens": null, "cost_usd": 1.0, "duration_ms": 10 },
+            { "agent": "claude", "model": "large", "lens": "access", "duration_ms": 10 },
+            { "agent": "codex", "model": null, "lens": null, "duration_ms": 10 },
         ],
         "hypotheses": [
             { "status": "confirmed", "from": "attack" },

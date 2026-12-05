@@ -274,7 +274,7 @@ fn proved_times(turn: &Turn, yaml: &str, ledger: Option<f64>, times: usize) -> P
         reach: &reach,
         redact: &redact,
         personas: devflow_engine::review::Personas::default(),
-        budget: Duration::from_secs(60),
+        timeout: Duration::from_secs(60),
         env: &[],
     };
     let mut report = Value::Null;
@@ -587,53 +587,29 @@ fn an_attacker_that_refuses_or_fails_the_bypass_turn_leaves_the_proof_as_it_stoo
     }
 }
 
-/// Abuse case: the bypass turn spends within the run's budget and the
-/// month's. A month spent refuses it before the attacker is asked, and the
-/// proof stands; otherwise the turn is capped by what the run left, and
-/// its cost is the run's, recorded again in the ledger.
+/// The bypass turn has no budget: whatever an older devflow.yaml's budget
+/// says and whatever the ledger says the month spent, the attacker is asked,
+/// with no dollar cap, held to its timeout alone, and the ledger keeps no
+/// spend.
 #[cfg(unix)]
 #[test]
-fn the_bypass_turn_spends_within_the_runs_budget_and_a_spent_month_refuses_it() {
+fn the_bypass_turn_is_held_by_its_timeout_alone_whatever_the_month_spent() {
     let Some(yaml) = sandboxed("    budget: { run_usd: 1, month_usd: 5 }\n") else {
         return;
     };
     let answer = Turn::Answers(json!([]));
-    let spent = proved(&answer, &yaml, Some(5.0));
-    assert!(spent.calls.is_empty(), "{:?}", spent.calls);
-    assert!(
-        spent.report["profile"].get("bypass_ms").is_none(),
-        "no turn taken, none timed: {:#}",
-        spent.report["profile"]
-    );
-    let hole = &spent.report["hypotheses"][0];
-    assert!(devflow_engine::attack::unproven(hole).is_none(), "{hole:#}");
-    let said = &hole["proof"]["bypass"];
-    assert_eq!(said["result"], "not_run", "{said:#}");
-    assert!(
-        said["reason"]
-            .as_str()
-            .expect("why")
-            .contains("month budget is spent"),
-        "{said:#}"
-    );
-
-    let ran = proved(&answer, &yaml, Some(1.0));
-    assert_eq!(ran.calls.len(), 1, "{:?}", ran.calls);
-    assert!(
-        ran.calls[0].contains("--max-budget-usd 0.58"),
-        "what the run's first turn left: {:?}",
+    let ran = proved(&answer, &yaml, Some(5.0));
+    assert_eq!(
+        ran.calls.len(),
+        1,
+        "the attacker was asked: {:?}",
         ran.calls
     );
-    let attacker = &ran.report["attackers"][0];
-    let cost = attacker["cost_usd"].as_f64().expect("cost");
-    assert!((cost - 0.84).abs() < 1e-9, "{attacker:#}");
-    let ledger = devflow_engine::attack_metrics::read_ledger(&ran.home).expect("ledger");
-    let line = ledger
-        .iter()
-        .find(|one| one["run"] == "20261204T110000Z")
-        .expect("the run recorded again");
-    let recorded = line["metrics"]["cost_usd"].as_f64().expect("cost");
-    assert!((recorded - 0.84).abs() < 1e-9, "{line:#}");
+    assert!(
+        !ran.calls[0].contains("--max-budget-usd"),
+        "no dollar cap: {:?}",
+        ran.calls
+    );
     let said = &ran.report["hypotheses"][0]["proof"]["bypass"];
     assert_eq!(said["result"], "held", "{said:#}");
     assert_eq!(said["tried"], 0, "{said:#}");
@@ -642,6 +618,12 @@ fn the_bypass_turn_spends_within_the_runs_budget_and_a_spent_month_refuses_it() 
         "{:#}",
         ran.report["profile"]
     );
+    let ledger = devflow_engine::attack_metrics::read_ledger(&ran.home).expect("ledger");
+    let line = ledger
+        .iter()
+        .find(|one| one["run"] == "20261204T110000Z")
+        .expect("the run recorded again");
+    assert!(!line.to_string().contains("usd"), "no spend: {line:#}");
 }
 
 /// The stage with no sandbox: the session runs each exploit.
@@ -713,7 +695,7 @@ fn attack_at(
         review: None,
         env: &[],
         at: SystemTime::UNIX_EPOCH + Duration::from_secs(at),
-        budget: Duration::from_secs(60),
+        timeout: Duration::from_secs(60),
         reach: &reach,
         redact: &redact,
         personas: devflow_engine::review::Personas::default(),

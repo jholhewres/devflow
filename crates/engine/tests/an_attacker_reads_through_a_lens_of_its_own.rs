@@ -92,7 +92,7 @@ fn attacked(attackers: &str) -> (Value, Vec<String>) {
         review: None,
         env: &[],
         at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_792_000_000),
-        budget: Duration::from_secs(60),
+        timeout: Duration::from_secs(60),
         reach: &reach,
         redact: &redact,
         personas: devflow_engine::review::Personas::default(),

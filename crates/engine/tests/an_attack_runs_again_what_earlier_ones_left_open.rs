@@ -207,7 +207,7 @@ impl Project {
             review: None,
             env: &[],
             at: SystemTime::UNIX_EPOCH + Duration::from_secs(at),
-            budget: Duration::from_secs(60),
+            timeout: Duration::from_secs(60),
             reach: &reach,
             redact: &redact,
             personas: devflow_engine::review::Personas::default(),
@@ -694,8 +694,8 @@ fn a_hole_one_run_names_crypto_and_another_tls_is_run_again_once() {
     // Named by the run that kept it and the id it had there, never null.
     assert_eq!(kept["merged"][0]["id"], "h1", "{kept:#}");
     assert_eq!(kept["merged"][0]["run"], tls.as_str(), "{kept:#}");
-    assert_eq!(report["budget"]["run_cap_hit"], false);
-    // The JSON report says the same, and whether a cap ended a turn.
+    assert!(report.get("budget").is_none(), "{report:#}");
+    // The JSON report says the same, and whether a timeout ended a turn.
     let shown = devflow_engine::attack_report::json_of(&report, &Default::default());
     assert_eq!(shown["run_cap_hit"], false, "{shown:#}");
     let at = report["hypotheses"]

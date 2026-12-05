@@ -267,7 +267,7 @@ fn an_exploit_that_wants_a_target_runs_against_the_stack() {
         review: None,
         env: &[],
         at: SystemTime::now(),
-        budget: Duration::from_secs(120),
+        timeout: Duration::from_secs(120),
         reach: &reach,
         redact: &redact,
         personas: devflow_engine::review::Personas::default(),

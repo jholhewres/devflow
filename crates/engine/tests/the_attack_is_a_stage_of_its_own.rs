@@ -205,7 +205,7 @@ fn the_attack_keeps_each_hypothesis_and_its_exploits_out_of_the_checkout() {
         review: Some(&review),
         env: &[],
         at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_792_000_000),
-        budget: Duration::from_secs(60),
+        timeout: Duration::from_secs(60),
         reach: &reach,
         redact: &redact,
         personas: devflow_engine::review::Personas::default(),
@@ -236,12 +236,14 @@ fn the_attack_keeps_each_hypothesis_and_its_exploits_out_of_the_checkout() {
     assert_eq!(report["hypotheses"][0]["from"], "r0");
     assert_eq!(report["verdict"], "approve");
     assert_eq!(report["attackers"][0]["cost_usd"], 0.42);
-    assert_eq!(
-        report["metrics"]["cost_usd"], 0.42,
-        "the report keeps its numbers"
+    assert!(
+        report["metrics"]["duration_ms"].is_u64(),
+        "the report keeps its numbers: {:#}",
+        report["metrics"]
     );
+    assert!(report["metrics"].get("cost_usd").is_none());
     assert_eq!(report["metrics"]["refuted"], 1);
-    assert_eq!(report["budget"]["run_capped_by"], "time", "its cap is said");
+    assert!(report.get("budget").is_none(), "no budget is said");
     let saved = report["hypotheses"][0]["exploit"]["saved"]
         .as_str()
         .expect("saved");
@@ -521,7 +523,7 @@ fn attacked_with(hypotheses: Value, yaml: &str) -> Value {
         review: None,
         env: &[],
         at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_792_000_000),
-        budget: Duration::from_secs(60),
+        timeout: Duration::from_secs(60),
         reach: &reach,
         redact: &redact,
         personas: devflow_engine::review::Personas::default(),
@@ -818,49 +820,62 @@ fn a_proof_waits_for_the_fix_to_be_committed() {
     assert!(refused.contains("commit the fix first"), "{refused}");
 }
 
+/// A budget an older devflow read still reads, whatever it says: it holds
+/// nothing, is named as no longer read, and is never written back.
 #[test]
-fn a_budget_reads_in_dollars_and_refuses_what_is_no_amount() {
-    let said = parsed("version: 1\nstages:\n  attack:\n    run: sensitive\n    budget: { run_usd: 3, month_usd: 40.5 }\n");
-    assert_eq!(said.stages.attack.budget.run_cents, Some(300));
-    assert_eq!(said.stages.attack.budget.month_cents, Some(4050));
-    let written = devflow_engine::render::render(&said);
-    assert_eq!(
-        parsed(&written).stages.attack,
-        said.stages.attack,
-        "{written}"
-    );
-    for wrong in ["0", "-5", "lots", "1e9"] {
-        let refused = config::parse(&format!(
-            "version: 1\nstages:\n  attack:\n    run: sensitive\n    budget: {{ run_usd: {wrong} }}\n"
-        ))
-        .expect_err(wrong);
-        assert!(refused.field.ends_with("run_usd"), "{wrong}: {refused}");
+fn a_budget_an_older_devflow_wrote_reads_and_is_named_as_no_longer_read() {
+    for budget in [
+        "{ run_usd: 3, month_usd: 40.5 }",
+        "{ run_usd: 0.01 }",
+        "{ run_usd: lots }",
+        "50",
+    ] {
+        for text in [
+            format!("version: 1\nstages:\n  attack:\n    run: sensitive\n    budget: {budget}\n"),
+            format!("version: 2\nstages:\n  - uses: builtin/attack\n    run: sensitive\n    budget: {budget}\n"),
+        ] {
+            let said = parsed(&text);
+            assert_eq!(said.stages.attack.run, AttackRun::Sensitive, "{text}");
+            let unread = config::unread(&text);
+            assert_eq!(unread.len(), 1, "{text}: {unread:?}");
+            assert!(unread[0].field.ends_with("budget"), "{unread:?}");
+            assert!(
+                unread[0].message.contains("no longer read"),
+                "{unread:?}"
+            );
+            let written = devflow_engine::render::render(&said);
+            assert!(!written.contains("budget"), "{written}");
+            assert!(!said.to_json().to_string().contains("budget"));
+        }
     }
 }
 
-/// The month's runs spent what it may: the next one is refused before the
-/// attacker is asked anything.
+/// An attack has no budget: whatever its ledger says the month's runs
+/// spent, and whatever an older devflow.yaml's budget says, the attacker is
+/// asked, held to its timeout alone, and the ledger keeps no spend.
 #[cfg(unix)]
 #[test]
-fn a_run_past_the_months_budget_is_refused_before_it_starts() {
+fn an_attack_runs_whatever_its_ledger_says_earlier_runs_spent() {
     use std::time::{Duration, SystemTime};
     let dir = tempfile::tempdir().expect("dir");
     let root = dir.path().canonicalize().expect("root");
     let home = root.join("home");
     let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_792_000_000);
     let stamp = devflow_engine::runs::stamp(at);
-    devflow_engine::attack_metrics::record(
-        &home,
-        "card_0",
-        &stamp,
-        &json!({ "attackers": [{ "cost_usd": 40.0 }], "hypotheses": [] }),
+    // A line an older devflow wrote, its month's spend past the budget.
+    std::fs::create_dir_all(&home).expect("home");
+    std::fs::write(
+        home.join(devflow_engine::attack_metrics::LEDGER),
+        format!(
+            "{}\n",
+            json!({ "item": "card_0", "run": stamp, "metrics": { "cost_usd": 40.0, "confirmed": 0 } })
+        ),
     )
     .expect("spent");
-    let asked = std::sync::atomic::AtomicBool::new(false);
-    let reach = |_: config::Agent| -> Result<String, String> {
-        asked.store(true, std::sync::atomic::Ordering::SeqCst);
-        Err("never asked".to_owned())
-    };
+    let bin = tempfile::tempdir().expect("bin");
+    let claude = fake_claude(bin.path(), &json!({ "hypotheses": [] }));
+    let reach =
+        move |_: config::Agent| -> Result<String, String> { Ok(claude.display().to_string()) };
     let redact = |text: &str| text.to_owned();
     let runs = devflow_engine::runs::Runs {
         dialect: &Dialect::DEVFLOW,
@@ -868,10 +883,10 @@ fn a_run_past_the_months_budget_is_refused_before_it_starts() {
         checkout: root.clone(),
     };
     let config = parsed(
-        "version: 1\nstages:\n  attack:\n    run: sensitive\n    budget: { month_usd: 40 }\n",
+        "version: 1\nstages:\n  attack:\n    run: sensitive\n    budget: { run_usd: 3, month_usd: 40 }\n",
     );
     let files = vec![SENSITIVE.to_owned()];
-    let refused = attack::attacked(&attack::Given {
+    let done = attack::attacked(&attack::Given {
         root: &root,
         runs: &runs,
         config: &config,
@@ -891,7 +906,7 @@ fn a_run_past_the_months_budget_is_refused_before_it_starts() {
         review: None,
         env: &[],
         at,
-        budget: Duration::from_secs(60),
+        timeout: Duration::from_secs(60),
         reach: &reach,
         redact: &redact,
         personas: devflow_engine::review::Personas::default(),
@@ -902,25 +917,36 @@ fn a_run_past_the_months_budget_is_refused_before_it_starts() {
         ledger: None,
         lineage: None,
     })
-    .expect_err("past the month's budget");
-    assert!(refused.contains("month budget"), "{refused}");
+    .expect("an attack past the month's old budget runs");
     assert!(
-        !asked.load(std::sync::atomic::Ordering::SeqCst),
-        "the attacker was never asked"
+        bin.path().join("prompt.txt").is_file(),
+        "the attacker was asked"
     );
-    assert!(!home.join("card_1").exists(), "no run was made");
+    let report = &done.report;
+    assert!(report.get("budget").is_none(), "{report:#}");
+    let ran = &report["attackers"][0];
+    assert!(ran.get("capped_by").is_none(), "{ran}");
+    assert_eq!(ran["cap_hit"], false, "{ran}");
+    let ledger = devflow_engine::attack_metrics::ledger(&home);
+    let line = ledger
+        .iter()
+        .find(|one| one["item"] == "card_1")
+        .expect("this run's line");
+    assert!(
+        !line.to_string().contains("usd"),
+        "the ledger keeps no spend: {line}"
+    );
 }
 
-/// The month's budget is a guard that never fails open: a ledger it cannot
-/// read refuses the run, and a turn that never answered counts its cap.
+/// A turn that gave no answer is kept as not run with why, and no dollar
+/// figure stands for it: an older budget is no estimate of anything.
 #[cfg(unix)]
 #[test]
-fn the_months_budget_never_counts_what_it_cannot_read_as_nothing() {
+fn a_turn_that_never_answered_has_no_cost_estimated_for_it() {
     use std::time::{Duration, SystemTime};
     let dir = tempfile::tempdir().expect("dir");
     let root = dir.path().canonicalize().expect("root");
     let home = root.join("home");
-    std::fs::create_dir_all(&home).expect("home");
     let redact = |text: &str| text.to_owned();
     let files = vec![SENSITIVE.to_owned()];
     let runs = devflow_engine::runs::Runs {
@@ -930,160 +956,46 @@ fn the_months_budget_never_counts_what_it_cannot_read_as_nothing() {
     };
     let unreachable =
         |_: config::Agent| -> Result<String, String> { Err("not installed".to_owned()) };
-    let attack = |config: &Config| {
-        attack::attacked(&attack::Given {
-            root: &root,
-            runs: &runs,
-            config,
-            card: devflow_engine::evidence::Card {
-                id: "card_1",
-                title: "Sessions",
-                body: "",
-            },
-            git: devflow_engine::review::Git {
-                base: "b4se",
-                head: "he4d",
-                files: &files,
-                diff: DIFF,
-            },
-            brief: None,
-            evidence: None,
-            review: None,
-            env: &[],
-            at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_792_000_000),
-            budget: Duration::from_secs(60),
-            reach: &unreachable,
-            redact: &redact,
-            personas: devflow_engine::review::Personas::default(),
-            retro: false,
-            scratch: None,
-            flow: None,
-            stack: None,
-            ledger: None,
-            lineage: None,
-        })
-    };
     let capped = parsed("version: 1\nstages:\n  attack:\n    run: sensitive\n    budget: { run_usd: 3, month_usd: 40 }\n");
-    let failed = attack(&capped).expect("a run with no answer");
-    assert_eq!(
-        failed.report["attackers"][0]["cost_usd"], 3.0,
-        "its cap stands for it"
-    );
-    assert_eq!(failed.report["attackers"][0]["cost_estimated"], true);
-    let spent = devflow_engine::attack_metrics::ledger(&home);
-    assert_eq!(
-        devflow_engine::attack_metrics::spent_in(
-            &spent,
-            devflow_engine::attack_metrics::month_of(&failed.stamp)
-        ),
-        3.0
-    );
-
-    let outside = root.join("elsewhere.jsonl");
-    std::fs::write(&outside, "").expect("outside");
-    std::fs::remove_file(home.join(devflow_engine::attack_metrics::LEDGER)).expect("moved");
-    std::os::unix::fs::symlink(&outside, home.join(devflow_engine::attack_metrics::LEDGER))
-        .expect("link");
-    let refused = attack(&capped).expect_err("unreadable");
-    assert!(refused.contains("cannot be read"), "{refused}");
-    // A project whose runs' home is not there yet has spent nothing.
+    let failed = attack::attacked(&attack::Given {
+        root: &root,
+        runs: &runs,
+        config: &capped,
+        card: devflow_engine::evidence::Card {
+            id: "card_1",
+            title: "Sessions",
+            body: "",
+        },
+        git: devflow_engine::review::Git {
+            base: "b4se",
+            head: "he4d",
+            files: &files,
+            diff: DIFF,
+        },
+        brief: None,
+        evidence: None,
+        review: None,
+        env: &[],
+        at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_792_000_000),
+        timeout: Duration::from_secs(60),
+        reach: &unreachable,
+        redact: &redact,
+        personas: devflow_engine::review::Personas::default(),
+        retro: false,
+        scratch: None,
+        flow: None,
+        stack: None,
+        ledger: None,
+        lineage: None,
+    })
+    .expect("a run with no answer");
+    let ran = &failed.report["attackers"][0];
+    assert_eq!(ran["result"], "not_run", "{ran}");
+    assert!(ran.get("cost_usd").is_none(), "{ran}");
+    assert!(ran.get("cost_estimated").is_none(), "{ran}");
+    // A project whose runs' home is not there yet has no run.
     let fresh = devflow_engine::attack_metrics::read_ledger(&root.join("never"));
     assert_eq!(fresh.expect("nothing yet").len(), 0);
-}
-
-/// A turn that failed after its CLI said what it spent keeps that cost, on
-/// the report and in the ledger, where an estimate would stand for it.
-#[cfg(unix)]
-#[test]
-fn a_failed_turn_keeps_the_cost_its_cli_reported() {
-    use std::os::unix::fs::PermissionsExt;
-    use std::time::{Duration, SystemTime};
-    let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
-    let home = root.join("home");
-    std::fs::create_dir_all(&home).expect("home");
-    let redact = |text: &str| text.to_owned();
-    let files = vec![SENSITIVE.to_owned()];
-    let runs = devflow_engine::runs::Runs {
-        dialect: &Dialect::DEVFLOW,
-        home: home.clone(),
-        checkout: root.clone(),
-    };
-    for (exit, said) in [
-        (
-            0,
-            r#"{"type":"result","subtype":"error_max_turns","is_error":true,"total_cost_usd":1.25}"#,
-        ),
-        (
-            1,
-            r#"{"type":"result","subtype":"success","is_error":true,"result":"API Error: 500","total_cost_usd":1.25}"#,
-        ),
-    ] {
-        let claude = root.join(format!("claude-{exit}"));
-        std::fs::write(
-            &claude,
-            format!(
-                "#!/bin/sh
-cat > /dev/null
-echo '{said}'
-exit {exit}
-"
-            ),
-        )
-        .expect("script");
-        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).expect("mode");
-        let reach =
-            move |_: config::Agent| -> Result<String, String> { Ok(claude.display().to_string()) };
-        let config = parsed(
-            "version: 1\nstages:\n  attack:\n    run: sensitive\n    budget: { run_usd: 3, month_usd: 40 }\n",
-        );
-        let failed = attack::attacked(&attack::Given {
-            root: &root,
-            runs: &runs,
-            config: &config,
-            card: devflow_engine::evidence::Card {
-                id: "card_1",
-                title: "Sessions",
-                body: "",
-            },
-            git: devflow_engine::review::Git {
-                base: "b4se",
-                head: "he4d",
-                files: &files,
-                diff: DIFF,
-            },
-            brief: None,
-            evidence: None,
-            review: None,
-            env: &[],
-            at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_792_000_000 + exit),
-            budget: Duration::from_secs(60),
-            reach: &reach,
-            redact: &redact,
-            personas: devflow_engine::review::Personas::default(),
-            retro: false,
-            scratch: None,
-            flow: None,
-            stack: None,
-            ledger: None,
-            lineage: None,
-        })
-        .expect("a run with no answer");
-        let ran = &failed.report["attackers"][0];
-        assert_eq!(ran["result"], "not_run", "{ran}");
-        assert_eq!(ran["cost_usd"], 1.25, "what its CLI said it spent: {ran}");
-        assert!(ran.get("cost_estimated").is_none(), "{ran}");
-    }
-    let spent = devflow_engine::attack_metrics::ledger(&home);
-    let month = spent[0]["run"].as_str().expect("a run's stamp").to_owned();
-    assert_eq!(
-        devflow_engine::attack_metrics::spent_in(
-            &spent,
-            devflow_engine::attack_metrics::month_of(&month)
-        ),
-        2.5,
-        "the ledger counts what each failed turn spent: {spent:?}"
-    );
 }
 
 /// The attack reads the project's threat model and its overlay, proposes the
@@ -1172,7 +1084,7 @@ fn the_attack_reads_the_threat_model_and_keeps_what_it_refuted_refuted() {
             review: None,
             env: &[],
             at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_792_000_000 + later),
-            budget: Duration::from_secs(60),
+            timeout: Duration::from_secs(60),
             reach: &reach,
             redact: &redact,
             personas: devflow_engine::review::Personas::default(),
@@ -1296,7 +1208,7 @@ fn a_regression_class_goes_to_every_attack_and_a_proposed_case_waits_for_a_perso
         review: None,
         env: &[],
         at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_792_000_000),
-        budget: Duration::from_secs(60),
+        timeout: Duration::from_secs(60),
         reach: &reach,
         redact: &redact,
         personas: devflow_engine::review::Personas::default(),
@@ -1391,7 +1303,7 @@ fn a_scanner_finding_is_called_reachable_or_not_and_the_reachable_stand_apart() 
         review: None,
         env: &[],
         at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_792_000_000),
-        budget: Duration::from_secs(60),
+        timeout: Duration::from_secs(60),
         reach: &reach,
         redact: &redact,
         personas: devflow_engine::review::Personas::default(),
@@ -1492,7 +1404,7 @@ fn a_scanner_finding_nobody_assessed_is_told_from_one_not_reachable() {
         review: None,
         env: &[],
         at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_792_000_000),
-        budget: Duration::from_secs(60),
+        timeout: Duration::from_secs(60),
         reach: &reach,
         redact: &redact,
         personas: devflow_engine::review::Personas::default(),
@@ -1566,7 +1478,7 @@ fn the_attacks_packet_reads_criteria_under_the_projects_headings() {
         review: None,
         env: &[],
         at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_792_000_000),
-        budget: Duration::from_secs(60),
+        timeout: Duration::from_secs(60),
         reach: &reach,
         redact: &redact,
         personas: devflow_engine::review::Personas::default(),
@@ -1669,7 +1581,7 @@ fn declared_attackers_are_consolidated_and_a_failed_one_is_not_replaced() {
         review: None,
         env: &[],
         at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_792_000_000),
-        budget: Duration::from_secs(60),
+        timeout: Duration::from_secs(60),
         reach: &reach,
         redact: &redact,
         personas: devflow_engine::review::Personas::default(),
@@ -1698,7 +1610,10 @@ fn declared_attackers_are_consolidated_and_a_failed_one_is_not_replaced() {
         comment.contains("The attacker codex gave no hypotheses: not installed"),
         "{comment}"
     );
-    assert_eq!(attackers[0]["capped_by"], "time");
+    assert!(
+        attackers[0].get("capped_by").is_none(),
+        "its timeout alone holds it"
+    );
     let calls = std::fs::read_to_string(bin.join("calls")).expect("calls");
     assert_eq!(
         calls.lines().count(),
@@ -1821,7 +1736,7 @@ fn an_attack_on_a_flow_reads_both_sides_and_names_each_sides_fix() {
         review: None,
         env: &[],
         at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_792_000_000),
-        budget: Duration::from_secs(60),
+        timeout: Duration::from_secs(60),
         reach: &reach,
         redact: &redact,
         personas: devflow_engine::review::Personas::default(),

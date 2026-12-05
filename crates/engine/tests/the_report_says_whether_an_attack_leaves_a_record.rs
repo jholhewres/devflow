@@ -127,7 +127,7 @@ fn attacked(root: &std::path::Path) -> Value {
         review: None,
         env: &[],
         at: std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_792_000_000),
-        budget: std::time::Duration::from_secs(60),
+        timeout: std::time::Duration::from_secs(60),
         reach: &reach,
         redact: &redact,
         personas: devflow_engine::review::Personas::default(),

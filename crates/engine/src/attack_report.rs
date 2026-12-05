@@ -972,6 +972,20 @@ fn attackers_shown(report: &Value) -> Vec<Value> {
         .collect()
 }
 
+/// The tokens a run's attackers spent, as the markdown's header says them:
+/// what they read, cached or not, and what they wrote; nothing when no CLI
+/// counted them.
+fn tokens_said(tokens: &Value) -> String {
+    match crate::agents::Tokens::of(tokens) {
+        Some(tokens) => format!(
+            "; tokens {} in, {} out",
+            tokens.input + tokens.cache_read + tokens.cache_write,
+            tokens.output
+        ),
+        None => String::new(),
+    }
+}
+
 /// Each attacker as one phrase of the markdown's line: its agent, its lens,
 /// and what it found.
 fn attacker_said(one: &Value) -> String {
@@ -1417,14 +1431,13 @@ fn families(report: &Value, known: &Known) -> Vec<Value> {
         .collect()
 }
 
-/// Whether a cap, of time or dollars, ended an attacker's turn.
+/// Whether an attacker's turn reached its timeout.
 fn run_cap_hit(report: &Value) -> bool {
-    report["budget"]["run_cap_hit"] == true
-        || report["attackers"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .any(|one| one["cap_hit"] == true)
+    report["attackers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|one| one["cap_hit"] == true)
 }
 
 /// Each hole carried to the next run as a report shows it: the run and id
@@ -2015,9 +2028,9 @@ pub fn markdown(report: &Value, known: &Known) -> String {
     let metrics = &report["metrics"];
     if !metrics.is_null() {
         out.push_str(&format!(
-            "Cost US$ {:.2}, {} min.\n",
-            metrics["cost_usd"].as_f64().unwrap_or_default(),
-            metrics["duration_ms"].as_u64().unwrap_or_default() / 60_000
+            "Time {} min{}.\n",
+            metrics["duration_ms"].as_u64().unwrap_or_default() / 60_000,
+            tokens_said(&metrics["tokens"])
         ));
     }
     let profile = &report["profile"];
@@ -2048,7 +2061,7 @@ pub fn markdown(report: &Value, known: &Known) -> String {
     }
     if run_cap_hit(report) {
         out.push_str(
-            "A cap ended an attacker's turn (`run_cap_hit`): it may have found more past it.\n",
+            "An attacker's turn reached its timeout (`run_cap_hit`): it may have found more past it.\n",
         );
     }
     if let Some(warning) = crate::attack::env_warning(report) {

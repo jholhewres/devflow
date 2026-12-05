@@ -159,16 +159,23 @@ pub fn status_of(project: &Project, server: &Server) -> Value {
     said
 }
 
-/// The fields a newer devflow wrote, left out rather than refused.
+/// The fields left out rather than refused: one an older devflow read, each
+/// said with why it is no longer read, and the rest, which a newer devflow
+/// wrote or are misspelled.
 pub fn unread_note(unread: &[devflow_engine::Invalid]) -> Option<String> {
-    let named: Vec<String> = unread.iter().map(ToString::to_string).collect();
-    (!named.is_empty()).then(|| {
-        format!(
+    let (retired, rest): (Vec<_>, Vec<_>) = unread
+        .iter()
+        .partition(|one| one.message == devflow_engine::config::NO_BUDGET);
+    let mut said: Vec<String> = retired.iter().map(|one| format!("{one}.")).collect();
+    let named: Vec<String> = rest.iter().map(ToString::to_string).collect();
+    if !named.is_empty() {
+        said.push(format!(
             "This devflow does not read {}, and runs without it: a newer version wrote it, or \
              it is misspelled.",
             named.join("; ")
-        )
-    })
+        ));
+    }
+    (!said.is_empty()).then(|| said.join(" "))
 }
 
 /// A change refused when the file it leaves would not read over its layers.

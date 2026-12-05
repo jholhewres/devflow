@@ -1,6 +1,6 @@
 //! `devflow attack --range A..B`: a release range attacked headless, as CI
 //! runs it. SARIF and JUnit are written, a hypothesis no sandbox ran is
-//! warned of, and the month's budget holds for it as for any attack.
+//! warned of, and an older devflow.yaml's budget holds nothing.
 
 use std::path::Path;
 use std::process::{Command, Output};
@@ -36,8 +36,9 @@ fn fake_claude(bin: &Path, answer: &serde_json::Value) {
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// A project with two commits whose attack stage runs on releases, under
-/// `month_usd`, and no exploit command: no sandbox is ever started.
+/// A project with two commits whose attack stage runs on releases, its
+/// devflow.yaml as an older devflow wrote it with `month_usd`, and no
+/// exploit command: no sandbox is ever started.
 fn project(month_usd: f64) -> (tempfile::TempDir, tempfile::TempDir) {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -208,52 +209,27 @@ fn a_release_range_is_attacked_headless_with_its_sarif_and_junit_written() {
     }
 }
 
+/// The ledger's older lines say the month spent past the older budget:
+/// the range is attacked all the same, and what CI reads says no dollar
+/// figure.
 #[cfg(unix)]
 #[test]
-fn a_release_range_past_the_months_budget_is_not_attacked() {
+fn a_release_range_is_attacked_whatever_an_older_budget_and_the_ledger_say() {
     let (repo, home) = project(1.0);
     let root = repo.path().canonicalize().unwrap();
     let bin = home.path().join("bin");
     fake_claude(&bin, &json!({ "version": 1, "hypotheses": [] }));
-    let spent = json!({ "attackers": [{ "agent": "claude", "cost_usd": 2.0, "duration_ms": 1000 }], "hypotheses": [] });
     let run = devflow_engine::runs::stamp(std::time::SystemTime::now());
-    devflow_engine::attack_metrics::record(&root.join(".devflow/runs"), "card_0", &run, &spent)
-        .unwrap();
-    let out = tempfile::tempdir().unwrap();
-    let ran = devflow(
-        &root,
-        home.path(),
-        out.path(),
-        &["attack", "--range", "HEAD~1..HEAD"],
-    );
-    let stderr = String::from_utf8_lossy(&ran.stderr);
-    assert_eq!(ran.status.code(), Some(2), "{stderr}");
-    assert!(stderr.contains("month"), "{stderr}");
-    assert!(!bin.join("asked").exists(), "no attacker was asked");
-    assert!(!out.path().join("devflow-attack.sarif").exists());
-}
-
-/// The budget the attack's question of devflow 0.6.2 and 0.6.3 filled in
-/// (US$ 50 a month), never chosen, holds no attack: one the person writes
-/// does, as above.
-#[cfg(unix)]
-#[test]
-fn a_month_budget_the_old_question_prefilled_does_not_stop_the_attack() {
-    let (repo, home) = project(50.0);
-    let root = repo.path().canonicalize().unwrap();
-    let key = root.display().to_string();
+    let runs = root.join(".devflow/runs");
+    std::fs::create_dir_all(&runs).unwrap();
     std::fs::write(
-        home.path().join("config/devflow/consent.json"),
-        json!({ "enabled": [key], "answered": { key.clone(): ["test", "sandbox", "run_usd", "month_usd"] } })
-            .to_string(),
+        runs.join(devflow_engine::attack_metrics::LEDGER),
+        format!(
+            "{}\n",
+            json!({ "item": "card_0", "run": run, "metrics": { "cost_usd": 60.0, "confirmed": 0 } })
+        ),
     )
     .unwrap();
-    let bin = home.path().join("bin");
-    fake_claude(&bin, &json!({ "version": 1, "hypotheses": [] }));
-    let spent = json!({ "attackers": [{ "agent": "claude", "cost_usd": 60.0, "duration_ms": 1000 }], "hypotheses": [] });
-    let run = devflow_engine::runs::stamp(std::time::SystemTime::now());
-    devflow_engine::attack_metrics::record(&root.join(".devflow/runs"), "card_0", &run, &spent)
-        .unwrap();
     let out = tempfile::tempdir().unwrap();
     let ran = devflow(
         &root,
@@ -262,7 +238,11 @@ fn a_month_budget_the_old_question_prefilled_does_not_stop_the_attack() {
         &["attack", "--range", "HEAD~1..HEAD"],
     );
     let stderr = String::from_utf8_lossy(&ran.stderr);
+    let stdout = String::from_utf8_lossy(&ran.stdout);
     assert!(ran.status.success(), "{stderr}");
     assert!(bin.join("asked").exists(), "the attacker was asked");
     assert!(out.path().join("devflow-attack.sarif").is_file());
+    for said in [&stdout, &stderr] {
+        assert!(!said.contains("US$") && !said.contains("usd"), "{said}");
+    }
 }
