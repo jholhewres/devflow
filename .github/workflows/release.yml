@@ -141,8 +141,10 @@ jobs:
   publish:
     needs: [linux, macos]
     runs-on: ubuntu-24.04
-    # Where MINISIGN_SECRET_KEY is best kept: a protected environment with a
-    # required reviewer (SECURITY.md).
+    # Where MINISIGN_SECRET_KEY is to be kept: an environment secret of a
+    # protected environment, its deployment tags limited to v* and with a
+    # required reviewer, which GitHub enforces whatever this file says
+    # (SECURITY.md).
     environment: release
     permissions:
       contents: write
@@ -154,8 +156,10 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      # The key signs only a tag of a commit on main: a v* tag pushed on any
-      # other commit is built, but never signed nor published.
+      # A v* tag pushed on a commit main does not hold, by mistake, is built
+      # but never signed nor published. A tag runs its own commit's copy of
+      # this file, so this binds nobody who can push a commit: the
+      # environment above does (SECURITY.md).
       - name: The tagged commit is on main
         run: |
           if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
