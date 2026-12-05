@@ -4978,19 +4978,23 @@ fn side_result(result: &str) -> &'static str {
 /// Each confirmed exploit run again in the sandbox, at the commit the
 /// attack confirmed it on (its base: red, the hole shown) and at HEAD
 /// (green, the hole shut), the proof kept on its hypothesis. One green at its
-/// base does not reproduce and goes back to the hypotheses, `tried`.
+/// base does not reproduce and goes back to the hypotheses, `tried`. Given
+/// no redaction, a side that could not start keeps docker's line with only
+/// its control characters made spaces: [`prove_bypassing`] redacts it.
 pub fn prove(given: &Proving) -> Result<Value, String> {
     prove_into(given, None)
 }
 
-/// [`prove`], its numbers recorded again as [`verified_into`] says.
+/// [`prove`], its numbers recorded again as [`verified_into`] says, and as
+/// [`prove`] leaves docker's line unredacted.
 pub fn prove_into(given: &Proving, ledger: Option<(&Path, &str)>) -> Result<Value, String> {
     proved(given, ledger, None)
 }
 
-/// [`prove_into`], and then, unless `stages.attack.bypass: off`, one turn
-/// of the first declared attacker on the holes the proof shows shut
-/// ([`bypass_due`]), to get past their fix: each bypass it writes runs at
+/// [`prove_into`], each side's line redacted with `bypassing`'s redaction
+/// whether or not the turn is taken, and then, unless
+/// `stages.attack.bypass: off`, one turn of the first declared attacker on
+/// the holes the proof shows shut ([`bypass_due`]), to get past their fix: each bypass it writes runs at
 /// HEAD in the sandbox, a red one a confirmed hypothesis of its own. A turn
 /// that fails, refuses or runs out leaves the proof as it stood, its bypass
 /// said not run; nothing is asked in its place.
@@ -5088,8 +5092,9 @@ fn proved(
         stacked.env = crate::security::environment(&stack.targets);
     }
     let base = report["head"].as_str().unwrap_or_default().to_owned();
-    // What a side says is redacted with the attacker's own redaction, when
-    // a bypass turn is given one: docker's line in it may be the test's.
+    // What a side says is redacted with the bypass turn's redaction, as the
+    // attack tool's prove gives it: docker's line in it may be the test's.
+    // A bare prove has none, and only control characters are taken out.
     let plain = |text: &str| text.to_owned();
     let redact: &dyn Fn(&str) -> String = match bypassing {
         Some(bypassing) => bypassing.redact,

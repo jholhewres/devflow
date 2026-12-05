@@ -353,8 +353,10 @@ pull) ran no test: it is not run, "the sandbox could not start its
 container" with docker's line, and earns no turn. Docker's line is read
 from its stderr alone, never the test's stdout; since a container's
 stderr reaches docker's, it may still be the test's own, so it is kept
-redacted as a run's output is, with a space for each control character,
-and so is a proof's side that could not start. The turn gives the same packet
+redacted as a run's output is, with a space for each control character.
+So is a proof's side that could not start, on the attack tool's `prove`;
+the engine's bare `attack::prove` and `attack::prove_into`, given no
+redaction, only put a space for each control character. The turn gives the same packet
 and persona, then each of those hypotheses with its exploit as written,
 how its run ended in devflow's words, and the end of what the run printed.
 What a run printed is the output of the code under test, so it is given as
