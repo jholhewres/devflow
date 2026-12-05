@@ -122,6 +122,27 @@ whole:
 devflow config set review.scale '{"enabled":false,"sinks":false}'
 ```
 
+## Decisions
+
+With a key kept (`devflow jev setup`) and `decisions: { use: true }`,
+`review.consolidate: jev` sends each of a review's findings to Decisions,
+never the diff, under its daily cap: in shadow its word is only recorded,
+and once acting it sets aside what it calls not real and joins the same
+problem said twice. Where Decisions cannot answer, the review falls back to
+one model pass, or merges the findings as they are. The setup offers it as
+an open decision where a key is kept, and writes it only on a yes:
+
+```sh
+devflow config set review.consolidate jev
+```
+
+`devflow doctor`, `devflow status` and the `status` tool's `decisions`
+read the decision log and call nobody. When the project's last call
+failed, they say Decisions is on here but cannot answer, with the reason in
+one short line (at most 160 characters, never the key), and `devflow jev
+test` to check the key and the provider. Once a call answers, doctor says
+ok again.
+
 ## Keys
 
 The OpenRouter key Decisions uses is read from `OPENROUTER_API_KEY` or kept

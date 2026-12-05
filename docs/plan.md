@@ -789,6 +789,15 @@ go. How each part works, and how to read the reports:
 - The setup offers the scanners it finds on the PATH (gitleaks,
   osv-scanner, govulncheck, `npm audit`, semgrep), each added only on a yes.
 
+**Decisions says when it cannot answer**
+
+`devflow doctor`, `devflow status` and the `status` tool's `decisions` say
+when Decisions is on for a project but its last call failed, with the
+reason in one short line, never the key, and `devflow jev test` to check
+it; they read the decision log and call nobody. A provider's error is kept
+and said that way everywhere. Where a key is kept, the setup offers
+`review.consolidate: jev` as an open decision, written only on a yes.
+
 **It measures by time, tokens and outcome, never by dollars**
 
 No turn's dollar cost is read: what an agent CLI prints of it
