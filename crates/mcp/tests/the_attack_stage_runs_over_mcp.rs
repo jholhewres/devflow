@@ -312,7 +312,7 @@ fn a_second_attack_of_an_item_runs_again_what_its_first_confirmed_and_keeps_what
     let run = first["run"].as_str().unwrap().to_owned();
     mcp.call(
         "attack",
-        json!({ "item": item, "run": run, "verified": [{ "hypothesis": "h1", "result": "confirmed", "evidence": "red", "test": "forged-cookie" }] }),
+        json!({ "item": item, "run": run, "verified": [{ "hypothesis": "h1", "result": "confirmed", "evidence": "red: devflow-hole h1: forged", "test": "forged-cookie" }] }),
     );
     let lineage = lineage_of(home.path(), &item);
     let copy = lineage.join(&run).join("attack.json");

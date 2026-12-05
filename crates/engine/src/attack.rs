@@ -2768,6 +2768,16 @@ fn rooted(report: &mut Value) {
 /// The session's runs of the attack's exploits, each kept on its
 /// hypothesis by `id`: `confirmed` names the test that showed it.
 pub fn verified_on(report: &mut Value, verified: &[Value]) -> Result<(), String> {
+    verified_in(report, verified, None)
+}
+
+/// [`verified_on`], each exploit's code read back from the run `folder`
+/// keeps it in, when said, so its echo in what a run showed is told apart.
+fn verified_in(
+    report: &mut Value,
+    verified: &[Value],
+    folder: Option<&Path>,
+) -> Result<(), String> {
     for (at, one) in verified.iter().enumerate() {
         let id = one["hypothesis"].as_str().unwrap_or_default();
         let result = one["result"].as_str().unwrap_or_default();
@@ -2799,6 +2809,18 @@ pub fn verified_on(report: &mut Value, verified: &[Value]) -> Result<(), String>
                 return Err(format!(
                     "`verified.{at}` confirms and names its exploit `test`"
                 ));
+            }
+            // Red confirms only as it does in the sandbox: failing as its
+            // exploit said ([`as_said`]).
+            if let Some(words) = fails_with(&hypothesis["exploit"]) {
+                let code = folder
+                    .and_then(|folder| exploit_kept(hypothesis, folder))
+                    .unwrap_or_else(|| exploit_code(hypothesis).to_owned());
+                if !as_said(&evidence, &words, &code) {
+                    return Err(format!(
+                        "`verified.{at}` confirms {id}, but its evidence never holds the words its exploit said its failing assertion prints (`fails_with`): {NOT_AS_SAID}, so it failed another way. Quote the failing line its run printed, or record it not_run"
+                    ));
+                }
             }
             if !test.is_empty() {
                 hypothesis["exploit"]["test"] = json!(test);
@@ -4827,7 +4849,7 @@ pub fn verified_into(
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .ok_or_else(|| format!("{} has no {REPORT}", folder.display()))?;
-    verified_on(&mut report, verified)?;
+    verified_in(&mut report, verified, Some(folder))?;
     settled(&mut report, &config.review.block_on);
     write(folder, REPORT, &pretty(&report))?;
     recorded_again(folder, &report, ledger);

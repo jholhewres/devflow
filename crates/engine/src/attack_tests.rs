@@ -246,6 +246,49 @@ fn verified_names_the_test_the_session_ran() {
     assert_eq!(report["hypotheses"][1]["verified"]["test"], "b");
 }
 
+/// The session's red run confirms as the sandbox's does: only when what it
+/// showed holds the words its exploit said its failing assertion prints,
+/// the assertion's own line echoed from the code counting for nothing.
+#[test]
+fn a_session_confirms_only_a_red_run_that_failed_as_its_exploit_said() {
+    let code = "test('a', () => {\n  expect(escaped, \"devflow-hole h1: wrote outside root\").toBe(false)\n})";
+    let report = || {
+        json!({ "hypotheses": [{ "id": "h1", "status": "tried",
+            "ran": { "result": "not_run", "reason": NOT_AS_SAID },
+            "exploit": { "path": "tests/a.test.ts", "test": "a", "code": code,
+                         "fails_with": "devflow-hole h1: wrote outside root" } }] })
+    };
+    let confirming = |evidence: &str| {
+        let mut report = report();
+        let done = verified_on(
+            &mut report,
+            &[json!({ "hypothesis": "h1", "result": "confirmed", "evidence": evidence })],
+        );
+        (done, report)
+    };
+    for another_way in [
+        "red: TypeError: Cannot read properties of undefined (reading 'path')",
+        "red at tests/a.test.ts:2   expect(escaped, \"devflow-hole h1: wrote outside root\").toBe(false)",
+    ] {
+        let (done, report) = confirming(another_way);
+        let refused = done.expect_err(another_way);
+        assert!(refused.contains("fails_with"), "{refused}");
+        assert_eq!(report["hypotheses"][0]["status"], "tried", "{another_way}");
+    }
+    let (done, report) =
+        confirming("red: AssertionError: devflow-hole h1: wrote outside root, expected false");
+    done.expect("failed as said");
+    assert_eq!(report["hypotheses"][0]["status"], "confirmed");
+    // An exploit that says no words is judged by its test, as before.
+    let mut older = json!({ "hypotheses": [{ "id": "h1", "status": "tried",
+        "exploit": { "path": "tests/a.test.ts", "test": "a" } }] });
+    verified_on(
+        &mut older,
+        &[json!({ "hypothesis": "h1", "result": "confirmed", "evidence": "red" })],
+    )
+    .expect("as before");
+}
+
 #[test]
 fn only_its_proof_changes_what_the_sandbox_confirmed() {
     let mut report = json!({ "hypotheses": [{ "id": "h1", "status": "confirmed",

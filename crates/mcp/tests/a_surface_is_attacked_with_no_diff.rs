@@ -236,7 +236,7 @@ fn its_verdict_is_follow_up_whatever_it_confirmed() {
     let mut kept = surface.clone();
     kept["run"] = attacked["run"].clone();
     kept["verified"] = json!([{ "hypothesis": "h1", "result": "confirmed",
-        "evidence": "red: FAIL forged-cookie", "test": "forged-cookie" }]);
+        "evidence": "red: FAIL forged-cookie: devflow-hole h1: forged cookie accepted", "test": "forged-cookie" }]);
     let said = mcp.call("attack", kept);
     assert_eq!(said["verdict"], "follow_up", "{said}");
     assert_eq!(said["vault"], attacked["vault"]);
@@ -285,7 +285,7 @@ fn a_second_attack_of_the_same_surface_runs_again_the_exploit_the_first_confirme
     mcp.call(
         "attack",
         json!({ "surface": ["src/auth"], "run": run, "verified": [{ "hypothesis": "h1",
-            "result": "confirmed", "evidence": "red: FAIL forged-cookie", "test": "forged-cookie" }] }),
+            "result": "confirmed", "evidence": "red: FAIL forged-cookie: devflow-hole h1: forged cookie accepted", "test": "forged-cookie" }] }),
     );
     std::fs::write(
         root.join("src/auth/session.rs"),

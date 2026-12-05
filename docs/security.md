@@ -1156,7 +1156,9 @@ another way, an exception before its assertion: it stays tried, `not_run`,
 of the exploit's own code with the words in it is the runner showing the
 code around a failure (jest's and vitest's frame, pytest's source), and
 counts for nothing. A proof's side is held to the same words, and red
-another way there is an error. A proof by time is held to them in each of
+another way there is an error. So is the session's `verified`: a
+`confirmed` run of an exploit that says its words is refused unless its
+`evidence` quotes them as the run printed them. A proof by time is held to them in each of
 its runs. The words are the attack's own: attack.json keeps them, and no
 report or draft does. An exploit that says none, as one an earlier run kept
 without them, is judged by its test's name alone; so is one whose words say

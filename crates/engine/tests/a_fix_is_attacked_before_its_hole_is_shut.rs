@@ -758,7 +758,7 @@ fn a_hole_confirmed_before_and_run_again_green_is_shut_not_unreproduced() {
         "reason": "the signature is never checked",
         "exploit": { "path": "tests/forged.sh", "test": "forged-cookie", "code": HOLE, "fails_with": FORGED } });
     let (first, _) = attack_at(&root, &checkout, &json!([hole]), 1_792_000_000);
-    let red = json!({ "hypothesis": "h1", "result": "confirmed", "evidence": "red in the session's run", "test": "forged-cookie" });
+    let red = json!({ "hypothesis": "h1", "result": "confirmed", "evidence": format!("red in the session's run: {FORGED}"), "test": "forged-cookie" });
     devflow_engine::attack::verified(std::path::Path::new(&first.folder), &config, &[red])
         .expect("confirmed");
     std::fs::write(checkout.join(SENSITIVE), "check the key\n").expect("fix");
