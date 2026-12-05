@@ -115,6 +115,9 @@ impl Project {
             .env("XDG_CONFIG_HOME", self.home.path().join("config"))
             .env("XDG_CACHE_HOME", self.home.path().join("cache"))
             .env("DEVFLOW_NO_UPDATE", "1")
+            // Under GitHub Actions the CLI adds annotations after its JSON;
+            // a_release_range_is_attacked_in_ci tests those.
+            .env_remove("GITHUB_ACTIONS")
             .output()
             .unwrap()
     }
