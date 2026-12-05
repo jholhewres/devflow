@@ -62,6 +62,9 @@ pub struct Scale {
     pub small_lines: u32,
     /// Globs; the built-in [`SENSITIVE`] when the file names none.
     pub sensitive: Vec<String>,
+    /// Whether a line the diff adds that reaches a sink ([`sink_in`]) makes
+    /// it not small; `sinks: false` goes back to names and size alone.
+    pub sinks: bool,
 }
 
 impl Default for Scale {
@@ -69,6 +72,7 @@ impl Default for Scale {
         Scale {
             small_lines: SMALL_LINES,
             sensitive: SENSITIVE.iter().map(|one| (*one).to_owned()).collect(),
+            sinks: true,
         }
     }
 }
@@ -111,12 +115,360 @@ pub fn sized(scale: &Scale, files: &[String], diff: &str) -> Sized {
             ),
         };
     }
+    // Said in devflow's words: the kind, the file and the line, never the code.
+    if let Some(sink) = scale.sinks.then(|| sink_in(diff)).flatten() {
+        return Sized {
+            one: false,
+            why: format!(
+                "not scaled: {}:{} reaches a sink ({}) {all}",
+                sink.file, sink.line, sink.kind
+            ),
+        };
+    }
     Sized {
         one: true,
         why: format!(
             "scaled: small diff ({lines} changed lines), no sensitive path → one reviewer ({ALL_AXES})"
         ),
     }
+}
+
+/// A line a diff adds that reaches a sink: its kind, its file and its line
+/// on the new side.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sink {
+    pub kind: &'static str,
+    pub file: String,
+    pub line: u64,
+}
+
+/// The calls through which outside text reaches something that acts on it,
+/// by kind. A heuristic, said as one: a needle is a call or module name,
+/// found where it starts and ends a name (`system(` is not `filesystem(`)
+/// in a line's code with its strings kept, since a module is named in one
+/// (`require('child_process')`).
+pub const SINKS: &[(&str, &[&str])] = &[
+    (
+        "command",
+        &[
+            "exec.Command",
+            "exec.CommandContext",
+            "os/exec",
+            "child_process",
+            "subprocess.",
+            "os.system",
+            "popen",
+            "Runtime.getRuntime",
+            "shell_exec",
+            "proc_open",
+            "passthru(",
+            "system(",
+            "eval(",
+            "process::Command",
+        ],
+    ),
+    (
+        "query",
+        &[
+            "db.Query",
+            ".QueryRow(",
+            ".Exec(",
+            "cursor.execute",
+            ".raw(",
+            "$wpdb->",
+            "sequelize.query",
+            "sqlx::query",
+            "executeQuery(",
+            "mysqli_query",
+        ],
+    ),
+    (
+        "path",
+        &[
+            "os.Open",
+            "os.OpenFile",
+            "os.ReadFile",
+            "os.WriteFile",
+            "ioutil.ReadFile",
+            "fs.readFile",
+            "fs.readFileSync",
+            "fs.writeFile",
+            "fs.writeFileSync",
+            "open(",
+            "fopen(",
+            "File::open",
+            "File::create",
+            "file_get_contents",
+            "file_put_contents",
+            "path.join",
+            "filepath.Join",
+            "sendFile(",
+            "send_file(",
+        ],
+    ),
+    (
+        "fetch",
+        &[
+            "http.Get",
+            "http.Post",
+            "http.NewRequest",
+            "fetch(",
+            "axios",
+            "requests.",
+            "urllib",
+            "reqwest::",
+            "curl_init",
+            "HttpClient",
+            "wp_remote_get",
+        ],
+    ),
+    (
+        "deserialize",
+        &[
+            "pickle.loads",
+            "pickle.load",
+            "yaml.load",
+            "unserialize(",
+            "ObjectInputStream",
+            "Marshal.load",
+            "BinaryFormatter",
+        ],
+    ),
+    (
+        "template",
+        &[
+            "template.HTML",
+            "innerHTML",
+            "outerHTML",
+            "insertAdjacentHTML",
+            "dangerouslySetInnerHTML",
+            "document.write",
+            "render_template_string",
+            "v-html",
+            "Template(",
+            "mark_safe",
+            "|safe",
+        ],
+    ),
+];
+
+/// The kinds told by a word of a name rather than a call: `cookie` in
+/// `getCookie` or `$_COOKIE`, never in `tokenizer`. These words are common,
+/// so they are read only in code: a string or a comment that says them is
+/// prose, and a log line about a token reaches nothing. `session` is left
+/// out: a database's, a model's or an agent's session outnumber a login's,
+/// whose cookie still says `cookie`.
+pub const SINK_WORDS: &[(&str, &[&str])] = &[
+    (
+        "crypto",
+        &["md5", "sha1", "hmac", "bcrypt", "jwt", "crypto", "rand"],
+    ),
+    (
+        "auth",
+        &[
+            "password",
+            "passwd",
+            "token",
+            "cookie",
+            "cookies",
+            "authorization",
+        ],
+    ),
+];
+
+/// Files whose added lines are prose, never code.
+const PROSE: &[&str] = &[".md", ".markdown", ".txt", ".rst", ".adoc"];
+
+/// What a line starts with when all of it is a comment.
+const COMMENTS: &[&str] = &["//", "#", "*", "/*", "--", "<!--"];
+
+/// The first line the diff adds that reaches a sink ([`SINKS`],
+/// [`SINK_WORDS`]), read through each hunk so that an added line that
+/// looks like a `+++` header is a line, not a file. Removed and context
+/// lines, comment lines and lines of a prose file reach none.
+pub fn sink_in(diff: &str) -> Option<Sink> {
+    let mut file: Option<String> = None;
+    // Whether the line before was a `---` header, which a `+++` one follows.
+    let mut after_old = false;
+    // The next new-side line, and what the open hunk has left of each side.
+    let (mut at, mut old, mut new) = (0u64, 0u64, 0u64);
+    for line in diff.lines() {
+        if old > 0 || new > 0 {
+            match line.chars().next() {
+                Some('+') => {
+                    let kind = file
+                        .as_deref()
+                        .filter(|file| !prose(file))
+                        .and_then(|_| sink_kind(&line[1..]));
+                    if let (Some(kind), Some(file)) = (kind, &file) {
+                        return Some(Sink {
+                            kind,
+                            file: file.clone(),
+                            line: at,
+                        });
+                    }
+                    (at, new) = (at + 1, new.saturating_sub(1));
+                    continue;
+                }
+                Some('-') => {
+                    old = old.saturating_sub(1);
+                    continue;
+                }
+                Some(' ') | None => {
+                    (at, old, new) = (at + 1, old.saturating_sub(1), new.saturating_sub(1));
+                    continue;
+                }
+                Some('\\') => continue,
+                _ => (old, new) = (0, 0),
+            }
+        }
+        if line.starts_with("diff --git ") {
+            file = None;
+        } else if let Some(path) = line.strip_prefix("+++ ").filter(|_| after_old) {
+            file = new_path(path);
+        } else if let Some((start, from, to)) = crate::findings::new_side(line) {
+            (at, old, new) = (start, from, to);
+        }
+        after_old = line.starts_with("--- ");
+    }
+    None
+}
+
+/// The path a `+++` header names: without its `b/`, without the tab git
+/// puts after a name holding a space, `None` for a deleted file. A quoted
+/// name stays as git escaped it, so it carries no control character.
+fn new_path(header: &str) -> Option<String> {
+    let path = header.split('\t').next().unwrap_or_default();
+    if path == "/dev/null" || path.is_empty() {
+        return None;
+    }
+    if let Some(quoted) = path
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+    {
+        return Some(quoted.strip_prefix("b/").unwrap_or(quoted).to_owned());
+    }
+    Some(path.strip_prefix("b/").unwrap_or(path).to_owned())
+}
+
+fn prose(file: &str) -> bool {
+    let file = file.to_ascii_lowercase();
+    PROSE.iter().any(|extension| file.ends_with(extension))
+}
+
+/// The kind of sink an added line's code reaches, if any.
+fn sink_kind(line: &str) -> Option<&'static str> {
+    if COMMENTS
+        .iter()
+        .any(|comment| line.trim_start().starts_with(comment))
+    {
+        return None;
+    }
+    let (code, bare) = code_of(line);
+    if let Some((kind, _)) = SINKS
+        .iter()
+        .find(|(_, needles)| needles.iter().any(|needle| called(&code, needle)))
+    {
+        return Some(kind);
+    }
+    let words = words(&bare);
+    SINK_WORDS
+        .iter()
+        .find(|(_, needles)| {
+            needles
+                .iter()
+                .any(|needle| words.iter().any(|word| word == needle))
+        })
+        .map(|(kind, _)| *kind)
+}
+
+/// A line's code up to a comment that ends it: as written, and with each
+/// string's text blanked, for the words only code may say.
+fn code_of(line: &str) -> (String, String) {
+    let chars: Vec<char> = line.chars().collect();
+    let (mut code, mut bare) = (String::new(), String::new());
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for (at, &ch) in chars.iter().enumerate() {
+        if let Some(open) = quote {
+            code.push(ch);
+            bare.push(' ');
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == open {
+                quote = None;
+            }
+            continue;
+        }
+        let rest: String = chars[at..].iter().take(4).collect();
+        let hash = ch == '#' && at > 0 && chars[at - 1].is_whitespace();
+        if hash
+            || ["//", "/*", "<!--"]
+                .iter()
+                .any(|start| rest.starts_with(start))
+        {
+            break;
+        }
+        if matches!(ch, '"' | '\'' | '`') {
+            quote = Some(ch);
+            bare.push(' ');
+        } else {
+            bare.push(ch);
+        }
+        code.push(ch);
+    }
+    (code, bare)
+}
+
+fn is_name(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_'
+}
+
+/// Whether `needle` is in `code` where it starts and ends a name: a needle
+/// that begins (ends) with a name's character needs none just before (after).
+fn called(code: &str, needle: &str) -> bool {
+    let starts = needle.chars().next().is_some_and(is_name);
+    let ends = needle.chars().last().is_some_and(is_name);
+    code.match_indices(needle).any(|(at, _)| {
+        let before = code[..at].chars().next_back();
+        let after = code[at + needle.len()..].chars().next();
+        let joined_before = starts && before.is_some_and(is_name);
+        let joined_after = ends && after.is_some_and(is_name);
+        !joined_before && !joined_after
+    })
+}
+
+/// The words of each name in `code`, lowercase: split at `_` and where its
+/// case turns (`getCookie`, `HTTPCookie`, `$_COOKIE` all hold `cookie`).
+fn words(code: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    for name in code.split(|ch: char| !is_name(ch)) {
+        let chars: Vec<char> = name.chars().collect();
+        let mut word = String::new();
+        for (at, &ch) in chars.iter().enumerate() {
+            if ch == '_' {
+                words.push(std::mem::take(&mut word));
+                continue;
+            }
+            let previous = at.checked_sub(1).map(|before| chars[before]);
+            let next = chars.get(at + 1);
+            let turns = ch.is_uppercase()
+                && previous.is_some_and(|before| {
+                    before.is_lowercase()
+                        || before.is_ascii_digit()
+                        || (before.is_uppercase() && next.is_some_and(|after| after.is_lowercase()))
+                });
+            if turns {
+                words.push(std::mem::take(&mut word));
+            }
+            word.extend(ch.to_lowercase());
+        }
+        words.push(word);
+    }
+    words.retain(|word| !word.is_empty());
+    words
 }
 
 /// Which way a review goes: a re-review of `previous` by one `devflow-all`

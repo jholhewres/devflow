@@ -136,3 +136,139 @@ fn a_rereview_is_read_by_one_reviewer_unless_scale_is_said_off() {
     review.scale_off = true;
     assert_eq!(chosen(&review, Some("run-1"), &files, &diff), None);
 }
+
+/// Ten lines added to `handlers/user.go` from its line 4, the seventh
+/// running a command.
+const RUNS_A_COMMAND: &str = "diff --git a/handlers/user.go b/handlers/user.go\n\
+--- a/handlers/user.go\n\
++++ b/handlers/user.go\n\
+@@ -3,0 +4,10 @@ import (\n\
++func Archive(w http.ResponseWriter, r *http.Request) {\n\
++\tname := r.URL.Query().Get(\"name\")\n\
++\tif name == \"\" {\n\
++\t\treturn\n\
++\t}\n\
++\tlog.Printf(\"archiving %s\", name)\n\
++\tout, err := exec.Command(\"tar\", \"-czf\", name).CombinedOutput()\n\
++\tif err != nil {\n\
++\t\thttp.Error(w, string(out), 500)\n\
++\t}\n";
+
+#[test]
+fn a_ten_line_diff_running_a_command_in_an_ordinary_file_is_not_small() {
+    assert_eq!(
+        sink_in(RUNS_A_COMMAND),
+        Some(Sink {
+            kind: "command",
+            file: "handlers/user.go".into(),
+            line: 10,
+        })
+    );
+    let said = sized_of(&["handlers/user.go"], RUNS_A_COMMAND);
+    assert!(!said.one, "{}", said.why);
+    assert_eq!(
+        said.why,
+        "not scaled: handlers/user.go:10 reaches a sink (command) → the configured reviewers"
+    );
+}
+
+#[test]
+fn the_same_diff_with_sinks_off_is_small() {
+    let config =
+        crate::config::parse("version: 2\nreview:\n  scale:\n    sinks: false\n").expect("read");
+    let scale = config.review.scale.expect("on");
+    assert!(!scale.sinks);
+    let said = sized(&scale, &["handlers/user.go".to_owned()], RUNS_A_COMMAND);
+    assert!(said.one, "{}", said.why);
+    assert_eq!(
+        said.why,
+        "scaled: small diff (10 changed lines), no sensitive path → one reviewer (devflow-all)"
+    );
+}
+
+/// One hunk of `file` from its line 1: `lines` as given, each with its own
+/// `+`, `-` or ` `.
+fn hunk(file: &str, lines: &[&str]) -> String {
+    let old = lines.iter().filter(|line| !line.starts_with('+')).count();
+    let new = lines.iter().filter(|line| !line.starts_with('-')).count();
+    format!(
+        "diff --git a/{file} b/{file}\n--- a/{file}\n+++ b/{file}\n@@ -1,{old} +1,{new} @@\n{}\n",
+        lines.join("\n")
+    )
+}
+
+#[test]
+fn a_removed_line_or_a_sink_named_in_a_comment_makes_no_diff_sensitive() {
+    let diff = hunk(
+        "handlers/user.go",
+        &[
+            "-\tout, err := exec.Command(\"tar\", name).CombinedOutput()",
+            " \tos.system(name)",
+            "+\t// exec.Command used to run tar here",
+            "+# subprocess.run(name) is gone",
+            "+ * Never pass a name to os.system.",
+            "+-- db.Query(name) moved out",
+            "+<!-- innerHTML is never set -->",
+            "+\tout := archive(name) // no exec.Command any more",
+            "+\tsize := 0 /* was os.Open(name) */",
+        ],
+    );
+    assert_eq!(sink_in(&diff), None);
+    assert!(sized_of(&["handlers/user.go"], &diff).one);
+    let prose = hunk(
+        "docs/archive.md",
+        &["+Archives run `exec.Command(\"tar\")`."],
+    );
+    assert_eq!(sink_in(&prose), None);
+}
+
+#[test]
+fn a_cookie_read_or_a_password_compared_reaches_auth_and_prose_about_a_token_does_not() {
+    for (line, kind) in [
+        ("+\tc, err := r.Cookie(\"sid\")", "auth"),
+        ("+    if user.password == given {", "auth"),
+        ("+$id = $_COOKIE['sid'];", "auth"),
+        ("+\th := md5.New()", "crypto"),
+        ("+\tn := rand.Intn(6)", "crypto"),
+    ] {
+        let diff = hunk("handlers/user.go", &[line]);
+        assert_eq!(sink_in(&diff).map(|sink| sink.kind), Some(kind), "{line}");
+    }
+    for line in [
+        "+\tlog.Printf(\"refreshing the token for %s\", name)",
+        "+\ttokenizer := newTokenizer(input)",
+        "+\tlet operand = parse(filesystem(root));",
+        "+\tcount += 1 # one more token",
+        "+\terr := errors.New(\"wrong password\")",
+    ] {
+        let diff = hunk("handlers/user.go", &[line]);
+        assert_eq!(sink_in(&diff), None, "{line}");
+    }
+}
+
+#[test]
+fn a_line_that_looks_like_a_header_does_not_move_the_reported_file() {
+    // Added lines that read `++ b/docs/notes.md` and `-- a/x` look like a
+    // header pair; inside the hunk they are lines of the same Go file.
+    let diff = [
+        "diff --git a/my handlers/user file.go b/my handlers/user file.go",
+        "--- a/my handlers/user file.go\t",
+        "+++ b/my handlers/user file.go\t",
+        "@@ -1,2 +1,5 @@",
+        " package handlers",
+        "+--- a/x",
+        "+++ b/docs/notes.md",
+        "\\ No newline at end of file",
+        "+\tout, _ := exec.Command(name).Output()",
+        " }",
+    ]
+    .join("\n");
+    assert_eq!(
+        sink_in(&diff),
+        Some(Sink {
+            kind: "command",
+            file: "my handlers/user file.go".into(),
+            line: 4,
+        })
+    );
+}

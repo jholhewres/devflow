@@ -233,7 +233,7 @@ name):
 
 | Value | Due |
 |---|---|
-| `sensitive` (what `devflow setup` writes, and a stage named with no `run`) | on a diff `review.scale` does not call small: past `small_lines`, or touching a sensitive path |
+| `sensitive` (what `devflow setup` writes, and a stage named with no `run`) | on a diff `review.scale` does not call small: past `small_lines`, touching a sensitive path, or adding a line that reaches a sink |
 | `per-item` | on every card; the gate wants one newer than the last change |
 | `release` | only when asked by name: `devpit_devflow_review` with `attack: true`, once for a release |
 | `off` (a devflow.yaml that names no attack stage) | never |

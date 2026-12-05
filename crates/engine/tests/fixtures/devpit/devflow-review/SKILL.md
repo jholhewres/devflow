@@ -20,7 +20,9 @@ rule and build the wrong thing, or build the right thing and break the rules.
 `devflow-all` covers all three axes in one reading, each finding naming its
 own `axis`. With `review.scale` on (`scale: true`, or `small_lines` or
 `sensitive` set), a first review of a small diff touching no sensitive path
-gets it alone; anything else gets `review.reviewers`. A re-review gets it
+and adding no line that reaches a sink (a command, query, path, fetch,
+deserialization, template, cipher or credential: the answer's `scale` names
+it) gets it alone; anything else gets `review.reviewers`. A re-review gets it
 alone unless the file says `scale: false`.
 
 ## Ground rules
@@ -147,7 +149,8 @@ step.
 
 The attack is a stage of its own, after review (`devflow-attack`): review reads
 and judges, the attack acts. When it is due (`stages.attack.run`: `sensitive`,
-what `devflow setup` writes, on a diff past small or on a sensitive path;
+what `devflow setup` writes, on a diff past small, on a sensitive path or
+reaching a sink;
 `per-item` on every card; `release` only when asked with `"attack":
 true`; `off`, never, when the file names no attack stage) and has not run on
 the card yet (with `per-item`, after every change), the answer's `next`

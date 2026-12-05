@@ -271,8 +271,8 @@ pub struct Reader {
 }
 
 /// Who reads a diff: the review's reviewers (one when `one`), each on its
-/// model, then the analysis's reader when it is on and the diff is past
-/// small or touches a sensitive path, on the first reviewer's agent (Claude
+/// model, then the analysis's reader when it is on and `review.scale` does
+/// not call the diff small, on the first reviewer's agent (Claude
 /// Code with none). The attack is a stage of its own, not a reader here.
 pub fn readers(config: &Config, one: bool, files: &[String], diff: &str) -> Vec<Reader> {
     let mut readers: Vec<Reader> = scale::reviewers(&config.review, one)

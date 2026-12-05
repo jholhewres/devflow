@@ -160,8 +160,9 @@ own sign-in; `review.consolidate` says how their findings become one list:
 `none` (the default: merged as they are), `agent` (one model pass) or `jev`
 (Decisions, else a model pass).
 `review.scale` (`true`, as the recommended setup writes it, or
-`{ small_lines, sensitive }`) sends a small diff that touches no sensitive
-path to one `devflow-all` reviewer instead; a re-review always goes to one,
+`{ small_lines, sensitive, sinks }`) sends a small diff that touches no
+sensitive path, and adds no line that reaches a sink (`sinks: false` reads
+names and size alone), to one `devflow-all` reviewer instead; a re-review always goes to one,
 unless it says `false`. `stages.execution.release` holds
 checks run once for a release, by name, never for [[an item's]] evidence or the
 gate. `decisions.rubrics.plan` opts the plan rubric in: only then does

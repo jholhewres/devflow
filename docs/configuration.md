@@ -58,6 +58,21 @@ devflow config set review.reviewers.devflow-security.model claude-opus-5-5   # o
 devflow status   # each stage's and reviewer's model, and where it came from
 ```
 
+## Review scale
+
+`review.scale: true` sends a small diff (at most `small_lines` changed lines,
+80 unless set) that touches no `sensitive` path and adds no line that
+reaches a sink (running a command, building a query, opening a path,
+fetching a URL, deserializing, rendering a template, a cipher or a
+credential: see [security](security.md)) to one `devflow-all` reviewer;
+anything else gets `review.reviewers` and, with `stages.attack.run:
+sensitive`, the attack. The review says why in its `scale`. To size by
+names and lines alone:
+
+```sh
+devflow config set review.scale.sinks false
+```
+
 ## Keys
 
 The OpenRouter key Decisions uses is read from `OPENROUTER_API_KEY` or kept

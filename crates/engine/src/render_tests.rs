@@ -48,6 +48,7 @@ fn full() -> Config {
     config.review.scale = Some(crate::scale::Scale {
         small_lines: 40,
         sensitive: vec!["*.sql".into(), ".github/workflows/**".into()],
+        sinks: true,
     });
     config.review.verify = crate::config::Verify::Required;
     config.decisions.use_ = true;
@@ -71,6 +72,11 @@ fn what_is_written_reads_back_the_same() {
     scaled.review.scale = Some(crate::scale::Scale::default());
     let mut off = Config::default();
     off.review.scale_off = true;
+    let mut no_sinks = Config::default();
+    no_sinks.review.scale = Some(crate::scale::Scale {
+        sinks: false,
+        ..Default::default()
+    });
     let mut v1 = full();
     v1.version = crate::config::V1;
     let mut no_analysis = Config::default();
@@ -78,7 +84,15 @@ fn what_is_written_reads_back_the_same() {
         enabled: false,
         model: None,
     });
-    for config in [Config::default(), full(), v1, scaled, off, no_analysis] {
+    for config in [
+        Config::default(),
+        full(),
+        v1,
+        scaled,
+        off,
+        no_sinks,
+        no_analysis,
+    ] {
         let text = render(&config);
         assert_eq!(parse(&text), Ok(config.clone()), "{text}");
         assert_eq!(crate::config::from_json(&config.to_json()), Ok(config));

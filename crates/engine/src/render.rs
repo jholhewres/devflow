@@ -309,6 +309,9 @@ fn review(dialect: &Dialect, out: &mut String, config: &Config) {
                 let globs: Vec<String> = scale.sensitive.iter().map(|one| scalar(one)).collect();
                 let _ = writeln!(out, "    sensitive: [{}]", globs.join(", "));
             }
+            if !scale.sinks {
+                out.push_str("    sinks: false\n");
+            }
         }
     } else if config.review.scale_off {
         out.push_str(

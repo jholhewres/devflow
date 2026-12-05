@@ -151,7 +151,7 @@ words!(
 );
 words!(
     /// When the attack's reading runs: never, on a diff `review.scale` does
-    /// not call small (past its lines, or a sensitive path), on every
+    /// not call small (past its lines, a sensitive path or a sink), on every
     /// review, or only for a release, asked by name.
     AttackRun { Off = "off", Sensitive = "sensitive", PerItem = "per-item", Release = "release" }
 );
@@ -1734,7 +1734,7 @@ fn analysis(node: &Node, path: &str) -> Result<Analysis, Invalid> {
     Ok(Analysis { enabled, model })
 }
 
-/// `scale: true` for the defaults, `false` for off, or a map of either field.
+/// `scale: true` for the defaults, `false` for off, or a map of its fields.
 fn scale(node: &Node, path: &str) -> Result<Option<Scale>, Invalid> {
     if matches!(node.value, Value::Scalar(..)) {
         let on = boolean(Some((node, path.to_owned())), false)?;
@@ -1756,6 +1756,7 @@ fn scale(node: &Node, path: &str) -> Result<Option<Scale>, Invalid> {
             .map(|(index, item)| text(item, &format!("{path}.{index}"), 200))
             .collect::<Result<_, _>>()?;
     }
+    scale.sinks = boolean(fields.get("sinks"), true)?;
     fields.done()?;
     Ok(Some(scale))
 }

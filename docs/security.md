@@ -25,8 +25,20 @@ an attacker sends and what happens.
 - **When it runs:** on every review. It runs headless on the agent CLI that
   `review.reviewers` names for it; a persona not listed there is reviewed by
   the session itself. With `review.scale`, a small diff that touches no
-  sensitive path, and any re-review, is read by one `devflow-all` reviewer
-  that covers all three axes.
+  sensitive path and adds no line that reaches a sink, and any re-review, is
+  read by one `devflow-all` reviewer that covers all three axes.
+- **A sink, whatever the file is called:** a line the diff adds that runs a
+  command, builds a query, opens a path, fetches a URL, deserializes,
+  renders raw HTML or a template, or names a cipher, a password, a token, a
+  cookie or an `Authorization` header makes the diff not small: every
+  reviewer reads it and the attack is due. The review's `scale` names the
+  kind, the file and the line, never the code. It is a heuristic and says
+  so: call and module names (`exec.Command`, `subprocess.`, `innerHTML`)
+  found where a name starts and ends, and the credential and cipher words
+  only as words of a name in code (`getCookie`, not `tokenizer`, nor a
+  string or a comment). Removed lines, context lines, comment lines and
+  lines of a `.md`, `.txt` or `.rst` file never count.
+  `review.scale.sinks: false` goes back to names and size alone.
 - **What it may do:** read files. It changes nothing and runs nothing (see
   "What a headless reader may do").
 - **What holds the item:** a finding whose severity is in `review.block_on`
@@ -75,7 +87,7 @@ exploits (see "The second turn").
 
   | Value | Runs |
   |---|---|
-  | `sensitive` | after a review whose diff `review.scale` does not call small (past `small_lines`, or touching a sensitive path); what `devflow setup` writes for a new project, and a stage named with no `run` |
+  | `sensitive` | after a review whose diff `review.scale` does not call small (past `small_lines`, touching a sensitive path, or adding a line that reaches a sink); what `devflow setup` writes for a new project, and a stage named with no `run` |
   | `per-item` | after every review, and again after each change |
   | `release` | only when asked by name, once for a release |
   | `off` | never; what a devflow.yaml that names no attack stage has, as 0.5.x did |
