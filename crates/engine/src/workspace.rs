@@ -245,17 +245,44 @@ pub fn flowed(workspace: &Workspace, name: &str) -> Result<Flowed, String> {
     })
 }
 
-/// Whether `said`, `<repository>/<path>`, is a file at HEAD of that
+/// A file at HEAD of a repository of a flow ([`file_at`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileAt {
+    pub repo: String,
+    /// Its path in that repository.
+    pub path: String,
+    /// That repository's root.
+    pub home: PathBuf,
+    /// The commit its HEAD was at when the file was read there.
+    pub head: String,
+}
+
+/// Where `said`, `<repository>/<path>`, is a file at HEAD of that
 /// repository of the flow: what its git carries, never a file written
-/// into it since.
-pub fn has_file(flowed: &Flowed, said: &str) -> bool {
-    let Some((repo, path)) = said.split_once('/') else {
+/// into it since. `None` when it is no such file.
+pub fn file_at(flowed: &Flowed, said: &str) -> Option<FileAt> {
+    let (repo, path) = said.split_once('/')?;
+    let home = flowed.homes.get(repo)?;
+    let head = crate::git::head_of(home).ok()?;
+    crate::git::has_file_at(home, &head, path).then(|| FileAt {
+        repo: repo.to_owned(),
+        path: path.to_owned(),
+        home: home.clone(),
+        head,
+    })
+}
+
+/// Whether `path` of the flow's repository `repo` is still a file at its
+/// HEAD that no commit since `since` changed: what was read there at
+/// `since` still holds. Not when the repository is no longer the flow's,
+/// or `since` is not a commit of it.
+pub fn unchanged_since(flowed: &Flowed, repo: &str, since: &str, path: &str) -> bool {
+    let Some(home) = flowed.homes.get(repo) else {
         return false;
     };
-    flowed
-        .homes
-        .get(repo)
-        .is_some_and(|home| crate::git::has_file_at(home, "HEAD", path))
+    crate::git::has_file_at(home, "HEAD", path)
+        && crate::git::files_changed_between(home, since, "HEAD")
+            .is_ok_and(|changed| !changed.iter().any(|one| one == path))
 }
 
 /// A hypothesis's `fixes`, each held to a repository of the flow.

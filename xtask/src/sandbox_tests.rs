@@ -41,7 +41,7 @@ fn with_no_sandbox_each_test_that_needs_one_is_named_with_why_and_it_still_passe
     let said = said(&here).join("\n");
     assert!(
         said.starts_with(&format!(
-            "sandbox-check: the 22 tests that need a sandbox return early here, not run: {NO_SANDBOX}"
+            "sandbox-check: the 23 tests that need a sandbox return early here, not run: {NO_SANDBOX}"
         )),
         "{said}"
     );
@@ -63,7 +63,7 @@ fn a_sandbox_without_go_leaves_out_only_the_tests_that_run_go() {
     };
     let said = said(&here).join("\n");
     assert!(
-        said.starts_with("sandbox-check: docker with node:24-alpine: 20 of the 22 tests that need a sandbox run here; 2 return early, not run: they run go in the sandbox, and the image node:24-alpine has no go"),
+        said.starts_with("sandbox-check: docker with node:24-alpine: 21 of the 23 tests that need a sandbox run here; 2 return early, not run: they run go in the sandbox, and the image node:24-alpine has no go"),
         "{said}"
     );
     for test in &TESTS {
@@ -83,7 +83,7 @@ fn a_sandbox_that_runs_go_runs_every_test_that_needs_one_and_a_required_check_pa
     let said = said(&here);
     assert_eq!(
         said[0],
-        "sandbox-check: docker with golang:alpine: the 22 tests that need a sandbox run here"
+        "sandbox-check: docker with golang:alpine: the 23 tests that need a sandbox run here"
     );
     let all = said.join("\n");
     assert!(TESTS.iter().all(|test| !all.contains(test.test)), "{all}");

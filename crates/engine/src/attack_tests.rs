@@ -2334,7 +2334,7 @@ fn a_rewritten_exploit_keeps_its_first_try_and_a_green_run_gains_its_control() {
         { "id": "h3", "status": "not_run", "reason": "it needs the running store" },
     ] });
     let taken = second_answer_taken(&hypotheses, &[], &answer, &[]);
-    let (rewrote, controls) = second_answer_kept(&mut hypotheses, &taken, &|_| true);
+    let (rewrote, controls) = second_answer_kept(&mut hypotheses, &taken, &in_checkout);
     assert_eq!((rewrote, controls), (vec!["h1".to_owned()], 1));
 
     let again = &hypotheses[0];
@@ -2402,7 +2402,7 @@ fn a_control_named_for_a_run_that_did_not_end_green_refutes_nothing() {
         );
     }
     assert_eq!(
-        second_answer_kept(&mut hypotheses, &taken, &|_| true),
+        second_answer_kept(&mut hypotheses, &taken, &in_checkout),
         (Vec::new(), 0)
     );
     assert_eq!(hypotheses, first);
@@ -2430,7 +2430,7 @@ fn a_control_named_changes_no_status() {
         )],
         ..Taken::default()
     };
-    second_answer_kept(&mut hypotheses, &taken, &|_| true);
+    second_answer_kept(&mut hypotheses, &taken, &in_checkout);
     assert_eq!(hypotheses[0]["status"], status, "{:#}", hypotheses[0]);
     assert_eq!(hypotheses[0]["control"], "store/guard.go");
 }
@@ -3035,7 +3035,8 @@ fn a_control_that_names_no_file_at_head_is_no_control_named() {
     ] {
         assert_eq!(control_file(said), "store/guard.go", "{said}");
     }
-    let at_head = |file: &str| file == "store/guard.go";
+    let at_head =
+        |file: &str| (file == "store/guard.go").then(|| Placed::Checkout(file.to_owned()));
     let with_control = |id: &str, control: &str| {
         let mut one = shown_by_sandbox(id, Outcome::Green, GO_GREEN, Some(WROTE_OUT));
         one["control"] = json!(control);
@@ -3093,6 +3094,30 @@ fn a_control_that_names_no_file_at_head_is_no_control_named() {
     let mut report = json!({ "hypotheses": shown });
     settled(&mut report, &[Severity::High]);
     assert_eq!(report["hypotheses"][0]["refutation"], "run");
+}
+
+/// Every control a file of the checkout, at its own path.
+fn in_checkout(file: &str) -> Option<Placed> {
+    Some(Placed::Checkout(file.to_owned()))
+}
+
+/// A control read in another repository of a flow, kept with where it
+/// was read (`control_at`), stands only where that flow is given again: read
+/// with no flow, it is not carried, while one of the checkout still is.
+#[test]
+fn a_control_read_in_another_repository_is_not_carried_without_its_flow() {
+    let earlier = json!({ "run": "r", "hypotheses": [
+        { "id": "h1", "title": "the worker reads outside its jobs", "class": "ssrf",
+          "file": "schemas/job.json", "status": "refuted", "control": "worker/src/jobs_root.ts:1",
+          "control_at": { "repo": "worker", "head": "0123456789abcdef0123456789abcdef01234567" } },
+        { "id": "h2", "title": "a login without its token", "class": "csrf",
+          "file": "app/login.php", "status": "refuted", "control": "app/guard.php" },
+    ] });
+    let ids: Vec<Value> = still_refuted(Some(&earlier), Since::Earlier(&[]))
+        .into_iter()
+        .map(|one| one["id"].clone())
+        .collect();
+    assert_eq!(ids, [json!("h2")]);
 }
 
 /// What changed since an earlier attack is compared as git names it: a

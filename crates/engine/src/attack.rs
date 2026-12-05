@@ -295,10 +295,11 @@ fn changed_file(said: &str) -> &str {
 }
 
 /// Each first answer's control kept only on a hypothesis its attacker
-/// refuted, and only when it names a file of the checkout at HEAD
-/// ([`control_file`]): one said beside an exploit not run yet was named
-/// for no run, and refutes nothing when that run ends green.
-fn controls_at_head(hypotheses: &mut [Value], at_head: &dyn Fn(&str) -> bool) {
+/// refuted, and only when it names a file at HEAD ([`control_file`],
+/// [`control_at`]): of the checkout, or of another repository of the flow.
+/// One said beside an exploit not run yet was named for no run, and
+/// refutes nothing when that run ends green.
+fn controls_at_head(hypotheses: &mut [Value], at_head: &dyn Fn(&str) -> Option<Placed>) {
     for one in hypotheses.iter_mut() {
         if one["status"] != "refuted" {
             if one["control"].is_string() {
@@ -333,31 +334,72 @@ fn records_at_head(hypotheses: &mut [Value], at_head: &dyn Fn(&str) -> bool) {
     }
 }
 
-/// Whether a control's `file` is one at HEAD: of the checkout, or, with a
-/// flow in force, `<repository>/<path>` of one of its repositories at that
-/// repository's own HEAD ([`crate::workspace::has_file`]).
-fn control_at(given: &Given, file: &str) -> bool {
-    crate::git::has_file_at(given.root, given.git.head, file)
-        || given
-            .flow
-            .is_some_and(|flowed| crate::workspace::has_file(flowed, file))
+/// Where a control named as a file is at HEAD ([`control_at`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Placed {
+    /// A file of the checkout, by its path there.
+    Checkout(String),
+    /// A file of another repository of the flow, read at that repository's
+    /// commit `head`.
+    Flow { repo: String, head: String },
 }
 
-/// Whether `one` names a control that is a file of the checkout at HEAD.
-/// One that names no file there is no control named: what its attacker
-/// said is kept apart as `control_said`, in attack.json only.
-fn control_at_head(one: &mut Value, at_head: &dyn Fn(&str) -> bool) -> bool {
+/// Where a control's `file` is at HEAD: a file of the checkout, or, with a
+/// flow in force, `<repository>/<path>` of one of its repositories at that
+/// repository's own HEAD ([`crate::workspace::file_at`]). The checkout's
+/// own repository named is the checkout's path, at the commit attacked.
+fn control_at(given: &Given, file: &str) -> Option<Placed> {
+    if crate::git::has_file_at(given.root, given.git.head, file) {
+        return Some(Placed::Checkout(file.to_owned()));
+    }
+    let at = crate::workspace::file_at(given.flow?, file)?;
+    let checkout = |home: &Path| {
+        home.canonicalize()
+            .is_ok_and(|home| given.root.canonicalize().is_ok_and(|root| home == root))
+    };
+    if checkout(&at.home) {
+        return crate::git::has_file_at(given.root, given.git.head, &at.path)
+            .then_some(Placed::Checkout(at.path));
+    }
+    Some(Placed::Flow {
+        repo: at.repo,
+        head: at.head,
+    })
+}
+
+/// Whether `one` names a control that is a file at HEAD ([`control_at`]).
+/// One of the checkout named by its repository is said by its path in the
+/// checkout, so what changes in the checkout reaches it; one of another
+/// repository of the flow keeps where it was read (`control_at`: that
+/// repository and its commit). One that names no file there is no control
+/// named: what its attacker said is kept apart as `control_said`, in
+/// attack.json only.
+fn control_at_head(one: &mut Value, at_head: &dyn Fn(&str) -> Option<Placed>) -> bool {
     let said = text(one, "control");
     if said.trim().is_empty() {
         return false;
     }
-    let file = control_file(&said);
-    if !file.is_empty() && at_head(&file) {
-        return true;
+    if let Some(fields) = one.as_object_mut() {
+        fields.remove("control_at");
     }
-    one["control"] = json!("");
-    one["control_said"] = json!(said);
-    false
+    let file = control_file(&said);
+    match (!file.is_empty()).then(|| at_head(&file)).flatten() {
+        Some(Placed::Checkout(path)) => {
+            if path != file {
+                one["control"] = json!(said.replacen(&file, &path, 1));
+            }
+            true
+        }
+        Some(Placed::Flow { repo, head }) => {
+            one["control_at"] = json!({ "repo": repo, "head": head });
+            true
+        }
+        None => {
+            one["control"] = json!("");
+            one["control_said"] = json!(said);
+            false
+        }
+    }
 }
 
 /// What refuted a refuted hypothesis: `shut` when it is a hole an earlier
@@ -417,8 +459,22 @@ pub enum Since<'a> {
 /// refuted is not reproduced ([`not_reproduced_before`]). An earlier report's own
 /// hypotheses and what it carried from before it both count, so a
 /// refutation is kept from run to run, each with the run and the id that
-/// refuted it.
+/// refuted it. Read with no flow: one whose control is in another
+/// repository of a flow is not carried ([`still_refuted_in`]).
 pub fn still_refuted(earlier: Option<&Value>, since: Since) -> Vec<Value> {
+    still_refuted_in(earlier, since, None)
+}
+
+/// [`still_refuted`], with the flow this attack reads: a refutation whose
+/// control was read in another repository of it (`control_at`) stands only
+/// while that flow is given, the file is still at that repository's HEAD
+/// and no commit there changed it since it was read; the checkout's
+/// changes cannot tell.
+pub fn still_refuted_in(
+    earlier: Option<&Value>,
+    since: Since,
+    flow: Option<&crate::workspace::Flowed>,
+) -> Vec<Value> {
     let Some(earlier) = earlier else {
         return Vec::new();
     };
@@ -449,7 +505,15 @@ pub fn still_refuted(earlier: Option<&Value>, since: Since) -> Vec<Value> {
         let unchanged = |files: &[String], path: &str| {
             !path.is_empty() && !files.iter().any(|changed| changed_file(changed) == path)
         };
+        let read_at = &one["control_at"];
         let stands = match since {
+            _ if read_at.is_object() => {
+                read_unchanged(read_at, &control, flow)
+                    && match since {
+                        Since::Earlier(files) => file.is_empty() || unchanged(files, &file),
+                        Since::Change(_) => true,
+                    }
+            }
             Since::Earlier(files) if control.is_empty() => files.is_empty(),
             Since::Earlier(files) => {
                 unchanged(files, &control) && (file.is_empty() || unchanged(files, &file))
@@ -457,14 +521,32 @@ pub fn still_refuted(earlier: Option<&Value>, since: Since) -> Vec<Value> {
             Since::Change(files) => unchanged(files, &control),
         };
         if stands && !kept.iter().any(|had| same_hypothesis(had, one)) {
-            kept.push(
-                json!({ "title": text(one, "title"), "class": one["class"], "file": one["file"],
-                "line": one["line"], "control": control, "reason": one["reason"],
-                "refutation": "control", "run": run, "id": id }),
-            );
+            let mut carried = json!({ "title": text(one, "title"), "class": one["class"],
+                "file": one["file"], "line": one["line"], "control": control,
+                "reason": one["reason"], "refutation": "control", "run": run, "id": id });
+            // Where it was read, so the next attack checks it there again.
+            if read_at.is_object() {
+                carried["control_at"] = read_at.clone();
+            }
+            kept.push(carried);
         }
     }
     kept
+}
+
+/// Whether a control read in another repository of the flow (`read_at`,
+/// that repository and its commit then) still holds: the flow is given,
+/// `control` is `<that repository>/<path>`, and the path is unchanged there
+/// since ([`crate::workspace::unchanged_since`]).
+fn read_unchanged(read_at: &Value, control: &str, flow: Option<&crate::workspace::Flowed>) -> bool {
+    let (Some(flowed), Some(repo), Some(head)) =
+        (flow, read_at["repo"].as_str(), read_at["head"].as_str())
+    else {
+        return false;
+    };
+    control.split_once('/').is_some_and(|(said, path)| {
+        said == repo && crate::workspace::unchanged_since(flowed, repo, head, path)
+    })
 }
 
 /// The hypotheses the newest earlier attack did not run, each with its run
@@ -4264,7 +4346,7 @@ fn words_of_its_own(first: &Value, exploit: &Value, seen: &Seen) -> Result<(), S
 fn second_answer_kept(
     hypotheses: &mut [Value],
     taken: &Taken,
-    at_head: &dyn Fn(&str) -> bool,
+    at_head: &dyn Fn(&str) -> Option<Placed>,
 ) -> (Vec<String>, usize) {
     let (mut rewrote, mut controls) = (Vec::new(), 0);
     for (id, again) in &taken.said {
@@ -4578,11 +4660,12 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
     let lineage = given.lineage.unwrap_or(given.runs);
     let earlier = earlier_report(lineage, given.card.id);
     let changed = changed_since_earlier(given.root, earlier.as_ref(), given.git.head);
-    let mut refuted = still_refuted(
+    let mut refuted = still_refuted_in(
         earlier.as_ref(),
         changed
             .as_deref()
             .map_or(Since::Change(given.git.files), Since::Earlier),
+        given.flow,
     );
     let not_run = not_run_before(earlier.as_ref());
     let not_reproduced = not_reproduced_before(earlier.as_ref());

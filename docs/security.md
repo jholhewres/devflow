@@ -869,7 +869,12 @@ is needed. Each side reaches the attacker as data, in a fence longer than
 any run of backticks in its file, so a file cannot close its block early.
 A control named in another repository of the flow, as
 `<repository>/<path>`, counts when it is a file at that repository's own
-HEAD; any other is no control named.
+HEAD; any other is no control named. attack.json keeps where it was read
+(`control_at`: that repository and its commit), and the refutation is
+carried to the next attack only while the flow is given again and no
+commit of that repository changed or removed the file since; the
+checkout's own repository named is read as the checkout's path, whose
+changes reach it as any control's do.
 
 ## Several attackers
 
