@@ -242,6 +242,11 @@ devflow setup --attack                       # the attack's question again: what
 devflow setup --attack --test 'sh scripts/run-exploit.sh'   # your command over the one found
 ```
 
+`--test` and `--image` answer only what is still asked: the command while
+none is set, the image while none is set and docker is here. One already
+set is changed with `devflow config set stages.attack.test` or
+`stages.attack.image`.
+
 devpit's `enabled: true` is devpit's own switch, written by the person's
 click in its app; devflow keeps its own switch for the project on this
 machine, and `devflow doctor` says which one is off.
