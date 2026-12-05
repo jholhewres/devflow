@@ -218,7 +218,8 @@ fn attack_alias(path: &str, value: &Value) -> Vec<(String, Value)> {
 }
 
 /// `whole` with the value at the dotted `path` replaced: a field, a list item
-/// by index (one past the end adds one), or a whole map or list.
+/// by index (one past the end adds one) or by name (a new name adds the
+/// item that carries it), or a whole map or list.
 pub(crate) fn set_path(
     dialect: &crate::Dialect,
     mut whole: Value,
@@ -256,13 +257,20 @@ pub(crate) fn set_path(
                 let shown = parts[..index].join(".");
                 let slot = match part.parse::<usize>() {
                     Ok(slot) => Some(slot),
-                    Err(_) => only_named(items, part).map_err(|places| {
-                        Invalid::at(
-                            None,
-                            &parts[..=index].join("."),
-                            &twice(&shown, part, &places),
-                        )
-                    })?,
+                    Err(_) => only_named(items, part)
+                        .map_err(|places| {
+                            Invalid::at(
+                                None,
+                                &parts[..=index].join("."),
+                                &twice(&shown, part, &places),
+                            )
+                        })?
+                        // A new item that names itself so, such as a check,
+                        // is added as one past the end is.
+                        .or_else(|| {
+                            (last && value.get("name").and_then(Value::as_str) == Some(part))
+                                .then_some(items.len())
+                        }),
                 };
                 let Some(slot) = slot.filter(|slot| *slot <= items.len()) else {
                     if part.parse::<usize>().is_err() {

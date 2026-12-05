@@ -243,10 +243,19 @@ pub fn setup(server: &Server, params: Value) -> Result<Value, String> {
     {
         return Err(devflow_engine::security::PERSONS_ONLY.to_owned());
     }
-    let detected = detect::detected(&project.root, machine(&project.root));
+    let mut detected = detect::detected(&project.root, machine(&project.root));
     let proposal = proposal::setup_in(&project.layout(), &state, preset, &set, &detected)
         .map_err(|why| why.to_string())?;
     layered_as(&project.root, &proposal)?;
+    // A scanner whose check this setup holds is settled, no longer open.
+    detected.scanners.retain(|one| {
+        !proposal
+            .config
+            .stages
+            .execution
+            .every_check()
+            .any(|check| check.name == one.check.name)
+    });
     let asked = params.get("apply").and_then(Value::as_bool) == Some(true);
     let mut shown = server.preview.lock().map_err(|_| "busy".to_owned())?;
     let moved = asked.then(|| unseen(shown.as_ref(), &proposal)).flatten();
@@ -298,6 +307,9 @@ pub fn setup(server: &Server, params: Value) -> Result<Value, String> {
         "checks": checks,
         "files": files,
         "open": detect::open(&detected),
+        // Each scanner an open line offers, with the check a `set` entry
+        // naming it would add.
+        "scanners": detected.scanners,
         "unavailable": detected
             .every()
             .filter_map(|(one, kind)| {

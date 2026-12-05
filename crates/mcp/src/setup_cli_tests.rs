@@ -170,6 +170,66 @@ fn the_switchs_yes_readies_the_attack_too() {
     );
 }
 
+/// A folder holding a gitleaks that does nothing: the wizard's whole PATH.
+fn gitleaks_here() -> tempfile::TempDir {
+    let bin = tempfile::tempdir().unwrap();
+    let program = bin.path().join("gitleaks");
+    std::fs::write(&program, "#!/bin/sh\nexit 0\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    bin
+}
+
+/// A scanner on the wizard's PATH is asked about on its own, before the
+/// files are shown: a yes adds its check to what is written, a no leaves it
+/// out.
+#[test]
+fn a_scanner_found_is_added_only_after_its_own_yes() {
+    let bin = gitleaks_here();
+    for yes in [true, false] {
+        let dir = bare();
+        let consent = Consent::at(&dir.path().join("home"));
+        let asked = RefCell::new(Vec::new());
+        let confirm = |question: &str| {
+            if question.starts_with("Add what ") {
+                return Ok(false);
+            }
+            asked.borrow_mut().push(question.to_owned());
+            Ok(!question.starts_with("Add the ") || yes)
+        };
+        super::project(
+            dir.path(),
+            Preset::Recommended,
+            &consent,
+            bin.path().as_os_str(),
+            &confirm,
+        )
+        .unwrap();
+        assert_eq!(
+            *asked.borrow(),
+            ["Add the gitleaks check?", "\nWrite these files?", SWITCH]
+        );
+        let State::Valid(_, config) = Project::at(dir.path()).read() else {
+            panic!("reads");
+        };
+        let gitleaks = config
+            .stages
+            .execution
+            .checks
+            .iter()
+            .find(|one| one.name == "gitleaks");
+        assert_eq!(
+            gitleaks.is_some(),
+            yes,
+            "{:?}",
+            config.stages.execution.checks
+        );
+    }
+}
+
 /// `root`'s devflow.yaml, as the wizard's preset wrote it and left off,
 /// then made the project's own: a comment and a field of theirs.
 fn made_their_own(root: &Path) -> String {

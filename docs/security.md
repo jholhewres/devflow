@@ -921,6 +921,18 @@ report, not its exit code. The attack is given each one and says whether untrust
 it, with the call path. Its report lists the reachable ones with their fix
 apart from the rest, the noise a scanner alone leaves you with.
 
+`devflow setup` and the `setup` tool's preview offer each scanner found on
+the PATH as an open decision, with the check it would add: gitleaks for
+secrets, osv-scanner for dependencies, govulncheck for a project with a
+`go.mod` at its root (never one nested under it), `npm audit` for a project
+with a `package-lock.json`, and semgrep for code. None is added without
+your yes (on the terminal, its own question; through the tool, a `set`
+entry naming its check, `stages.execution.checks.<name>`), and one not
+installed is not offered. Each writes its report into the report folder
+through a script, as any check does. All but gitleaks reach the network as
+they run: semgrep to fetch its rules, the others to ask a vulnerability
+database (npm audit sends the dependency tree to the npm registry).
+
 ## Payload repertoire
 
 devflow ships generic cases by attack class: SSRF, ReDoS, path traversal, SQL

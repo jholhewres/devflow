@@ -16,6 +16,7 @@ fn detected(tools: Vec<E2eTool>) -> Detected {
         glossary: None,
         adrs: vec![],
         hints: Default::default(),
+        scanners: Vec::new(),
     }
 }
 

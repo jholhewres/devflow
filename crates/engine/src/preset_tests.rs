@@ -42,6 +42,7 @@ fn detected() -> Detected {
         glossary: None,
         adrs: vec![],
         hints: Default::default(),
+        scanners: Vec::new(),
     }
 }
 

@@ -283,15 +283,22 @@ fn project(
     }
     if matches!(state, State::Missing) {
         let machine = crate::flow::setup::machine(&project.root);
-        let detected = detect::detected(&project.root, machine);
-        let made = proposal::setup_in(&layout, &state, preset, &Map::new(), &detected)
+        let mut detected = detect::detected(&project.root, machine);
+        // Looked up on the PATH this wizard probes the machine with.
+        detected.scanners = detect::scanners(&project.root, path);
+        let set = scanners_added(&detected, confirm)?;
+        let made = proposal::setup_in(&layout, &state, preset, &set, &detected)
             .map_err(|why| why.to_string())?;
         let planned = setup::with_unused(&project.root, &made.config, made.files.clone());
         println!("\n{}\n", made.yaml.trim_end());
         for file in setup::preview(&project.root, &planned) {
             println!("  {} {}", file.change, file.path);
         }
-        let open = detect::open(&detected);
+        let asked: Vec<String> = detected.scanners.iter().map(detect::offer).collect();
+        let open: Vec<String> = detect::open(&detected)
+            .into_iter()
+            .filter(|one| !asked.contains(one))
+            .collect();
         if !open.is_empty() {
             println!("\nLeft open for you or your agent to settle:");
             for one in open {
@@ -309,6 +316,23 @@ fn project(
     }
     project_files(&project.root, confirm)?;
     switch(&project, consent, path, confirm)
+}
+
+/// Each scanner found here, asked about on its own line: a yes is the
+/// `set` entry that adds its check, as the `setup` tool takes one.
+fn scanners_added(
+    detected: &detect::Detected,
+    confirm: Confirm,
+) -> Result<Map<String, Value>, String> {
+    let mut set = Map::new();
+    for scanner in &detected.scanners {
+        println!("{}", detect::offer(scanner));
+        if confirm(&format!("Add the {} check?", scanner.check.name))? {
+            let (path, check) = scanner.added();
+            set.insert(path, check);
+        }
+    }
+    Ok(set)
 }
 
 /// The wizard's last step in a project that has its devflow.yaml: devflow

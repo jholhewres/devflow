@@ -53,6 +53,37 @@ pub struct E2eTool {
     pub run: Option<String>,
 }
 
+/// A scanner found on this machine, offered as a check of its own: the
+/// person's yes adds it, detection alone never does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Scanner {
+    /// What it looks for: `secrets`, `dependencies` or `code`.
+    pub finds: &'static str,
+    /// Why it reaches the network as it runs, when it does.
+    pub network: Option<&'static str>,
+    /// The check a yes adds, as devflow.yaml holds one.
+    pub check: Offered,
+}
+
+impl Scanner {
+    /// The `set` entry a yes to it is: its check, named in the list of
+    /// checks.
+    pub fn added(&self) -> (String, serde_json::Value) {
+        (
+            format!("stages.execution.checks.{}", self.check.name),
+            serde_json::json!(self.check),
+        )
+    }
+}
+
+/// A check offered by its name, as devflow.yaml holds one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Offered {
+    pub name: String,
+    pub run: String,
+    pub report: Report,
+}
+
 /// An agent CLI on this machine, as the app found it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Cli {
@@ -110,6 +141,9 @@ pub struct Detected {
     pub glossary: Option<String>,
     pub adrs: Vec<String>,
     pub hints: Hints,
+    /// The scanners on the `PATH` the project calls for, each an open
+    /// decision.
+    pub scanners: Vec<Scanner>,
 }
 
 impl Detected {
@@ -166,6 +200,10 @@ pub fn detected_in(dialect: &crate::Dialect, root: &Path, machine: Machine) -> D
             .find(|name| files.read(name).is_some())
             .map(str::to_owned),
         adrs: adrs(root),
+        scanners: path
+            .as_deref()
+            .map(|path| scanners_of(&files, path))
+            .unwrap_or_default(),
     };
     makefile(&files, &mut found);
     package_json(&files, &mut found);
@@ -754,6 +792,113 @@ fn adrs(root: &Path) -> Vec<String> {
     found
 }
 
+/// A scanner devflow offers when its program is on the `PATH`.
+struct Known {
+    program: &'static str,
+    /// The file at the project's root it reads; `None` for any project.
+    wants: Option<&'static str>,
+    finds: &'static str,
+    network: Option<&'static str>,
+    name: &'static str,
+    report: Report,
+    /// Its command, `{report}` standing for the report folder's variable.
+    run: &'static str,
+}
+
+const SCANNERS: [Known; 5] = [
+    Known {
+        program: "gitleaks",
+        wants: None,
+        finds: "secrets",
+        network: None,
+        name: "gitleaks",
+        report: Report::Sarif,
+        run: "gitleaks detect --no-banner --report-format sarif --report-path \"{report}/gitleaks.sarif\" --exit-code 0",
+    },
+    Known {
+        program: "osv-scanner",
+        wants: None,
+        finds: "dependencies",
+        network: Some("to ask osv.dev of each dependency"),
+        name: "osv-scanner",
+        report: Report::Sarif,
+        run: "osv-scanner scan --format sarif --output \"{report}/osv.sarif\" . || true",
+    },
+    Known {
+        program: "govulncheck",
+        wants: Some("go.mod"),
+        finds: "dependencies",
+        network: Some("to ask the Go vulnerability database"),
+        name: "govulncheck",
+        report: Report::Govulncheck,
+        run: "govulncheck -json ./... > \"{report}/vuln.json\"",
+    },
+    Known {
+        program: "npm",
+        wants: Some("package-lock.json"),
+        finds: "dependencies",
+        network: Some("to send the dependency tree to the npm registry"),
+        name: "npm-audit",
+        report: Report::NpmAudit,
+        run: "npm audit --json > \"{report}/audit.json\" || true",
+    },
+    Known {
+        program: "semgrep",
+        wants: None,
+        finds: "code",
+        network: Some("to fetch its rules"),
+        name: "semgrep",
+        report: Report::Sarif,
+        run: "semgrep scan --sarif --output \"{report}/semgrep.sarif\" --config p/default --metrics off",
+    },
+];
+
+/// The scanners on `path` the project at `root` calls for, as [`detected`]
+/// finds them given that `PATH`.
+pub fn scanners(root: &Path, path: &std::ffi::OsStr) -> Vec<Scanner> {
+    let files = Files {
+        root,
+        report: format!("${}", crate::Dialect::DEVFLOW.report_dir()),
+    };
+    scanners_of(&files, path)
+}
+
+/// The scanners on `path`, each with the check a yes adds. A program is
+/// looked up on `path` and never started, so a probe takes no longer than
+/// the commands' own validation.
+fn scanners_of(files: &Files, path: &std::ffi::OsStr) -> Vec<Scanner> {
+    SCANNERS
+        .iter()
+        .filter(|known| known.wants.is_none_or(|file| files.read(file).is_some()))
+        .filter(|known| crate::env::found_on(path, known.program.as_ref()).is_some())
+        .map(|known| Scanner {
+            finds: known.finds,
+            network: known.network,
+            check: Offered {
+                name: known.name.to_owned(),
+                run: known.run.replace("{report}", &files.report),
+                report: known.report,
+            },
+        })
+        .collect()
+}
+
+/// The open decision a scanner found here is, in one sentence.
+pub fn offer(scanner: &Scanner) -> String {
+    let check = &scanner.check;
+    let network = scanner
+        .network
+        .map(|why| format!(" It reaches the network as it runs, {why}."))
+        .unwrap_or_default();
+    format!(
+        "a scanner found here looks for {}: add its check `{}`? It runs `{}`, read as `{}`.{network}",
+        scanner.finds,
+        check.name,
+        check.run,
+        check.report.word()
+    )
+}
+
 /// The command that runs one exploit test, the attack stage's `test`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ExploitTest {
@@ -1101,6 +1246,7 @@ pub fn open(detected: &Detected) -> Vec<String> {
             ));
         }
     }
+    open.extend(detected.scanners.iter().map(offer));
     if detected.decisions_key && detected.decisions_opted_out {
         open.push("a Decisions key is kept, but this project is opted out of Decisions".to_owned());
     }

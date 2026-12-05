@@ -81,6 +81,9 @@ An open decision is one the preview could not settle from the repo:
 - an E2E tool configured (Playwright, Cypress) with no command that runs it;
 - a reviewer CLI installed but not signed in;
 - a command found that cannot run here (install what it names, or pick another);
+- a scanner found on this machine, its check offered and not added: a yes
+  sets `stages.execution.checks.<its name>` to that check (its name, run and
+  report);
 - a Decisions key with the project opted out.
 
 Ask the first open decision, alone:

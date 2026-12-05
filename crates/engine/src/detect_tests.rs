@@ -411,3 +411,293 @@ fn a_go_exploit_runs_with_the_build_tags_the_project_tests_with() {
         assert_eq!(found.source, "go.mod:1", "{why}");
     }
 }
+
+/// A folder of programs that do nothing, to be the whole `PATH`.
+fn bin(programs: &[&str]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    for program in programs {
+        let path = dir.path().join(program);
+        std::fs::write(&path, "#!/bin/sh\nexit 0\n").expect("program");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        }
+    }
+    dir
+}
+
+/// The machine with `bin` as its whole `PATH`.
+fn on(bin: &tempfile::TempDir) -> Machine {
+    Machine {
+        path: Some(bin.path().as_os_str().to_owned()),
+        ..Machine::default()
+    }
+}
+
+/// The checks the setup proposes with nothing asked of it.
+fn proposed(found: &Detected) -> Vec<String> {
+    let setup = crate::proposal::setup(
+        &crate::folder::State::Missing,
+        crate::preset::Preset::Recommended,
+        &serde_json::Map::new(),
+        found,
+    )
+    .expect("a setup");
+    setup
+        .config
+        .stages
+        .execution
+        .every_check()
+        .map(|check| check.name.clone())
+        .collect()
+}
+
+/// gitleaks on the PATH is offered with the check a yes would add, its
+/// SARIF written into the report folder; the setup adds nothing by itself.
+#[test]
+fn a_scanner_on_the_path_is_offered_with_the_check_a_yes_adds() {
+    let dir = project(&[("Makefile", "test:\n\ttrue\n")]);
+    let bin = bin(&["gitleaks"]);
+    let found = detected(dir.path(), on(&bin));
+    let names: Vec<&str> = found
+        .scanners
+        .iter()
+        .map(|one| one.check.name.as_str())
+        .collect();
+    assert_eq!(names, ["gitleaks"], "no scanner offered but gitleaks");
+    let gitleaks = &found.scanners[0];
+    assert_eq!(
+        gitleaks.check.run,
+        "gitleaks detect --no-banner --report-format sarif --report-path \
+         \"$DEVFLOW_REPORT_DIR/gitleaks.sarif\" --exit-code 0"
+    );
+    assert_eq!(gitleaks.check.report, Report::Sarif);
+    assert_eq!(gitleaks.finds, "secrets");
+    assert_eq!(gitleaks.network, None);
+    let said = open(&found);
+    assert!(
+        said.iter()
+            .any(|one| one.contains("gitleaks") && one.contains("add its check")),
+        "{said:?}"
+    );
+    assert!(
+        !proposed(&found).contains(&"gitleaks".to_owned()),
+        "offered, never proposed by itself"
+    );
+}
+
+/// The names of the scanners offered for `root` with `bin` as the PATH.
+fn offered(root: &std::path::Path, bin: &tempfile::TempDir) -> Vec<String> {
+    detected(root, on(bin))
+        .scanners
+        .into_iter()
+        .map(|one| one.check.name)
+        .collect()
+}
+
+/// One not installed is not offered, nor one the project does not call
+/// for: npm audit reads a package-lock.json.
+#[test]
+fn a_scanner_not_on_the_path_is_not_offered() {
+    let dir = project(&[("package-lock.json", "{}\n"), ("package.json", "{}\n")]);
+    let empty = bin(&[]);
+    assert_eq!(offered(dir.path(), &empty), [""; 0], "nothing on the PATH");
+    assert!(
+        detected(dir.path(), Machine::default()).scanners.is_empty(),
+        "no PATH given: nothing is known to be installed"
+    );
+    let said = open(&detected(dir.path(), on(&empty)));
+    assert!(
+        said.iter().all(|one| !one.contains("a scanner found here")),
+        "{said:?}"
+    );
+    let npm = bin(&["npm"]);
+    assert_eq!(offered(dir.path(), &npm), ["npm-audit"]);
+    let unlocked = project(&[("package.json", "{}\n")]);
+    assert_eq!(
+        offered(unlocked.path(), &npm),
+        [""; 0],
+        "no package-lock.json"
+    );
+}
+
+/// govulncheck is offered for a Go project by the go.mod at its root, never
+/// by a module nested under it: this repository's benchmark keeps eleven Go
+/// cases under bench/ and is no Go project.
+#[test]
+fn govulncheck_is_offered_by_the_projects_own_go_mod_never_by_a_nested_one() {
+    let govulncheck = bin(&["govulncheck"]);
+    let nested_only = project(&[
+        (
+            "bench/attack/cases/sqli/go.mod",
+            "module example.com/sqli\n",
+        ),
+        ("tools/go.mod", "module example.com/tools\n"),
+    ]);
+    assert_eq!(offered(nested_only.path(), &govulncheck), [""; 0]);
+    let own = project(&[
+        ("go.mod", "module example.com/cards\n"),
+        (
+            "bench/attack/cases/sqli/go.mod",
+            "module example.com/sqli\n",
+        ),
+    ]);
+    let found = detected(own.path(), on(&govulncheck));
+    let names: Vec<&str> = found
+        .scanners
+        .iter()
+        .map(|one| one.check.name.as_str())
+        .collect();
+    assert_eq!(names, ["govulncheck"]);
+    assert_eq!(
+        found.scanners[0].check.run,
+        "govulncheck -json ./... > \"$DEVFLOW_REPORT_DIR/vuln.json\""
+    );
+    assert_eq!(found.scanners[0].check.report, Report::Govulncheck);
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("the repository");
+    assert!(
+        here.join("bench/attack/cases").is_dir(),
+        "{}",
+        here.display()
+    );
+    assert_eq!(
+        offered(&here, &govulncheck),
+        [""; 0],
+        "devflow's own repository"
+    );
+}
+
+/// The variable a `$` in a command starts.
+fn variable_at(after: &str) -> &str {
+    let end = after
+        .find(|one: char| !(one.is_ascii_uppercase() || one.is_ascii_digit() || one == '_'))
+        .unwrap_or(after.len());
+    &after[..end]
+}
+
+/// Each scanner's check reads its context from the environment alone: the
+/// report folder's variable, in the host's words, and nothing of this
+/// machine or this checkout. Only gitleaks stays off the network.
+#[test]
+fn a_scanners_check_reads_its_context_only_from_the_environment() {
+    let bin = bin(&["gitleaks", "osv-scanner", "govulncheck", "npm", "semgrep"]);
+    let dir = project(&[
+        ("go.mod", "module example.com/cards\n"),
+        ("package-lock.json", "{}\n"),
+    ]);
+    let devpit = crate::Dialect {
+        env: "DEVPIT",
+        ..crate::Dialect::DEVFLOW
+    };
+    for (dialect, variable) in [
+        (&crate::Dialect::DEVFLOW, "DEVFLOW_REPORT_DIR"),
+        (&devpit, "DEVPIT_REPORT_DIR"),
+    ] {
+        let found = detected_in(dialect, dir.path(), on(&bin));
+        let names: Vec<&str> = found
+            .scanners
+            .iter()
+            .map(|one| one.check.name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "gitleaks",
+                "osv-scanner",
+                "govulncheck",
+                "npm-audit",
+                "semgrep"
+            ]
+        );
+        for scanner in &found.scanners {
+            let run = &scanner.check.run;
+            let read: Vec<&str> = run
+                .match_indices('$')
+                .map(|(at, _)| variable_at(&run[at + 1..]))
+                .collect();
+            assert!(
+                !read.is_empty() && read.iter().all(|one| *one == variable),
+                "{run}"
+            );
+            for here in [dir.path(), bin.path()] {
+                assert!(!run.contains(here.to_str().expect("utf-8")), "{run}");
+            }
+            assert_eq!(
+                scanner.network.is_none(),
+                scanner.check.name == "gitleaks",
+                "{run}"
+            );
+        }
+    }
+    let found = detected(dir.path(), on(&bin));
+    let semgrep = found
+        .scanners
+        .iter()
+        .find(|one| one.check.name == "semgrep")
+        .expect("semgrep");
+    assert_eq!(
+        semgrep.check.run,
+        "semgrep scan --sarif --output \"$DEVFLOW_REPORT_DIR/semgrep.sarif\" --config p/default --metrics off"
+    );
+    assert!(
+        offer(semgrep).contains("to fetch its rules"),
+        "{}",
+        offer(semgrep)
+    );
+}
+
+/// A yes to a scanner is a `set` entry naming its check: the setup adds it,
+/// run by a script of its own that takes the report folder from the
+/// environment, as every check's script does.
+#[test]
+fn a_scanner_named_in_set_is_added_as_a_check_its_script_runs() {
+    let bin = bin(&["gitleaks", "make"]);
+    let dir = project(&[("Makefile", "test:\n\ttrue\n")]);
+    let found = detected(dir.path(), on(&bin));
+    let (path, check) = found.scanners[0].added();
+    assert_eq!(path, "stages.execution.checks.gitleaks");
+    let set: serde_json::Map<String, serde_json::Value> = [(path, check)].into_iter().collect();
+    let setup = crate::proposal::setup(
+        &crate::folder::State::Missing,
+        crate::preset::Preset::Recommended,
+        &set,
+        &found,
+    )
+    .expect("a setup that adds gitleaks");
+    let checks = &setup.config.stages.execution.checks;
+    let gitleaks = checks
+        .iter()
+        .find(|one| one.name == "gitleaks")
+        .expect("added");
+    assert_eq!(gitleaks.run, "sh .devflow/scripts/check-gitleaks.sh");
+    assert_eq!(gitleaks.report, Report::Sarif);
+    assert_eq!(checks.len(), 2, "the test check stays beside it");
+    crate::setup::write(dir.path(), &setup.files).expect("written");
+    let script = std::fs::read_to_string(dir.path().join(".devflow/scripts/check-gitleaks.sh"))
+        .expect("its script");
+    assert!(script.contains(&found.scanners[0].check.run), "{script}");
+    assert!(
+        script.contains("DEVFLOW_REPORT_DIR=\"${DEVFLOW_REPORT_DIR:-"),
+        "{script}"
+    );
+    let misnamed: serde_json::Map<String, serde_json::Value> = [(
+        "stages.execution.checks.gitleaks".to_owned(),
+        serde_json::json!({ "name": "lint", "run": "true", "report": "none" }),
+    )]
+    .into_iter()
+    .collect();
+    let refused = crate::proposal::setup(
+        &crate::folder::State::Missing,
+        crate::preset::Preset::Recommended,
+        &misnamed,
+        &found,
+    );
+    assert!(
+        refused.is_err(),
+        "a check named otherwise is no new `gitleaks`"
+    );
+}
