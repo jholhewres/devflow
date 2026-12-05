@@ -3866,6 +3866,22 @@ fn a_variant_of_a_surface_is_in_scope_under_its_paths_and_outside_otherwise() {
     assert_eq!(hypotheses[2]["outside_diff"], true, "outside the surface");
 }
 
+/// Every lens devflow names has a paragraph of its own, said once, and an
+/// attacker through it reads that paragraph.
+#[test]
+fn every_lens_has_a_paragraph_of_its_own() {
+    for &lens in Lens::ALL {
+        let said: Vec<&str> = LENSES
+            .iter()
+            .filter(|(one, _)| *one == lens)
+            .map(|(_, paragraph)| *paragraph)
+            .collect();
+        assert_eq!(said.len(), 1, "{}", lens.word());
+        assert!(!said[0].trim().is_empty(), "{}", lens.word());
+        assert!(lens_said(lens).contains(said[0]), "{}", lens.word());
+    }
+}
+
 /// The second turn and the turn on a proven fix are fresh processes: an
 /// attacker with a lens reads it again in each, right before what it is
 /// asked, and one with none reads none.

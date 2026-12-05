@@ -646,7 +646,19 @@ as the class says it: a list kept by hand (`hand-kept-blocklist`) is built
 from the IANA registries in an `ssrf` guard, taken from the list the parser
 or the spec keeps (the WHATWG rendering rules) in an `xss`,
 `prompt-injection` or `markup` hole, and fixed as its class says in any
-other. A class devflow does not
+other. Template injection (`ssti`, said `template-injection` too),
+`mass-assignment` (`over-posting`, `autobinding`), `race` (`toctou`,
+`race-condition`), `upload` (`file-upload`, `unrestricted-upload`) and
+`logging` (`missing-logging`, `insufficient-logging`, `repudiation`) are
+devflow's classes too; `ssti` and `injection` name one hole only on the very
+same line. Their causes have their fixes: a request bound onto a record
+field by field (`unchecked-binding`) binds an explicit list of fields, a
+check and a later use (`check-then-use`) become one step, a file taken by
+its name or declared type (`unchecked-upload`) is checked by its content
+and size and stored under a name of the project's own, outside what is
+served or run, and a refusal or a privileged action that leaves no record
+(`no-security-record`) writes who, what and when where the actor cannot
+change it. A class devflow does not
 name is said in the words of the class its attacker said it is nearest
 (`near`), else the report sends the reader to attack.json.
 
@@ -814,11 +826,11 @@ reports any hole it finds:
 
 | Lens | Where it starts |
 |---|---|
-| `access` | who may do what: the owner of every id read from outside, each route's role check, tenants kept apart (IDOR, mass assignment), and the lines devflow reads as auth or crypto |
-| `injection` | every sink untrusted text reaches (a query, a command, a path, a template, HTML, a header, a log), devflow's kinds of sink among them |
+| `access` | who may do what: the owner of every id read from outside, each route's role check, tenants kept apart (IDOR, `mass-assignment`), whether refusals and privileged actions leave a record (`logging`), and the lines devflow reads as auth or crypto |
+| `injection` | every sink untrusted text reaches (a query, a command, a path, a template (`ssti`), HTML, a header, a log) and where a file taken in is stored and served (`upload`), devflow's kinds of sink among them |
 | `model` | what a model reads and what its output reaches (OWASP Top 10 for LLM applications) |
 | `supply` | dependencies new or changed, the lockfile, build and CI configuration, update and integrity checks, secrets in configuration |
-| `logic` | steps skipped or repeated, races between a check and its use, limits and quotas, replay, state machines |
+| `logic` | steps skipped or repeated, races between a check and its use (`race`), limits and quotas, replay, state machines |
 
 Its words come right before what it is asked, in its first turn, its
 second and its turn on a proven fix, each a process of its own. The same

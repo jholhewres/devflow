@@ -111,6 +111,11 @@ const CLASSES: &[(&str, &str, &str)] = &[
         "Run the program with its arguments as a list, never through a shell, and check each against what it may be.",
     ),
     (
+        "ssti",
+        "Input reaches a template on the server as part of the template itself: an attacker reads the server's data or runs code on it.",
+        "Pass input into a template as values it renders, never as part of the template, and render a template a user writes only in the engine's sandbox.",
+    ),
+    (
         "xss",
         "Input is written into a page as markup or script: an attacker runs script in another user's session.",
         "Escape output for where it is written, and keep a content security policy that refuses inline script.",
@@ -131,6 +136,11 @@ const CLASSES: &[(&str, &str, &str)] = &[
         "Resolve the path, links included, and check it stays under its root before opening it.",
     ),
     (
+        "upload",
+        "A file is taken by the name or type it declares: an attacker stores what is then served as a page or run as code, or fills the disk.",
+        "Check a file's content and size, store it under a name of your own, outside what is served or run, and serve it back only as a download.",
+    ),
+    (
         "redos",
         "Input makes a pattern's matching take time that grows without bound: one request ties the service up.",
         "Bound the input's size, and use a pattern or an engine whose matching is linear.",
@@ -144,6 +154,11 @@ const CLASSES: &[(&str, &str, &str)] = &[
         "authz",
         "An action is allowed to someone who should not have it: an attacker reaches another's data or rights.",
         "Check on the server who asks against what they ask for, on every path to the action.",
+    ),
+    (
+        "mass-assignment",
+        "A request sets fields of a record it was never meant to: an attacker changes their own role, owner, price or state.",
+        "Bind only the fields each request may set, from a list of its own, never the whole request onto the record.",
     ),
     (
         "secrets",
@@ -171,6 +186,11 @@ const CLASSES: &[(&str, &str, &str)] = &[
         "Bound what input may cost before the work starts: its size and depth, the steps it sets off, and the memory it may take.",
     ),
     (
+        "race",
+        "Requests sent at once all pass a check meant to let one through: an attacker spends twice, gets past a limit, or acts on what changed after it was checked.",
+        "Check and act in one step no other request can come between: a lock held across both, a transaction, an atomic operation, or a handle opened once.",
+    ),
+    (
         "crypto",
         "Data is protected by cryptography an attacker can break or get around: a weak hash, a fixed key or nonce, a cipher without integrity.",
         "Use the platform's vetted primitives as documented: a slow salted hash for passwords, random keys and nonces, authenticated encryption.",
@@ -184,6 +204,11 @@ const CLASSES: &[(&str, &str, &str)] = &[
         "info-disclosure",
         "The service tells an attacker what it should not: whether a record or an address exists, internal names, paths or versions, or another user's data.",
         "Answer every caller the same way whatever the cause, and keep the details in logs only the team reads.",
+    ),
+    (
+        "logging",
+        "A refusal or a privileged action leaves no record: an attack goes unseen while it runs, and no one can tell afterwards who did what.",
+        "Record who did what, and when, for each refusal and each privileged action, where the one who acted cannot change or remove it.",
     ),
     (
         "integrity",
@@ -206,9 +231,12 @@ const ALSO: &[(&str, &str)] = &[
     ("nosql-injection", "nosqli"),
     ("command", "command-injection"),
     ("rce", "command-injection"),
-    ("ssti", "injection"),
+    ("template-injection", "ssti"),
+    ("server-side-template-injection", "ssti"),
     ("idor", "authz"),
     ("access-control", "authz"),
+    ("over-posting", "mass-assignment"),
+    ("autobinding", "mass-assignment"),
     ("authentication", "authn"),
     ("redirect", "open-redirect"),
     ("secret", "secrets"),
@@ -217,6 +245,13 @@ const ALSO: &[(&str, &str)] = &[
     ("reflected-xss", "xss"),
     ("dom-xss", "xss"),
     ("denial-of-service", "dos"),
+    ("toctou", "race"),
+    ("race-condition", "race"),
+    ("file-upload", "upload"),
+    ("unrestricted-upload", "upload"),
+    ("missing-logging", "logging"),
+    ("insufficient-logging", "logging"),
+    ("repudiation", "logging"),
     ("tls", "transport"),
     ("ssl", "transport"),
     ("cryptography", "crypto"),
@@ -245,8 +280,9 @@ const ALSO: &[(&str, &str)] = &[
 
 /// Parts of a class devflow does not name that tell its family, tried in
 /// order when nothing above names it: `header-spoofing` is an integrity
-/// hole, `pii-leak` a disclosure, `log-injection` an injection.
-const SAID_WITHIN: [(&str, &str); 10] = [
+/// hole, `pii-leak` a disclosure, `unrestricted-file-upload` an upload,
+/// `log-injection` an injection.
+const SAID_WITHIN: [(&str, &str); 13] = [
     ("prompt", "prompt-injection"),
     ("provenance", "integrity"),
     ("spoof", "integrity"),
@@ -256,6 +292,9 @@ const SAID_WITHIN: [(&str, &str); 10] = [
     ("disclos", "info-disclosure"),
     ("exposure", "info-disclosure"),
     ("enumerat", "info-disclosure"),
+    ("upload", "upload"),
+    ("toctou", "race"),
+    ("mass-assign", "mass-assignment"),
     ("inject", "injection"),
 ];
 
@@ -279,8 +318,9 @@ const FAMILIES: [(&str, &str); 11] = [
 
 /// Families that may name one hole only on the very same line: `crypto` is
 /// an unchecked certificate to one attacker, and a weak hash or a fixed key
-/// to another a few lines on.
-const ON_ONE_LINE: [(&str, &str); 1] = [("crypto", "transport")];
+/// to another a few lines on; `injection` is a template's to one attacker
+/// (`ssti`), and a query's or a command's to another.
+const ON_ONE_LINE: [(&str, &str); 2] = [("crypto", "transport"), ("ssti", "injection")];
 
 /// Whether two families name one hole when on one line ([`ON_ONE_LINE`]).
 pub fn on_one_line(one: &str, other: &str) -> bool {
@@ -294,7 +334,7 @@ pub fn on_one_line(one: &str, other: &str) -> bool {
 /// one fix for any class, or one per family of class ([`cause_fix`]). The
 /// attacker names one per hypothesis (`cause`); a family's fix is the
 /// cause its confirmed variants share.
-pub const CAUSES: [(&str, &[CauseFix]); 15] = [
+pub const CAUSES: [(&str, &[CauseFix]); 19] = [
     (
         "hand-kept-blocklist",
         &[
@@ -404,6 +444,34 @@ pub const CAUSES: [(&str, &[CauseFix]); 15] = [
         &[(
             ANY_CLASS,
             "Keep the final origin content came from after redirects, and store or show it under that origin only, or refuse a redirect to another one.",
+        )],
+    ),
+    (
+        "unchecked-binding",
+        &[(
+            ANY_CLASS,
+            "Bind an explicit list of the fields each request may set, and leave every other field of the record as it was.",
+        )],
+    ),
+    (
+        "check-then-use",
+        &[(
+            ANY_CLASS,
+            "Do the check and the use in one step: a lock held across both, a transaction, an atomic operation, or a handle opened once and used for both.",
+        )],
+    ),
+    (
+        "unchecked-upload",
+        &[(
+            ANY_CLASS,
+            "Check a file's content and size, not the name or type it declares, and store it under a name of your own, outside what is served or run.",
+        )],
+    ),
+    (
+        "no-security-record",
+        &[(
+            ANY_CLASS,
+            "Record who did what, and when, for each refusal and each privileged action, where the one who acted cannot change or remove it.",
         )],
     ),
 ];

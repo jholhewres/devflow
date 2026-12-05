@@ -375,12 +375,14 @@ fn a_class_never_seen_keeps_its_name_and_the_words_nearest_it() {
 /// The attacker is told every class and every cause devflow names.
 #[test]
 fn the_attacker_is_given_every_class_and_cause_devflow_names() {
-    for (name, _, _) in CLASSES.iter().filter(|(name, _, _)| *name != "other") {
-        assert!(crate::attack::ASK.contains(name), "{name}");
-    }
-    for (name, _) in CAUSES {
-        assert!(crate::attack::ASK.contains(name), "{name}");
-    }
+    let classes: Vec<&str> = CLASSES
+        .iter()
+        .map(|(name, _, _)| *name)
+        .filter(|name| *name != "other")
+        .collect();
+    assert_eq!(listed(crate::attack::ASK, "devflow's classes: "), classes);
+    let causes: Vec<&str> = CAUSES.iter().map(|(name, _)| *name).collect();
+    assert_eq!(listed(crate::attack::ASK, "devflow's causes: "), causes);
 }
 
 #[test]
@@ -822,6 +824,167 @@ fn info_disclosure_and_transport_are_classes_whatever_they_are_called() {
             format!("attack/{class}"),
             "{said}"
         );
+    }
+}
+
+/// The names a line of the attacker's ask lists after `heading`, each
+/// without what it says of itself in brackets.
+fn listed<'a>(ask: &'a str, heading: &str) -> Vec<&'a str> {
+    let line = ask
+        .lines()
+        .find_map(|line| line.strip_prefix(heading))
+        .unwrap_or_default()
+        .trim_end_matches('.');
+    let mut names = Vec::new();
+    let (mut depth, mut start) = (0, 0);
+    for (at, ch) in line.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            ',' if depth == 0 => {
+                names.push(&line[start..at]);
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    names.push(&line[start..]);
+    names
+        .into_iter()
+        .map(|said| said.trim().split(" (").next().unwrap_or_default())
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
+/// Template injection, mass assignment, races, uploads and missing records
+/// are classes of devflow's own, each with what it lets an attacker do and
+/// what shuts it, and their causes each with its fix: the attacker is asked
+/// for each by name.
+#[test]
+fn templates_bindings_races_uploads_and_records_are_classes_and_causes_of_devflows() {
+    let classes = listed(crate::attack::ASK, "devflow's classes: ");
+    for class in ["ssti", "mass-assignment", "race", "upload", "logging"] {
+        assert!(named(class), "{class}");
+        let (impact, fix) = said_of(class);
+        assert!(!impact.is_empty() && !fix.is_empty(), "{class}");
+        assert!(classes.contains(&class), "{class}: {classes:?}");
+    }
+    let causes = listed(crate::attack::ASK, "devflow's causes: ");
+    for (cause, fix) in [
+        ("unchecked-binding", "Bind an explicit list of the fields"),
+        ("check-then-use", "Do the check and the use in one step"),
+        ("unchecked-upload", "Check a file's content and size"),
+        ("no-security-record", "Record who did what, and when"),
+    ] {
+        assert_eq!(cause_of(cause), Some(cause));
+        let said = cause_fix(cause, "other").unwrap_or_default();
+        assert!(said.starts_with(fix), "{cause}: {said}");
+        assert!(causes.contains(&cause), "{cause}: {causes:?}");
+    }
+}
+
+/// Each new class said in another way an attacker says it is shown by
+/// devflow's name, in its words.
+#[test]
+fn a_new_class_said_another_way_is_shown_by_devflows_name() {
+    for (said, class) in [
+        ("ssti", "ssti"),
+        ("template-injection", "ssti"),
+        ("Server-Side Template Injection", "ssti"),
+        ("mass_assignment", "mass-assignment"),
+        ("over-posting", "mass-assignment"),
+        ("Autobinding", "mass-assignment"),
+        ("race", "race"),
+        ("TOCTOU", "race"),
+        ("race condition", "race"),
+        ("upload", "upload"),
+        ("file-upload", "upload"),
+        ("unrestricted_upload", "upload"),
+        ("logging", "logging"),
+        ("missing-logging", "logging"),
+        ("Insufficient Logging", "logging"),
+        ("repudiation", "logging"),
+        ("unrestricted-file-upload", "upload"),
+        ("symlink-toctou", "race"),
+        ("mass-assign", "mass-assignment"),
+    ] {
+        assert_eq!(class_of(&json!(said)), class, "{said}");
+        let mut report = report();
+        report["hypotheses"][0]["class"] = json!(said);
+        let shown = &json_of(&report, &none())["hypotheses"][0];
+        assert_eq!(shown["class"], class, "{said}");
+        assert_eq!(shown["impact"], said_of(class).0, "{said}");
+    }
+    // Template injection is a class apart from injection, the same hole
+    // only on the very same line.
+    assert_ne!(family("ssti"), family("injection"));
+    assert!(on_one_line("ssti", "injection") && on_one_line("injection", "ssti"));
+}
+
+/// A confirmed hypothesis of a new class is reported under it: its row in
+/// the markdown, its class, words and its cause's fix in the JSON, its own
+/// rule in the SARIF and its draft.
+#[test]
+fn a_hypothesis_of_a_new_class_is_reported_under_it_in_every_format() {
+    for (class, cause, fix) in [
+        ("ssti", "text-built-code", "Pass input as parameters"),
+        (
+            "mass-assignment",
+            "unchecked-binding",
+            "Bind an explicit list",
+        ),
+        ("race", "check-then-use", "Do the check and the use"),
+        ("upload", "unchecked-upload", "Check a file's content"),
+        ("logging", "no-security-record", "Record who did what"),
+    ] {
+        let mut report = report();
+        report["hypotheses"][0]["class"] = json!(class);
+        report["hypotheses"][0]["cause"] = json!(cause);
+        let known = none();
+        assert!(
+            markdown(&report, &known).contains(&format!("| h1 | confirmed | high | {class} |")),
+            "{class}"
+        );
+        let shown = &json_of(&report, &known)["hypotheses"][0];
+        assert_eq!(shown["class"], class);
+        assert_eq!(shown["impact"], said_of(class).0, "{class}");
+        assert!(
+            shown["fix"].as_str().expect("fix").starts_with(fix),
+            "{class}: {shown}"
+        );
+        let result = &sarif(&report, &known)["runs"][0]["results"][0];
+        assert_eq!(result["ruleId"], format!("attack/{class}"));
+        assert!(
+            result["message"]["text"]
+                .as_str()
+                .expect("message")
+                .ends_with(said_of(class).0),
+            "{result}"
+        );
+        let draft = &drafts(&report, &known)[0];
+        assert!(
+            draft["title"].as_str().expect("title").contains(class),
+            "{draft}"
+        );
+        assert!(
+            draft["body"]
+                .as_str()
+                .expect("body")
+                .contains(&format!("## Fix\n{fix}")),
+            "{draft}"
+        );
+    }
+}
+
+/// Each word a lens names in brackets is a class devflow names, so an
+/// attacker starting there says it by devflow's name.
+#[test]
+fn every_class_a_lens_names_is_one_devflow_names() {
+    for (lens, paragraph) in crate::attack::LENSES {
+        for said in paragraph.split('(').skip(1) {
+            let word = said.split(')').next().unwrap_or_default();
+            assert!(named(&family(word)), "{}: {word}", lens.word());
+        }
     }
 }
 
