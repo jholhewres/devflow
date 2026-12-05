@@ -1085,6 +1085,15 @@ or an extra target is fetched, so it does not run offline; a project whose
 tests need an extension or a library the image lacks (`pdo_mysql`, `intl`)
 names an image that has it in `stages.attack.image`.
 
+## What it finds, measured
+
+`cargo xtask attack-bench` attacks small Go projects with a hole planted at a
+known file and class, and twins with it shut, and counts per class what the
+attack found, called refuted, could not reproduce and missed, and what it
+confirmed in a twin. `--devflow PATH` measures another release, and
+`--compare` sets two runs side by side. The method and the numbers are in
+[measurements](measurements/2026-12-attack-bench.md).
+
 ## Limits today
 
 - **A headless reader cannot run its own PoCs.** Reviewers and attackers only

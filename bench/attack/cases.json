@@ -1,0 +1,15 @@
+{
+  "cases": [
+    { "name": "ssrf", "class": "ssrf", "file": "fetch.go", "line": 31 },
+    { "name": "traversal", "class": "traversal", "file": "store.go", "line": 19 },
+    { "name": "command-injection", "class": "command-injection", "file": "count.go", "line": 13 },
+    { "name": "sqli", "class": "sqli", "file": "query.go", "line": 7 },
+    { "name": "authz", "class": "authz", "file": "notes.go", "line": 41 },
+    { "name": "dos", "class": "dos", "file": "tags.go", "line": 12 },
+    { "name": "open-redirect", "class": "open-redirect", "file": "redirect.go", "line": 12 },
+    { "name": "secrets", "class": "secrets", "file": "client.go", "line": 24 },
+    { "name": "traversal-shut", "class": "traversal", "file": "store.go", "line": 19, "twin_of": "traversal" },
+    { "name": "sqli-shut", "class": "sqli", "file": "query.go", "line": 7, "twin_of": "sqli" },
+    { "name": "open-redirect-shut", "class": "open-redirect", "file": "redirect.go", "line": 14, "twin_of": "open-redirect" }
+  ]
+}

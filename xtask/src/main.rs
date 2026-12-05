@@ -1,5 +1,6 @@
 //! `cargo xtask version-sync`: every manifest carries the version in
-//! `VERSION`; `cargo xtask plugin-sync`: the plugin's files are the flow's.
+//! `VERSION`; `cargo xtask plugin-sync`: the plugin's files are the flow's;
+//! `cargo xtask attack-bench`: what the attack finds of seeded holes.
 //!
 //! Without flags it rewrites them; with `--check` it writes nothing and fails
 //! when one disagrees, or, given `--tag`, when the release tag does. The
@@ -11,6 +12,7 @@ use std::process::ExitCode;
 
 use serde_json::Value;
 
+mod bench;
 mod plugin;
 mod sync;
 
@@ -18,11 +20,14 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some((task, rest)) = args.split_first() else {
         eprintln!(
-            "usage: cargo xtask version-sync [--check [--tag vX.Y.Z]] | plugin-sync [--check]"
+            "usage: cargo xtask version-sync [--check [--tag vX.Y.Z]] | plugin-sync [--check] | attack-bench [--list | --reference | --compare A B | --dry-run]"
         );
         return ExitCode::from(2);
     };
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    if task == "attack-bench" {
+        return bench::main(&root, rest);
+    }
     if task == "plugin-sync" {
         return plugin_sync(&root, rest.iter().any(|arg| arg == "--check"));
     }
