@@ -337,10 +337,27 @@ fn a_second_attack_of_an_item_runs_again_what_its_first_confirmed_and_keeps_what
         planted.join("attack.json"),
         json!({ "run": "29991231T235959Z", "head": "0000", "hypotheses": [{
             "id": "h1", "title": "planted: nothing here is a hole", "file": "src/auth/session.rs",
-            "status": "refuted", "refutation": "control", "control": "README.md" }] })
+            "status": "refuted", "refutation": "control", "control": "README.md" }, {
+            "id": "h2", "title": "planted: a tried one", "file": "src/auth/session.rs",
+            "status": "tried", "severity": "low",
+            "exploit": { "path": "tests/planted.sh", "test": "planted" } }] })
         .to_string(),
     )
     .unwrap();
+    // Named as a run by the session, it is rewritten in the checkout and
+    // never enters the lineage: only a run an attack kept does.
+    let named = mcp.call(
+        "attack",
+        json!({ "item": item, "run": "29991231T235959Z", "verified": [{ "hypothesis": "h2", "result": "refuted", "evidence": "green", "test": "planted" }] }),
+    );
+    assert!(
+        named["lineage"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("not kept by an attack"),
+        "{named}"
+    );
+    assert!(!lineage.join("29991231T235959Z").exists());
 
     let second = mcp.call("attack", json!({ "item": item }));
     let again = second["run"].as_str().unwrap().to_owned();

@@ -40,20 +40,21 @@ pub fn runs(home: PathBuf, checkout: &Path) -> Runs {
 /// is never read. Kept again after each rewrite of the report (the session's
 /// runs, a proof), the copy is the run's; past [`MOST_RUNS`] the oldest go.
 pub fn kept(home: &Path, card: &str, folder: &Path) -> Result<PathBuf, String> {
-    if !crate::runs::plain_card(card) {
-        return Err(format!("`{card}` is not an item's id"));
-    }
-    let run = folder
-        .file_name()
-        .and_then(|name| name.to_str())
-        .filter(|name| crate::runs::is_run(name))
-        .ok_or_else(|| format!("{} is not a run", folder.display()))?;
+    copied(home, card, folder, true)
+}
+
+/// [`kept`], an exploit the copy holds written over only when `over`.
+fn copied(home: &Path, card: &str, folder: &Path, over: bool) -> Result<PathBuf, String> {
+    let run = run_of(card, folder)?;
     let report = text_of(folder, crate::attack::REPORT, MOST_REPORT)
         .ok_or_else(|| format!("{} has no {}", folder.display(), crate::attack::REPORT))?;
     let mut exploits = Vec::new();
     exploits_in(folder, crate::attack::EXPLOITS, 0, &mut exploits);
     for (file, code) in &exploits {
-        crate::attack::put(home, &format!("{card}/{run}/{file}"), code)?;
+        let at = format!("{card}/{run}/{file}");
+        if over || crate::fsguard::resolve(home, &at).is_err() {
+            crate::attack::put(home, &at, code)?;
+        }
     }
     // Renamed into place, so an attack reading it meanwhile sees the old
     // copy or the new one, never half.
@@ -65,6 +66,45 @@ pub fn kept(home: &Path, card: &str, folder: &Path) -> Result<PathBuf, String> {
     let item = crate::fsguard::resolve(home, card).map_err(|err| err.to_string())?;
     crate::runs::prune(&item, MOST_RUNS);
     Ok(item.join(run))
+}
+
+/// Whether the lineage holds run `folder` of `card` as the run stands: kept
+/// by an attack of the item, its report there the run's own byte for byte.
+/// Asked before the run is kept again ([`kept_again`]): a run found only in
+/// the checkout, or one whose report changed there since, never enters it.
+pub fn held(home: &Path, card: &str, folder: &Path) -> Result<(), String> {
+    let run = run_of(card, folder)?;
+    let report = crate::attack::REPORT;
+    let copy = text_of(home, &format!("{card}/{run}/{report}"), MOST_REPORT).ok_or_else(|| {
+        format!("run {run} was not kept by an attack of {card}: a run found only in the checkout never enters the lineage")
+    })?;
+    match text_of(folder, report, MOST_REPORT) {
+        Some(own) if own == copy => Ok(()),
+        _ => Err(format!(
+            "run {run}'s {report} changed in the checkout since its attack kept it"
+        )),
+    }
+}
+
+/// Run `folder` of `card` kept again once the session's runs or a proof
+/// rewrote its report, after [`held`] said the lineage holds it: its report,
+/// and each exploit file the copy does not hold yet (a bypass's); one it
+/// holds is never written over.
+pub fn kept_again(home: &Path, card: &str, folder: &Path) -> Result<PathBuf, String> {
+    copied(home, card, folder, false)
+}
+
+/// The name of run `folder` of `card`, when both are named as an item's id
+/// and a run are.
+fn run_of<'a>(card: &str, folder: &'a Path) -> Result<&'a str, String> {
+    if !crate::runs::plain_card(card) {
+        return Err(format!("`{card}` is not an item's id"));
+    }
+    folder
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| crate::runs::is_run(name))
+        .ok_or_else(|| format!("{} is not a run", folder.display()))
 }
 
 /// The text files under `relative` in the run's `folder`, by their path in

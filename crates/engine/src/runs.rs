@@ -201,13 +201,13 @@ pub fn seconds_of(name: &str) -> Option<u64> {
     u64::try_from(days * 86_400 + time).ok()
 }
 
-/// A run's place in time: its stamp, then the count a second run started in
-/// the same second takes (`…Z-1`). `None` for a name no run has.
 /// Whether `name` is a run's, as [`stamp`] names them.
 pub fn is_run(name: &str) -> bool {
     order_of(name).is_some()
 }
 
+/// A run's place in time: its stamp, then the count a second run started in
+/// the same second takes (`…Z-1`). `None` for a name no run has.
 fn order_of(name: &str) -> Option<(&str, u32)> {
     let (stamp, again) = match name.split_once('-') {
         Some((stamp, again)) => (stamp, again.parse().ok()?),

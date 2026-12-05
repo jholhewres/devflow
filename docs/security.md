@@ -889,9 +889,12 @@ Earlier attacks are read only from outside the checkout: a report the
 repository carries never decides what is refuted. With devflow as its own
 host an item's runs are in the checkout (`.devflow/runs/`), so each
 attack's report and exploits are also kept in devflow's cache for the
-project, under `attacks/<item>/<run>/`, again after the session's runs
-(`verified`) and each proof, and the item's next attack reads only that
-copy; the gate still reads the run beside the item. An item keeps its
+project, under `attacks/<item>/<run>/`, and the item's next attack reads
+only that copy; the gate still reads the run beside the item. The session's
+runs (`verified`) and each proof keep the run again, its report and any new
+exploit (one the copy holds is never written over), only when the copy
+holds that run as it stood before the call: a run found only in the
+checkout, or changed there since, never enters it. An item keeps its
 sixteen newest runs there, and a link or a file past an exploit's size is
 not copied. A cache that would resolve inside the checkout is refused
 before anything is made there: the attack runs, and its answer says

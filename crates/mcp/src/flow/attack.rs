@@ -33,24 +33,26 @@ fn with_files(folder: &std::path::Path, report: &Value, mut answer: Value) -> Va
     answer
 }
 
-/// The item's run kept again in its lineage outside the checkout, as it
-/// stands, so the item's next attack reads it; why not, on the answer, when
-/// it could not be.
-fn kept_in_lineage(
-    lineage: &Result<devflow_engine::runs::Runs, String>,
-    item: &str,
-    folder: &std::path::Path,
-    answer: &mut Value,
-) {
-    let kept = lineage
-        .as_ref()
-        .map_err(String::clone)
-        .and_then(|lineage| devflow_engine::lineage::kept(&lineage.home, item, folder));
+/// What became of the item's run in its lineage outside the checkout, from
+/// which the item's next attack reads it: why, on the answer, when it was
+/// not kept.
+fn lineage_said(kept: Result<std::path::PathBuf, String>, answer: &mut Value) {
     if let Err(why) = kept {
         answer["lineage"] = json!(format!(
             "not kept for the item's next attack, which will not read this run: {why}"
         ));
     }
+}
+
+/// The lineage, when it holds the item's run as it stands: asked before a
+/// call rewrites the run, which is kept again after only then.
+fn held_in_lineage<'a>(
+    lineage: &'a Result<devflow_engine::runs::Runs, String>,
+    item: &str,
+    folder: &std::path::Path,
+) -> Result<&'a devflow_engine::runs::Runs, String> {
+    let lineage = lineage.as_ref().map_err(String::clone)?;
+    devflow_engine::lineage::held(&lineage.home, item, folder).map(|()| lineage)
 }
 
 pub fn attack(server: &Server, params: Value) -> Result<Value, String> {
@@ -424,6 +426,7 @@ pub fn on_item(
         let teams = project.teams();
         let personal = project::personal_reviewers();
         let redacting = |text: &str| redact(text);
+        let held = held_in_lineage(&lineage, &item.id, &folder);
         let report = attack::prove_bypassing(
             &attack::Proving {
                 root,
@@ -455,7 +458,9 @@ pub fn on_item(
         signed(project, &item.id, &attack::comment(&done));
         let mut answer = with_files(&folder, &done.report, attack::summary(&done));
         answer["proofs"] = proofs(&done.report);
-        kept_in_lineage(&lineage, &item.id, &folder, &mut answer);
+        let kept = held
+            .and_then(|held| devflow_engine::lineage::kept_again(&held.home, &item.id, &folder));
+        lineage_said(kept, &mut answer);
         return Ok(answer);
     }
     if let Some(run) = super::text(params, "run") {
@@ -470,6 +475,7 @@ pub fn on_item(
         let folder = at.parent().ok_or("a run has a folder")?.to_path_buf();
         let mut in_force = config.clone();
         in_force.security.targets = targets;
+        let held = held_in_lineage(&lineage, &item.id, &folder);
         let report = attack::verified(&folder, &in_force, &verified)?;
         let done = attack::Done {
             folder: folder.display().to_string(),
@@ -478,7 +484,9 @@ pub fn on_item(
         };
         signed(project, &item.id, &attack::comment(&done));
         let mut answer = with_files(&folder, &done.report, attack::summary(&done));
-        kept_in_lineage(&lineage, &item.id, &folder, &mut answer);
+        let kept = held
+            .and_then(|held| devflow_engine::lineage::kept_again(&held.home, &item.id, &folder));
+        lineage_said(kept, &mut answer);
         return Ok(answer);
     }
     if !verified.is_empty() {
@@ -558,7 +566,11 @@ pub fn on_item(
     signed(project, &item.id, &attack::comment(&done));
     let folder = std::path::PathBuf::from(&done.folder);
     let mut answer = with_files(&folder, &done.report, attack::summary(&done));
-    kept_in_lineage(&lineage, &item.id, &folder, &mut answer);
+    let kept = lineage
+        .as_ref()
+        .map_err(String::clone)
+        .and_then(|lineage| devflow_engine::lineage::kept(&lineage.home, &item.id, &folder));
+    lineage_said(kept, &mut answer);
     if let Some(why) = not_in_force {
         answer["stack"] = json!(why);
     }

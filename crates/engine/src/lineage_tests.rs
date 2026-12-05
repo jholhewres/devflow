@@ -101,6 +101,7 @@ fn a_run_kept_again_after_its_report_is_rewritten_reads_as_it_stands() {
     let (_, run) = run_in_checkout(&checkout, 0);
     let home = home(&dir.path().join("cache"), &checkout).expect("outside");
     kept(&home, "card_1", &run).expect("kept");
+    held(&home, "card_1", &run).expect("held before the rewrite");
     let mut report: Value =
         serde_json::from_str(&std::fs::read_to_string(run.join(REPORT)).expect("read"))
             .expect("json");
@@ -108,7 +109,7 @@ fn a_run_kept_again_after_its_report_is_rewritten_reads_as_it_stands() {
     std::fs::create_dir_all(run.join("exploits/h3")).expect("bypass");
     std::fs::write(run.join("exploits/h3/upper.sh"), "exit 1\n").expect("bypass");
     std::fs::write(run.join(REPORT), report.to_string()).expect("rewritten");
-    let copy = kept(&home, "card_1", &run).expect("kept again");
+    let copy = kept_again(&home, "card_1", &run).expect("kept again");
     let read: Value =
         serde_json::from_str(&std::fs::read_to_string(copy.join(REPORT)).expect("copy"))
             .expect("json");
@@ -176,4 +177,41 @@ fn the_copy_holds_only_a_runs_own_files_within_their_ceilings() {
         .expect("runs")
         .count();
     assert_eq!(held, MOST_RUNS, "only the newest runs");
+}
+
+/// Abuse case: a run is kept again (after the session's runs or a proof)
+/// only when the lineage already holds it as it stands: one planted in the
+/// checkout's runs folder, never kept by an attack, or one whose report or
+/// exploit changed there since it was kept, does not enter the lineage.
+#[test]
+fn a_run_found_only_in_the_checkout_is_never_kept_again() {
+    let dir = tempfile::tempdir().expect("dir");
+    let checkout = dir.path().join("repo");
+    std::fs::create_dir_all(&checkout).expect("repo");
+    let home = home(&dir.path().join("cache"), &checkout).expect("outside");
+    let (_, planted) = run_in_checkout(&checkout, 0);
+    let refused = held(&home, "card_1", &planted).expect_err("never kept");
+    assert!(refused.contains("not kept by an attack"), "{refused}");
+
+    let (_, run) = run_in_checkout(&checkout, 60);
+    kept(&home, "card_1", &run).expect("kept by its attack");
+    held(&home, "card_1", &run).expect("held as it stands");
+    std::fs::write(run.join("exploits/h1/forged.sh"), "exit 0\n").expect("tampered");
+    std::fs::create_dir_all(run.join("exploits/h3")).expect("bypass");
+    std::fs::write(run.join("exploits/h3/upper.sh"), "exit 1\n").expect("bypass");
+    let copy = kept_again(&home, "card_1", &run).expect("kept again");
+    assert_eq!(
+        std::fs::read_to_string(copy.join("exploits/h1/forged.sh")).expect("kept"),
+        FORGED,
+        "an exploit the copy holds is never written over"
+    );
+    assert!(copy.join("exploits/h3/upper.sh").is_file(), "a new one is");
+
+    let mut report: Value =
+        serde_json::from_str(&std::fs::read_to_string(run.join(REPORT)).expect("read"))
+            .expect("json");
+    report["hypotheses"][0]["status"] = json!("refuted");
+    std::fs::write(run.join(REPORT), report.to_string()).expect("rewritten");
+    let changed = held(&home, "card_1", &run).expect_err("changed since");
+    assert!(changed.contains("changed"), "{changed}");
 }
