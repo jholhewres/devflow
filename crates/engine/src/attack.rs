@@ -888,7 +888,8 @@ pub fn open_before(runs: &crate::runs::Runs, card: &str, root: &Path, head: &str
     }
     // A hole a run ran green is shut: an older run that showed it does not
     // bring it back, unless a newer run showed it again. One the sandbox
-    // confirmed and no proof shows shut yet is only fixed: it comes back.
+    // confirmed and no proof at this HEAD shows shut is only fixed: it
+    // comes back, after any change since its proof.
     let shut: Vec<(&str, &Value)> = reports
         .iter()
         .flat_map(|(_, _, run, report)| {
@@ -896,7 +897,10 @@ pub fn open_before(runs: &crate::runs::Runs, card: &str, root: &Path, head: &str
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter(|one| shut_by_run(one) && !(fixed(one) && unproven(one).is_some()))
+                .filter(|one| {
+                    let proven = unproven(one).is_none() && proven_at(&one["proof"], head);
+                    shut_by_run(one) && (!fixed(one) || proven)
+                })
                 .map(move |one| (run.as_str(), one))
         })
         .collect();
@@ -2841,14 +2845,22 @@ pub fn settled(report: &mut Value, block_on: &[Severity]) {
 }
 
 /// Each fixed hole ([`fixed`]) with no proof of its own is shut by the one
-/// its earlier run kept, which showed it shut: no older than the last
-/// change, it is not proven again, nor its fix attacked again at that HEAD.
+/// its earlier run kept, which showed it shut, when that proof ran at this
+/// run's HEAD: then it is not proven again, nor its fix attacked again
+/// there. A proof made before a change shuts nothing after it.
 fn proven_before(report: &mut Value) {
+    let head = report["head"].as_str().unwrap_or_default().to_owned();
     for one in report["hypotheses"].as_array_mut().into_iter().flatten() {
-        if fixed(one) && one["proof"].is_null() && one["again"]["proof"].is_object() {
-            one["proof"] = one["again"]["proof"].clone();
+        let earlier = &one["again"]["proof"];
+        if fixed(one) && one["proof"].is_null() && proven_at(earlier, &head) {
+            one["proof"] = earlier.clone();
         }
     }
+}
+
+/// Whether `proof` ran its HEAD side at `head`, a commit named in full.
+fn proven_at(proof: &Value, head: &str) -> bool {
+    !head.is_empty() && proof.is_object() && proof["head"]["commit"] == head
 }
 
 /// Each refuted hypothesis says what refuted it ([`refutation_of`]); one

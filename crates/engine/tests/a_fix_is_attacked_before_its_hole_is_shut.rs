@@ -1113,3 +1113,107 @@ fn only_a_hole_the_sandbox_confirmed_at_block_on_holds_once_fixed_until_proven()
         assert_eq!(verdict, said, "{report:#}");
     }
 }
+
+/// A proof shuts a fixed hole at the HEAD it ran at, and there alone: once
+/// the code changes after it, the next attack brings the hole back held, as
+/// does the attack after that, until it is proven at the new HEAD. Whether
+/// it was proven on the run that confirmed it, or on the run that ran it
+/// green at the proof's own HEAD, changes nothing.
+#[test]
+fn a_change_after_the_proof_brings_a_fixed_holes_hold_back() {
+    let dir = tempfile::tempdir().expect("dir");
+    let root = dir.path().canonicalize().expect("root");
+    let checkout = root.join("checkout");
+    std::fs::create_dir_all(&checkout).expect("checkout");
+    let home = root.join("home");
+    let runs = devflow_engine::runs::Runs {
+        dialect: &devflow_engine::Dialect::DEVFLOW,
+        home: home.clone(),
+        checkout: checkout.clone(),
+    };
+    let block_on = [config::Severity::Critical, config::Severity::High];
+    let (holed, fixed_at, changed) = ("a".repeat(40), "b".repeat(40), "c".repeat(40));
+    let kept = |run: &str, report: &Value| {
+        let folder = home.join("card_1").join(run);
+        std::fs::create_dir_all(&folder).expect("run");
+        std::fs::write(
+            folder.join(devflow_engine::attack::REPORT),
+            report.to_string(),
+        )
+        .expect("report");
+    };
+    let again_at =
+        |head: &str| devflow_engine::attack::open_before(&runs, "card_1", &checkout, head);
+    // The hole run again green at `head`, its report settled as the attack
+    // settles one.
+    let green_at = |found: &Value, head: &str| {
+        let mut one = found.clone();
+        one["id"] = json!("h1");
+        one["status"] = json!("refuted");
+        one["ran"] = json!({ "by": "docker", "result": "refuted", "reason": "green" });
+        one["verified"] = json!({ "by": "sandbox", "result": "refuted", "evidence": "green" });
+        let mut report = json!({ "version": 1, "item": "card_1", "head": head, "mode": "item",
+            "hypotheses": [one] });
+        devflow_engine::attack::settled(&mut report, &block_on);
+        report
+    };
+    let holds = |report: &Value| {
+        let missing = gate_missing(report);
+        assert_eq!(
+            report["verdict"] == "request_changes",
+            !missing.is_empty(),
+            "{report:#}"
+        );
+        !missing.is_empty()
+    };
+    let proof = json!({
+        "base": { "commit": holed, "result": "red", "reason": "red, naming its test" },
+        "head": { "commit": fixed_at, "result": "green", "reason": "green" },
+        "ran_at": "20261204T113000Z", "by": "docker", "stack": false });
+    let first = json!({ "version": 1, "item": "card_1", "head": holed, "mode": "item",
+        "hypotheses": [{
+        "id": "h1", "title": "a forged cookie is accepted", "class": "authn", "file": SENSITIVE,
+        "line": 1, "severity": "high", "status": "confirmed", "reason": "the signature is never checked",
+        "verified": { "by": "sandbox", "result": "confirmed", "evidence": "red" },
+        "ran": { "by": "docker", "result": "confirmed", "reason": "red, naming its test" },
+        "exploit": { "path": "tests/forged.sh", "test": "forged-cookie" },
+        "proof": proof }] });
+    kept("20261204T110000Z", &first);
+
+    // Proven on the run that confirmed it, then changed: the proof made
+    // before the change shuts nothing at the new HEAD, attacked once or twice.
+    let found = again_at(&changed);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["again"]["proof"], proof, "{found:#?}");
+    let second = green_at(&found[0], &changed);
+    let again = &second["hypotheses"][0];
+    assert_eq!(again["refutation"], "shut", "{again:#}");
+    assert!(
+        again["proof"].is_null(),
+        "an older HEAD's proof is not carried: {again:#}"
+    );
+    assert!(holds(&second), "the change brings the hold back");
+    kept("20261204T120000Z", &second);
+    let found = again_at(&changed);
+    assert_eq!(found.len(), 1, "attacked again, it comes back: {found:#?}");
+    assert!(holds(&green_at(&found[0], &changed)), "and holds again");
+
+    // Run green at its proof's own HEAD, that proof is carried and shuts
+    // it there; after a change, it comes back held.
+    std::fs::remove_dir_all(home.join("card_1/20261204T120000Z")).expect("drop");
+    let found = again_at(&fixed_at);
+    let second = green_at(&found[0], &fixed_at);
+    assert_eq!(second["hypotheses"][0]["proof"], proof, "{second:#}");
+    assert!(!holds(&second), "proven at this HEAD");
+    kept("20261204T120000Z", &second);
+    assert_eq!(
+        again_at(&fixed_at),
+        Vec::<Value>::new(),
+        "shut at its proof's HEAD"
+    );
+    let found = again_at(&changed);
+    assert_eq!(found.len(), 1, "a change brings it back: {found:#?}");
+    let third = green_at(&found[0], &changed);
+    assert!(third["hypotheses"][0]["proof"].is_null(), "{third:#}");
+    assert!(holds(&third), "held until proven at the new HEAD");
+}
