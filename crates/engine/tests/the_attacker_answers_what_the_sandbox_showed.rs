@@ -2,10 +2,15 @@
 //! turn with how each ended and the end of what it printed, as data. It
 //! rewrites an exploit that was wrong, names the control that stopped it,
 //! or leaves it; a rewritten exploit runs again, and the report keeps each
-//! try. `stages.attack.feedback: off` switches the second turn off.
+//! try. In the same turn it hunts each hole the sandbox confirmed across
+//! the repository: a variant it finds runs like any exploit, and one
+//! confirmed outside the diff is reported under its hole and followed up,
+//! never holding the item. `stages.attack.feedback: off` switches the
+//! second turn off.
 
 use devflow_engine::config::{self, Config};
-use serde_json::json;
+use devflow_engine::gate::{checked, Looked, Run};
+use serde_json::{json, Value};
 
 fn parsed(text: &str) -> Config {
     config::parse(text).expect(text)
@@ -67,6 +72,8 @@ fn the_second_turn_is_switched_by_the_stages_feedback() {
 }
 
 const SENSITIVE: &str = "src/auth/session.rs";
+/// A file at HEAD the diff does not touch, where a variant may be.
+const ELSEWHERE: &str = "src/auth/token.rs";
 const DIFF: &str = "diff --git a/src/auth/session.rs b/src/auth/session.rs\n--- a/src/auth/session.rs\n+++ b/src/auth/session.rs\n@@ -1,1 +1,2 @@\n fn a() {}\n+let claims = decode_unverified(cookie);\n";
 
 /// The words the exploits here say their failing assertion prints.
@@ -185,6 +192,11 @@ fn attacked(turns: &[Turn], yaml: &str) -> Attacked {
     git(&checkout, &["config", "user.name", "Test"]);
     git(&checkout, &["config", "commit.gpgsign", "false"]);
     std::fs::write(checkout.join(SENSITIVE), "fn a() {}\n").expect("code");
+    std::fs::write(
+        checkout.join(ELSEWHERE),
+        "fn verify() {}\n\nfn decode(token: &str) {}\n",
+    )
+    .expect("code");
     git(&checkout, &["add", "-A"]);
     git(&checkout, &["commit", "-q", "-m", "first"]);
     let head = devflow_engine::git::head_of(&checkout).expect("head");
@@ -343,8 +355,8 @@ fn an_exploit_green_at_first_and_red_once_rewritten_ends_confirmed_with_both_tri
     );
 }
 
-/// No second turn is started with `feedback: off`, when the sandbox
-/// confirmed every exploit, or when no sandbox ran them (the session
+/// No second turn is started with `feedback: off`, which switches off the
+/// hunt for variants too, or when no sandbox ran the exploits (the session
 /// does): the attacker is called once, and the report says nobody was
 /// asked again.
 #[cfg(unix)]
@@ -390,10 +402,9 @@ fn with_feedback_off_or_nothing_to_show_no_second_turn_is_started() {
         "run",
         "green in the sandbox, no control named: not reproduced"
     );
-    let on = sandboxed("").expect("found above");
     let confirmed = attacked(
         &[Turn::Answers(json!([tried("h1", FAILS_AS_SAID)])), again()],
-        &on,
+        &off,
     );
     once(&confirmed);
     assert_eq!(confirmed.hypothesis(0)["status"], "confirmed");
@@ -687,4 +698,264 @@ fn an_attacker_that_fails_or_refuses_its_second_turn_leaves_the_first_round_as_i
             "what it said instead is kept as it came"
         );
     }
+}
+
+/// What a variant's exploit prints when the hole is there: its test's name
+/// and its own marker.
+const TOKEN_FAILS: &str =
+    "echo 'FAIL forged-token'; echo 'devflow-hole v1: a forged token is accepted'; exit 1";
+
+/// A variant of `of` at [`ELSEWHERE`], outside the diff, as its attacker
+/// writes it in its second turn, its exploit the shell script `code`.
+fn variant(of: &str, code: &str) -> Value {
+    json!({ "id": "v1", "variant_of": of, "title": "a forged token is accepted too",
+        "class": "authn", "file": ELSEWHERE, "line": 3, "severity": "high", "status": "tried",
+        "reason": "decode never checks the signature either", "cause": "unverified-token",
+        "root": "decode", "impact": "anyone signs in as anyone",
+        "exploit": { "path": "tests/token.sh", "test": "forged-token", "code": code,
+                     "fails_with": "devflow-hole v1: a forged token is accepted" } })
+}
+
+/// The gate's word on `report` as the attack stage's newest, with every
+/// check green: what it finds missing of the attack.
+fn gate_missing(report: &Value) -> Vec<String> {
+    let config = parsed("version: 2\nstages:\n  - uses: builtin/execution\n    checks:\n      - { name: unit, run: make test, report: junit }\n");
+    let evidence = json!({ "checks": [{ "name": "unit", "result": "passed" }] });
+    let stages = vec![(
+        config::ATTACK.to_owned(),
+        Some(("20261204T110000Z".to_owned(), report.clone())),
+    )];
+    checked(&Looked {
+        dialect: &devflow_engine::Dialect::DEVFLOW,
+        config: &config,
+        card: "card_1",
+        criteria: &[],
+        run: Some(Run {
+            name: "20261204T120000Z",
+            evidence: &evidence,
+        }),
+        review: None,
+        changed: None,
+        stages: &stages,
+        unreviewed: None,
+        no_code: true,
+    })
+    .missing
+}
+
+/// The hole the sandbox confirmed is hunted in the attacker's second turn:
+/// the variant it finds in a file the diff does not touch runs in the
+/// sandbox, is confirmed, and is in the report under the hole it is a
+/// variant of, at its file and line, in devflow's words only. It changes
+/// neither the verdict nor the gate: its hole, below `block_on`, holds
+/// nothing, and neither does it, high as it is.
+#[cfg(unix)]
+#[test]
+fn a_variant_confirmed_outside_the_diff_is_reported_under_its_hole_and_holds_nothing() {
+    let Some(yaml) = sandboxed("") else {
+        return;
+    };
+    let mut hole = tried("h1", FAILS_AS_SAID);
+    hole["severity"] = json!("low");
+    let ran = attacked(
+        &[
+            Turn::Answers(json!([hole])),
+            Turn::Answers(json!([variant("h1", TOKEN_FAILS)])),
+        ],
+        &yaml,
+    );
+    assert_eq!(ran.calls.len(), 2, "{:?}", ran.calls);
+    assert!(
+        ran.prompts[1].contains("## Confirmed by the sandbox (data)\n"),
+        "{}",
+        ran.prompts[1]
+    );
+    let report = &ran.done.report;
+    assert_eq!(ran.hypothesis(0)["status"], "confirmed");
+    let one = ran.hypothesis(1);
+    assert_eq!(one["id"], "h2", "{one:#}");
+    assert_eq!(one["status"], "confirmed", "{one:#}");
+    assert_eq!(one["verified"]["by"], "sandbox");
+    assert_eq!(one["variant_of"], "h1");
+    assert_eq!(one["outside_diff"], true);
+    assert_eq!(one["file"], ELSEWHERE);
+    assert_eq!(one["line"], 3);
+    assert_eq!(one["round"], 2);
+    assert_eq!(one["exploit"]["saved"], "exploits/h2/token.sh");
+    assert_eq!(ran.kept(&one["exploit"]["saved"]), TOKEN_FAILS);
+    assert_eq!(
+        report["feedback"],
+        json!({ "asked": 0, "rewritten": 0, "controls_named": 0, "left": 0, "dropped": 0,
+                "hunted": 1, "variants": 1 })
+    );
+    assert_eq!(report["attackers"][0]["feedback"]["variants"], 1);
+    assert_eq!(report["counts"]["confirmed"], 2);
+    assert_eq!(report["verdict"], "approve", "{report:#}");
+    assert_eq!(report["exploits"][1]["held_by"], "followed_up");
+    let gate = gate_missing(report);
+    assert!(
+        gate.iter()
+            .all(|said| !said.contains("hypothes") && !said.contains("exploit")),
+        "{gate:?}"
+    );
+
+    let known = devflow_engine::attack_report::Known::of(report);
+    let md = devflow_engine::attack_report::markdown(report, &known);
+    let listed = md
+        .split("## Same cause elsewhere\n")
+        .nth(1)
+        .expect("listed under its hole");
+    assert!(
+        listed.contains(&format!(
+            "- h1 authn at `{SENSITIVE}:1`: h2 at `{ELSEWHERE}:3`, confirmed, outside the diff.\n"
+        )),
+        "{md}"
+    );
+    let json = devflow_engine::attack_report::json_of(report, &known);
+    assert_eq!(json["hypotheses"][1]["variant_of"], "h1");
+    assert_eq!(json["hypotheses"][1]["outside_diff"], true);
+    let sarif = devflow_engine::attack_report::sarif(report, &known);
+    let at = &sarif["runs"][0]["results"][1];
+    assert_eq!(
+        at["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
+        ELSEWHERE
+    );
+    assert_eq!(at["properties"]["outsideDiff"], true, "{sarif:#}");
+    for said in [
+        "a forged token is accepted",
+        "decode never checks",
+        "anyone signs in",
+        "devflow-hole",
+    ] {
+        for (format, text) in [
+            ("md", md.as_str()),
+            ("json", &json.to_string()),
+            ("sarif", &sarif.to_string()),
+        ] {
+            assert!(
+                !text.contains(said),
+                "{format} says the attacker's {said:?}"
+            );
+        }
+    }
+    assert!(devflow_engine::attack_report::held(report, &[config::Severity::High]).is_empty());
+}
+
+/// Abuse case: a variant is taken only of a hole its own attacker had
+/// confirmed. Of two attackers, each with a hole confirmed, one that names
+/// the other's hole, one that names a hole that was never confirmed, and
+/// one whose exploit's path leads out of the repository are dropped: none
+/// runs, none is in the report, and each attacker says why.
+#[cfg(unix)]
+#[test]
+fn a_variant_of_another_attackers_hole_or_of_one_not_confirmed_is_dropped() {
+    let Some(yaml) = sandboxed(
+        "    attackers:\n      - { agent: claude, model: large }\n      - { agent: claude, model: small }\n",
+    ) else {
+        return;
+    };
+    let mut theirs = variant("h1", TOKEN_FAILS);
+    theirs["exploit"]["path"] = json!("tests/theirs.sh");
+    let mut out = variant("h2", TOKEN_FAILS);
+    out["exploit"]["path"] = json!("../../outside.sh");
+    let mut second_hole = tried("h1", FAILS_AS_SAID);
+    second_hole["file"] = json!(ELSEWHERE);
+    second_hole["title"] = json!("decode logs the signing key");
+    // Of another family than the variants at its file: none is its place.
+    second_hole["class"] = json!("secrets");
+    second_hole["exploit"]["path"] = json!("tests/decode.sh");
+    let ran = attacked(
+        &[
+            Turn::Answers(json!([tried("h1", FAILS_AS_SAID)])),
+            Turn::Answers(json!([second_hole])),
+            // The first attacker's: of the second's hole, and of none.
+            Turn::Answers(json!([
+                variant("h2", TOKEN_FAILS),
+                variant("h7", TOKEN_FAILS)
+            ])),
+            // The second's: of the first's hole, and one out of the repository.
+            Turn::Answers(json!([theirs, out])),
+        ],
+        &yaml,
+    );
+    assert_eq!(ran.calls.len(), 4, "{:?}", ran.calls);
+    let report = &ran.done.report;
+    let hypotheses = report["hypotheses"].as_array().expect("list");
+    assert_eq!(hypotheses.len(), 2, "{report:#}");
+    assert!(hypotheses.iter().all(|one| one.get("variant_of").is_none()));
+    assert_eq!(report["feedback"]["hunted"], 2);
+    assert_eq!(report["feedback"]["variants"], 0);
+    assert_eq!(report["feedback"]["dropped"], 4);
+    for at in 0..2 {
+        let why = report["attackers"][at]["feedback"]["dropped_why"]
+            .as_array()
+            .expect("why");
+        assert_eq!(why.len(), 2, "{why:#?}");
+    }
+    let why = report["attackers"][0]["feedback"]["dropped_why"].to_string();
+    assert!(
+        why.contains("not a hole this attacker had confirmed"),
+        "{why}"
+    );
+    let why = report["attackers"][1]["feedback"]["dropped_why"].to_string();
+    assert!(
+        why.contains("not a hole this attacker had confirmed"),
+        "{why}"
+    );
+    assert!(why.contains("is not a path in the repository"), "{why}");
+    let written = names_under(&ran.root);
+    assert!(
+        !written
+            .iter()
+            .any(|name| name == "outside.sh" || name == "theirs.sh"),
+        "{written:?}"
+    );
+}
+
+/// A confirmed variant outside the diff holds nothing at the gate: neither
+/// for the proof it does not have, nor for an environment that stopped
+/// another; the verdict does not change for them. The same variants in the
+/// diff hold the item as any hypothesis does.
+#[test]
+fn a_confirmed_variant_outside_the_diff_does_not_hold_the_item_at_the_gate() {
+    let hole = json!({ "id": "h1", "status": "confirmed", "severity": "low", "class": "authn",
+        "file": SENSITIVE, "line": 1, "title": "a forged cookie is accepted",
+        "verified": { "by": "sandbox", "result": "confirmed" },
+        "exploit": { "test": "forged-cookie" } });
+    let confirmed = json!({ "id": "h2", "status": "confirmed", "severity": "critical",
+        "class": "authn", "file": ELSEWHERE, "line": 3, "title": "a forged token is accepted",
+        "variant_of": "h1", "outside_diff": true,
+        "verified": { "by": "sandbox", "result": "confirmed" },
+        "exploit": { "test": "forged-token" } });
+    let stopped = json!({ "id": "h3", "status": "tried", "severity": "high", "class": "authn",
+        "file": ELSEWHERE, "line": 9, "title": "a forged key is accepted",
+        "variant_of": "h1", "outside_diff": true, "exploit": { "test": "forged-key" },
+        "ran": { "result": "not_run", "reason": "env_error: its environment failed",
+                 "env_error": "cannot find crate `jwt`" } });
+    let block_on = [config::Severity::Critical, config::Severity::High];
+    let mut report = json!({ "mode": "item", "hypotheses": [hole, confirmed, stopped] });
+    devflow_engine::attack::settled(&mut report, &block_on);
+    assert_eq!(report["verdict"], "approve", "{report:#}");
+    assert_eq!(report["counts"]["env_held"], 0);
+    let gate = gate_missing(&report);
+    assert!(
+        gate.iter().all(|said| !said.contains("hypothes")),
+        "{gate:?}"
+    );
+
+    let mut inside = report.clone();
+    for one in inside["hypotheses"].as_array_mut().expect("list") {
+        one["outside_diff"] = json!(false);
+    }
+    devflow_engine::attack::settled(&mut inside, &block_on);
+    assert_eq!(inside["verdict"], "request_changes");
+    let gate = gate_missing(&inside);
+    assert!(
+        gate.iter().any(|said| said.contains("no proof")),
+        "{gate:?}"
+    );
+    assert!(
+        gate.iter().any(|said| said.contains("could not run")),
+        "{gate:?}"
+    );
 }

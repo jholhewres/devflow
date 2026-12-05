@@ -54,7 +54,11 @@ printed, as data. It rewrites an exploit that was wrong, which runs again
 names the control that stopped it, or leaves it. The answer's `feedback`
 counts them. A green run with no control named, or one that names no file
 at HEAD, is not reproduced (`refutation: run`): the next attack is told to
-try it another way, and it is never refuted before. A second turn that fails or refuses leaves the first round as
+try it another way, and it is never refuted before. In the same turn an
+attacker whose hole the sandbox confirmed hunts it across the repository:
+each variant it finds of the same cause elsewhere names the hole
+(`variant_of`), runs like any exploit, and says whether it is
+`outside_diff`. A second turn that fails or refuses leaves the first round as
 it was; `stages.attack.feedback: off` switches it off.
 
 The call may first ask the person, through your client, what the attack
@@ -159,6 +163,7 @@ What a confirmed hypothesis holds depends on who ran its exploit:
 | the session (`verified`) | whatever its severity | its exploit test green in the newest evidence, from then on |
 | the sandbox, severity in `review.block_on` | yes | its proof: red at its base, green at HEAD |
 | the sandbox, below `block_on` | no: followed up | nothing in this [[item]] |
+| the sandbox, a variant outside the diff (`outside_diff`) | no, at any severity: followed up apart | nothing in this [[item]] |
 
 A refuted hypothesis and one not run are followed up, never fixed in this
 [[item.]]

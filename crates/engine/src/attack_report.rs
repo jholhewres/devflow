@@ -928,6 +928,10 @@ fn shown(one: &Value, known: &Known) -> Value {
         "control_not_at_head": (refutation == "run" && one["control_said"].is_string()).then_some(true),
         "round": if one["round"] == 2 { 2 } else { 1 },
         "tries": (!tries.is_empty()).then_some(tries),
+        // A variant of a confirmed hole, and whether its file is outside the
+        // diff: then it is followed up apart, and holds nothing.
+        "variant_of": variant_of(one),
+        "outside_diff": (!variant_of(one).is_null()).then(|| crate::attack::outside_diff(one)),
         "severity": one_of(&one["severity"], &SEVERITIES),
         "estimated_severity": one_of(&one["estimated_severity"], &SEVERITIES),
         "class": class, "class_said": class_said(&one["class_said"], &class),
@@ -951,9 +955,16 @@ fn shown(one: &Value, known: &Known) -> Value {
     })
 }
 
+/// The hole a hypothesis is a variant of, by its id.
+fn variant_of(one: &Value) -> Value {
+    id_of(&one["variant_of"])
+}
+
 /// Each confirmed hypothesis with an exploit test, and what holds it: the
 /// session's run (`evidence`, green from then on) or the sandbox's proof
-/// (`proof`). The test's name is the attack's own words, kept in attack.json.
+/// (`proof`), and nothing of the item's for a variant outside the diff
+/// (`followed_up`). The test's name is the attack's own words, kept in
+/// attack.json.
 fn exploits_shown(report: &Value, known: &Known) -> Vec<Value> {
     report["hypotheses"]
         .as_array()
@@ -962,7 +973,11 @@ fn exploits_shown(report: &Value, known: &Known) -> Vec<Value> {
         .filter(|one| one["status"] == "confirmed" && one["exploit"]["test"].is_string())
         .map(|one| {
             let by = one_of(&one["verified"]["by"], &["sandbox", "session"]);
-            let held_by = if by == "sandbox" { "proof" } else { "evidence" };
+            let held_by = match (crate::attack::outside_diff(one), by == "sandbox") {
+                (true, _) => "followed_up",
+                (false, true) => "proof",
+                (false, false) => "evidence",
+            };
             json!({
                 "id": id_of(&one["id"]), "file": repo_path(&one["file"], known),
                 "line": one["line"].as_u64(), "verified_by": by, "held_by": held_by,
@@ -1287,7 +1302,11 @@ fn feedback_shown(feedback: &Value) -> Value {
     if !feedback.is_object() {
         return Value::Null;
     }
-    let keys = ["asked", "rewritten", "controls_named", "left", "dropped"];
+    let mut keys = vec!["asked", "rewritten", "controls_named", "left", "dropped"];
+    // The hunt for variants, when one was asked.
+    if feedback["hunted"].is_u64() {
+        keys.extend(["hunted", "variants"]);
+    }
     Value::Object(
         keys.iter()
             .map(|key| ((*key).to_owned(), json!(feedback[*key].as_u64())))
@@ -1408,6 +1427,50 @@ fn not_reproduced_lines(shown: &[Value]) -> String {
                 cell(&one["estimated_severity"]),
                 not_reproduced_why(one),
             )
+        })
+        .collect()
+}
+
+/// Each confirmed hole that variants were found of, one line each: its id,
+/// class and place, then each variant by its id, place and how it ended,
+/// and whether it is outside the diff.
+fn elsewhere_lines(shown: &[Value]) -> String {
+    shown
+        .iter()
+        .filter(|hole| hole["id"].is_string())
+        .filter_map(|hole| {
+            let each: Vec<String> = shown
+                .iter()
+                .filter(|one| one["variant_of"] == hole["id"])
+                .map(|one| {
+                    let ended = match text(one, "status") {
+                        "refuted" if one["refutation"] == "run" => "not reproduced",
+                        "" => LEFT_OUT,
+                        status => status,
+                    };
+                    let place = if one["outside_diff"] == true {
+                        "outside the diff"
+                    } else {
+                        "in the diff"
+                    };
+                    format!(
+                        "{} at `{}:{}`, {ended}, {place}",
+                        cell(&one["id"]),
+                        cell(&one["file"]),
+                        one["line"].as_u64().unwrap_or(1)
+                    )
+                })
+                .collect();
+            (!each.is_empty()).then(|| {
+                format!(
+                    "- {} {} at `{}:{}`: {}.\n",
+                    cell(&hole["id"]),
+                    cell(&hole["class"]),
+                    cell(&hole["file"]),
+                    hole["line"].as_u64().unwrap_or(1),
+                    each.join("; ")
+                )
+            })
         })
         .collect()
 }
@@ -1697,6 +1760,11 @@ pub fn markdown(report: &Value, known: &Known) -> String {
         out.push_str("\n### Merged in this run\n\nAnother attacker's hypothesis at the same place, or one an attacker named again of a hole run again: each by the number its attacker gave it, not this report's ids.\n\n");
         out.push_str(&here);
     }
+    let elsewhere = elsewhere_lines(&shown);
+    if !elsewhere.is_empty() {
+        out.push_str("\n## Same cause elsewhere\n\nVariants of a confirmed hole its attacker found at other places, each run in the sandbox like any exploit. One outside the diff is followed up apart: confirmed, it holds nothing of this item. One in the diff holds as any.\n\n");
+        out.push_str(&elsewhere);
+    }
     let not_reproduced = not_reproduced_lines(&shown);
     if !not_reproduced.is_empty() {
         out.push_str("\n## Not reproduced\n\nRefuted by a green run of its exploit alone, no control that stops it named: the run did not show the hole, which may still be there. The next attack may try each again.\n\n");
@@ -1751,14 +1819,27 @@ pub fn sarif(report: &Value, known: &Known) -> Value {
         .filter(|one| one["status"] == "confirmed")
         .map(|one| {
             let class = text(&one, "class");
+            // A variant outside the diff is said so: followed up apart.
+            let elsewhere = match (one["outside_diff"] == true, one["variant_of"].as_str()) {
+                (true, Some(of)) => format!(
+                    ", a variant of {of} outside the diff: followed up apart, it holds nothing of this item"
+                ),
+                _ => String::new(),
+            };
+            let mut properties =
+                json!({ "severity": one["severity"], "verifiedBy": one["verified_by"] });
+            if one["variant_of"].is_string() {
+                properties["variantOf"] = one["variant_of"].clone();
+                properties["outsideDiff"] = one["outside_diff"].clone();
+            }
             json!({
                 "ruleId": format!("attack/{class}"),
                 "level": level(text(&one, "severity")),
                 "message": { "text": format!(
-                    "{class}: confirmed by an exploit test. {}", text(&one, "impact")
+                    "{class}: confirmed by an exploit test{elsewhere}. {}", text(&one, "impact")
                 ) },
                 "locations": location(&one),
-                "properties": { "severity": one["severity"], "verifiedBy": one["verified_by"] },
+                "properties": properties,
             })
         })
         .collect();
@@ -2003,11 +2084,11 @@ pub fn drafts(report: &Value, known: &Known) -> Vec<Value> {
 }
 
 /// The confirmed hypotheses whose severity is in `block_on`, as [`shown`]:
-/// what fails a CI run.
+/// what fails a CI run. A variant outside the diff is followed up apart.
 pub fn held(report: &Value, block_on: &[crate::config::Severity]) -> Vec<Value> {
     hypotheses(report, &Known::of(report))
         .into_iter()
-        .filter(|one| one["status"] == "confirmed")
+        .filter(|one| one["status"] == "confirmed" && one["outside_diff"] != true)
         .filter(|one| {
             crate::findings::severity_of(text(one, "severity"))
                 .is_some_and(|severity| block_on.contains(&severity))

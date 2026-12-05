@@ -1343,3 +1343,92 @@ fn a_hypothesis_not_reproduced_is_listed_apart_with_its_estimate() {
         Value::Null
     );
 }
+
+/// A variant an attacker found of a confirmed hole is listed under that
+/// hole, "Same cause elsewhere", by its id, file and line and how it ended,
+/// in devflow's words only, saying whether it is outside the diff; the JSON
+/// names its `variant_of` and `outside_diff`, the SARIF puts it at its
+/// place with properties that say so, and one outside the diff fails no
+/// release range.
+#[test]
+fn a_variant_is_listed_under_its_hole_in_devflows_words() {
+    let mut report = report();
+    report["in_repo"] = json!(["src/fetch.ts", "src/b.ts", "src/proxy.ts", "src/hook.ts"]);
+    let variant = |id: &str, status: &str, file: &str, line: u64, outside: bool| {
+        json!({ "id": id, "status": status, "severity": "critical", "class": "ssrf",
+            "file": file, "line": line, "title": SAID[9], "reason": SAID[0], "impact": SAID[1],
+            "fix": SAID[2], "variant_of": "h1", "outside_diff": outside, "round": 2,
+            "cause": "hand-kept-blocklist", "verified": { "by": "sandbox" },
+            "exploit": { "test": SAID[3], "saved": format!("exploits/{id}/a.test.ts") } })
+    };
+    let list = report["hypotheses"].as_array_mut().expect("list");
+    list.push(variant("h3", "confirmed", "src/proxy.ts", 12, true));
+    list.push(variant("h4", "tried", "src/hook.ts", 7, true));
+    list.push(variant("h5", "confirmed", "src/fetch.ts", 80, false));
+    let known = Known::of(&report);
+    let shown = json_of(&report, &known);
+    let three = &shown["hypotheses"][2];
+    assert_eq!(three["variant_of"], "h1", "{shown:#}");
+    assert_eq!(three["outside_diff"], true);
+    assert_eq!(shown["hypotheses"][4]["outside_diff"], false);
+    assert_eq!(shown["hypotheses"][0]["variant_of"], Value::Null);
+    assert_eq!(shown["hypotheses"][0]["outside_diff"], Value::Null);
+
+    let md = markdown(&report, &known);
+    let apart = md
+        .split("## Same cause elsewhere\n")
+        .nth(1)
+        .expect("listed apart")
+        .split(['#', '|'])
+        .next()
+        .unwrap_or_default();
+    assert!(
+        apart.contains(
+            "- h1 ssrf at `src/fetch.ts:45`: h3 at `src/proxy.ts:12`, confirmed, outside the diff; h4 at `src/hook.ts:7`, tried, outside the diff; h5 at `src/fetch.ts:80`, confirmed, in the diff.\n"
+        ),
+        "{md}"
+    );
+    assert!(apart.contains("holds nothing of this item"), "{apart}");
+
+    let sarif = sarif(&report, &known);
+    let results = sarif["runs"][0]["results"].as_array().expect("results");
+    let elsewhere = results
+        .iter()
+        .find(|one| {
+            one["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == "src/proxy.ts"
+        })
+        .expect("at its place");
+    assert_eq!(
+        elsewhere["locations"][0]["physicalLocation"]["region"]["startLine"],
+        12
+    );
+    assert_eq!(elsewhere["properties"]["variantOf"], "h1");
+    assert_eq!(elsewhere["properties"]["outsideDiff"], true);
+    assert!(
+        text(&elsewhere["message"], "text").contains("outside the diff"),
+        "{elsewhere:#}"
+    );
+
+    let block_on = [
+        crate::config::Severity::Critical,
+        crate::config::Severity::High,
+    ];
+    let ids: Vec<Value> = held(&report, &block_on)
+        .iter()
+        .map(|one| one["id"].clone())
+        .collect();
+    assert_eq!(
+        ids,
+        [json!("h1"), json!("h5")],
+        "one outside the diff holds nothing"
+    );
+
+    let json_text = shown.to_string();
+    let sarif_text = sarif.to_string();
+    for leak in LEAKS {
+        assert!(
+            !md.contains(leak) && !json_text.contains(leak) && !sarif_text.contains(leak),
+            "{leak}"
+        );
+    }
+}

@@ -643,13 +643,15 @@ fn could_not_run(looked: &Looked, report: &Value, missing: &mut Vec<String>) {
 }
 
 /// Each hypothesis the sandbox confirmed, closed only by its proof: red at
-/// its base, green at HEAD, and no older than the last change.
+/// its base, green at HEAD, and no older than the last change. A variant
+/// found outside the diff is followed up apart, and needs none.
 fn proofs(looked: &Looked, report: &Value, missing: &mut Vec<String>) {
     let block_on = &looked.config.review.block_on;
     // Every one is checked; the messages name the first few.
     let open: Vec<String> = list(report, "hypotheses")
         .iter()
         .filter(|one| word(one, "status") == "confirmed" && crate::attack::by_sandbox(one))
+        .filter(|one| !crate::attack::outside_diff(one))
         .filter(|one| {
             crate::findings::severity_of(word(one, "severity"))
                 .is_some_and(|severity| block_on.contains(&severity))

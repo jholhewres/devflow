@@ -275,7 +275,8 @@ would resolve inside the checkout before it makes any folder of it.
 An attacker writes its exploits blind: it runs nothing. So once the sandbox
 ran them, each attacker whose exploit was not confirmed there (it passed,
 it went red another way than it said, or its environment or build stopped
-it) is given one more turn, on the same agent and model: the same packet
+it), or whose hole the sandbox confirmed (see "Same cause elsewhere"), is
+given one more turn, on the same agent and model: the same packet
 and persona, then each of those hypotheses with its exploit as written,
 how its run ended in devflow's words, and the end of what the run printed.
 What a run printed is the output of the code under test, so it is given as
@@ -306,8 +307,8 @@ reads no status from it. The attacker answers each one way of three:
 - **leave it**: it stays as its run left it.
 
 Nothing else of a hypothesis changes, and no new hypothesis is taken in
-this turn: an answer for one the attacker was not shown is dropped, and
-counted. A hypothesis several attackers found is shown only to the one
+this turn but a variant of a hole the attacker confirmed: an answer for one
+the attacker was not shown is dropped, and counted. A hypothesis several attackers found is shown only to the one
 whose exploit ran. There is one second turn, never a third. With no sandbox
 (the session runs the exploits) there is none: what the session's runs show
 is its own to act on. An attacker that fails, refuses or runs out of budget
@@ -321,17 +322,55 @@ turn apart under `feedback`: its `result` (`answered` or `not_run`, with
 why), how many it was `asked` of, why each answer dropped was
 (`dropped_why`), and its cost and time, which are also added to the
 attacker's own.
-`stages.attack.feedback: off` switches the second turn off:
+`stages.attack.feedback: off` switches the second turn off, the hunt for
+variants with it:
 
 ```sh
 devflow config set stages.attack.feedback off
 ```
+
+### Same cause elsewhere
+
+A hole the sandbox confirmed is rarely the only one: the same unchecked
+call or hand-kept list is often used elsewhere. So the second turn also
+lists to each attacker the holes of its own the sandbox confirmed, by id,
+title, file, line, class, cause and root, as data, and asks it to look for
+the same cause at the same kind of place elsewhere in the repository,
+outside the diff. Each variant it finds is a new hypothesis with an
+exploit, naming the hole in `variant_of` and keeping its cause.
+
+devflow takes a variant only of a hole that attacker had confirmed in the
+first round (one of another attacker's, or of a hole not confirmed, is
+dropped and counted), read as a first answer is: its file and its
+exploit's path inside the repository, its file at HEAD, and its words held
+as a rewritten exploit's are. One at a place a hypothesis of the run
+already holds is dropped, and a run takes at most 10. Each is numbered
+after the run's hypotheses (`round: 2`) and runs in the sandbox like any
+exploit.
+
+A variant in a file the diff touches is an ordinary hypothesis that names
+its hole, and holds the item as any does. One outside the diff says
+`outside_diff: true`: the item did not bring it, so it is reported and
+followed up apart, and never holds the item. Confirmed, it does not change
+the verdict, needs no proof at the gate, is no exploit the item must keep
+green, fails no `devflow attack` CI run, and is not run again or carried
+by the item's next attack; stopped by its environment, it holds nothing
+either. The reports list each variant under its hole ("Same cause
+elsewhere": its id, file and line, how it ended, and whether it is outside
+the diff), attack-report.json gives each hypothesis `variant_of` and
+`outside_diff`, and the SARIF puts a confirmed one at its place with
+`variantOf` and `outsideDiff` properties. attack.json's `exploits` says
+such a one is `held_by: followed_up`.
+
+attack.json's `feedback` then also counts the holes `hunted` and the
+`variants` taken in; each attacker's `feedback` says its own.
 
 ## How to read the hypotheses
 
 | Status | Means | Effect |
 |---|---|---|
 | `confirmed` | the exploit test failed as the hypothesis said, in the sandbox or in the session's recorded run | holds the item when its severity is in `block_on`, until proven; its test must then stay green |
+| `confirmed`, `outside_diff: true` | a variant of a confirmed hole, found outside the diff, its exploit red as it said | holds nothing: reported under its hole and followed up apart |
 | `refuted` | the exploit ran and the hole is not there, or the attacker found the control that stops it | holds nothing; not tried again while no code in its path changed (`refuted_before`) |
 | `refuted`, `refutation: run` | not reproduced: the exploit ran green and no control that stops it was named | holds nothing, its severity at `info` with its estimate apart; listed to the next attack under "Not reproduced before", to try another way, never as refuted before |
 | `tried` | an exploit test is written but no sandbox ran it, with why | followed up: the session runs it and records it with `run` and `verified` |
