@@ -8,6 +8,8 @@
 //! never holding the item. `stages.attack.feedback: off` switches the
 //! second turn off.
 
+mod common;
+
 use devflow_engine::config::{self, Config};
 use devflow_engine::gate::{checked, Looked, Run};
 use serde_json::{json, Value};
@@ -130,7 +132,6 @@ impl Attacked {
 /// an answer for fails.
 #[cfg(unix)]
 fn fake_claude(bin: &std::path::Path, turns: &[Turn]) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     for (at, turn) in turns.iter().enumerate() {
         let said = match turn {
             Turn::Answers(hypotheses) => {
@@ -147,15 +148,10 @@ fn fake_claude(bin: &std::path::Path, turns: &[Turn]) -> std::path::PathBuf {
         .expect("answer");
     }
     let script = bin.join("claude");
-    std::fs::write(
-        &script,
-        format!(
+    common::written_apart(&script, &format!(
             "#!/bin/sh\nn=$(($(cat '{0}/count' 2>/dev/null || echo 0) + 1))\necho \"$n\" > '{0}/count'\ncat > \"{0}/prompt-$n.txt\"\necho \"$*\" >> '{0}/calls'\nif [ -f \"{0}/answer-$n.json\" ]; then cat \"{0}/answer-$n.json\"; else echo 'the model is overloaded' >&2; exit 3; fi\n",
             bin.display()
-        ),
-    )
-    .expect("script");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        ));
     script
 }
 

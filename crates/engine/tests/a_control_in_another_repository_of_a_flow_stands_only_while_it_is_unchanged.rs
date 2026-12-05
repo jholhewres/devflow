@@ -9,6 +9,8 @@
 
 #![cfg(unix)]
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -50,7 +52,6 @@ struct World {
 }
 
 fn world() -> World {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("dir");
     let root = dir.path().canonicalize().expect("root");
     for (repo, files) in [
@@ -104,15 +105,10 @@ fn world() -> World {
     let bin = root.join("bin");
     std::fs::create_dir_all(&bin).expect("bin");
     let script = bin.join("claude");
-    std::fs::write(
-        &script,
-        format!(
+    common::written_apart(&script, &format!(
             "#!/bin/sh\nn=$(($(cat '{0}/count' 2>/dev/null || echo 0) + 1))\necho \"$n\" > '{0}/count'\ncat > \"{0}/prompt-$n.txt\"\nif [ -f \"{0}/answer-$n.json\" ]; then cat \"{0}/answer-$n.json\"; else echo 'the model is overloaded' >&2; exit 3; fi\n",
             bin.display()
-        ),
-    )
-    .expect("script");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        ));
     World {
         _dir: dir,
         worker: root.join("worker"),

@@ -6,6 +6,8 @@
 //! proof. A turn that fails or refuses leaves the proof as it stood.
 //! `stages.attack.bypass: off` switches it off.
 
+mod common;
+
 use devflow_engine::config::{self, Config};
 use serde_json::json;
 
@@ -153,7 +155,6 @@ struct Proved {
 /// kept; any call past the first fails.
 #[cfg(unix)]
 fn fake_claude(bin: &std::path::Path, turn: &Turn) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let said = match turn {
         Turn::Answers(hypotheses) => {
             Some(json!({ "version": 1, "hypotheses": hypotheses }).to_string())
@@ -166,15 +167,10 @@ fn fake_claude(bin: &std::path::Path, turn: &Turn) -> std::path::PathBuf {
         std::fs::write(bin.join("answer-1.json"), envelope.to_string()).expect("answer");
     }
     let script = bin.join("claude");
-    std::fs::write(
-        &script,
-        format!(
+    common::written_apart(&script, &format!(
             "#!/bin/sh\nn=$(($(cat '{0}/count' 2>/dev/null || echo 0) + 1))\necho \"$n\" > '{0}/count'\ncat > \"{0}/prompt-$n.txt\"\necho \"$*\" >> '{0}/calls'\nif [ -f \"{0}/answer-$n.json\" ]; then cat \"{0}/answer-$n.json\"; else echo 'the model is overloaded' >&2; exit 3; fi\n",
             bin.display()
-        ),
-    )
-    .expect("script");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        ));
     script
 }
 
@@ -632,20 +628,17 @@ const SESSION_RUNS: &str = "version: 1\nstages:\n  attack: { run: sensitive, tes
 /// A Claude Code that answers `hypotheses`, keeping the prompt it read.
 #[cfg(unix)]
 fn answering(dir: &std::path::Path, hypotheses: &Value) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let answer = json!({ "version": 1, "hypotheses": hypotheses });
     let envelope = json!({ "type": "result", "result": answer.to_string(), "total_cost_usd": 0.1 });
     std::fs::write(dir.join("answer.json"), envelope.to_string()).expect("answer");
     let script = dir.join("claude");
-    std::fs::write(
+    common::written_apart(
         &script,
-        format!(
+        &format!(
             "#!/bin/sh\ncat > '{0}/prompt.txt'\ncat '{0}/answer.json'\n",
             dir.display()
         ),
-    )
-    .expect("script");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    );
     script
 }
 

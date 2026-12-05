@@ -5,6 +5,8 @@
 //! settled so it covers the rest.
 #![cfg(unix)]
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -32,19 +34,16 @@ fn git(repo: &Path, args: &[&str]) -> String {
 }
 
 fn fake_claude(dir: &Path, answer: &Value) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let envelope = json!({ "type": "result", "result": answer.to_string(), "total_cost_usd": 0.1 });
     std::fs::write(dir.join("answer.json"), envelope.to_string()).expect("answer");
     let script = dir.join("claude");
-    std::fs::write(
+    common::written_apart(
         &script,
-        format!(
+        &format!(
             "#!/bin/sh\ncat > '{0}/prompt.txt'\ncat '{0}/answer.json'\n",
             dir.display()
         ),
-    )
-    .expect("script");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    );
     script
 }
 

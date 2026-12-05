@@ -4,6 +4,8 @@
 //! gate holds an item it is due on until it ran and what it confirmed is
 //! shut.
 
+mod common;
+
 use devflow_engine::config::{self, AttackRun, Config};
 use devflow_engine::gate::{checked, Looked, Run};
 use devflow_engine::{attack, models, Dialect};
@@ -131,20 +133,17 @@ fn the_attack_is_due_by_its_run_and_the_review_reads_no_attack() {
 /// A Claude Code that answers with `answer`, in its envelope.
 #[cfg(unix)]
 fn fake_claude(dir: &std::path::Path, answer: &Value) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let envelope =
         json!({ "type": "result", "result": answer.to_string(), "total_cost_usd": 0.42 });
     std::fs::write(dir.join("answer.json"), envelope.to_string()).expect("answer");
     let script = dir.join("claude");
-    std::fs::write(
+    common::written_apart(
         &script,
-        format!(
+        &format!(
             "#!/bin/sh\ncat > '{0}/prompt.txt'\ncat '{0}/answer.json'\n",
             dir.display()
         ),
-    )
-    .expect("script");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    );
     script
 }
 
@@ -1501,7 +1500,6 @@ fn the_attacks_packet_reads_criteria_under_the_projects_headings() {
 #[cfg(unix)]
 #[test]
 fn declared_attackers_are_consolidated_and_a_failed_one_is_not_replaced() {
-    use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, SystemTime};
     let said = parsed("version: 1\nstages:\n  attack:\n    run: per-item\n    attackers:\n      - agent: claude\n        model: large\n      - agent: claude\n        model: small\n      - agent: codex\n");
     assert_eq!(said.stages.attack.attackers.len(), 3);
@@ -1544,15 +1542,10 @@ fn declared_attackers_are_consolidated_and_a_failed_one_is_not_replaced() {
     std::fs::write(bin.join("large.json"), large).expect("large");
     std::fs::write(bin.join("small.json"), small).expect("small");
     let script = bin.join("claude");
-    std::fs::write(
-        &script,
-        format!(
+    common::written_apart(&script, &format!(
             "#!/bin/sh\ncat > /dev/null\necho \"$*\" >> '{0}/calls'\ncase \"$*\" in *sonnet*) cat '{0}/small.json';; *) cat '{0}/large.json';; esac\n",
             bin.display()
-        ),
-    )
-    .expect("script");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        ));
     let reach = move |agent: config::Agent| -> Result<String, String> {
         match agent {
             config::Agent::Claude => Ok(script.display().to_string()),

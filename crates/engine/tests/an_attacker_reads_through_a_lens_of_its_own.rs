@@ -2,6 +2,8 @@
 //! before what it is asked. One with none is asked as before. attack.json
 //! names each attacker's lens beside what it found.
 
+mod common;
+
 use devflow_engine::attack;
 use devflow_engine::config::{self, Lens};
 use serde_json::{json, Value};
@@ -22,20 +24,14 @@ fn git(repo: &std::path::Path, args: &[&str]) {
 /// hypotheses.
 #[cfg(unix)]
 fn fake_claude(bin: &std::path::Path) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let said = json!({ "version": 1, "hypotheses": [] }).to_string();
     let envelope = json!({ "type": "result", "result": said, "total_cost_usd": 0.42 });
     std::fs::write(bin.join("answer.json"), envelope.to_string()).expect("answer");
     let script = bin.join("claude");
-    std::fs::write(
-        &script,
-        format!(
+    common::written_apart(&script, &format!(
             "#!/bin/sh\nn=$(($(cat '{0}/count' 2>/dev/null || echo 0) + 1))\necho \"$n\" > '{0}/count'\ncat > \"{0}/prompt-$n.txt\"\ncat '{0}/answer.json'\n",
             bin.display()
-        ),
-    )
-    .expect("script");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        ));
     script
 }
 

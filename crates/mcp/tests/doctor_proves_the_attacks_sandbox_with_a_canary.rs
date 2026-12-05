@@ -6,6 +6,8 @@
 //! exploits, and does not fail. The checkout is never written.
 #![cfg(unix)]
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -83,12 +85,10 @@ fn switch(dir: &Path, root: &Path, on: bool) {
 
 /// A stand-in for docker, first on `PATH`, whose run is `script`.
 fn docker(dir: &Path, script: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let docker = bin.join("docker");
-    std::fs::write(&docker, format!("#!/bin/sh\n{script}\n")).unwrap();
-    std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::written_apart(&docker, &format!("#!/bin/sh\n{script}\n"));
     bin
 }
 

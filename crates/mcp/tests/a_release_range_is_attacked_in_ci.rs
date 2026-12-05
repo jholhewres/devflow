@@ -2,6 +2,8 @@
 //! runs it. SARIF and JUnit are written, a hypothesis no sandbox ran is
 //! warned of, and an older devflow.yaml's budget holds nothing.
 
+mod common;
+
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -19,21 +21,18 @@ fn git(repo: &Path, args: &[&str]) {
 
 #[cfg(unix)]
 fn fake_claude(bin: &Path, answer: &serde_json::Value) {
-    use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(bin).unwrap();
     let envelope = json!({ "type": "result", "result": answer.to_string(), "total_cost_usd": 0.5 });
     std::fs::write(bin.join("answer.json"), envelope.to_string()).unwrap();
     let script = bin.join("claude");
-    std::fs::write(
+    common::written_apart(
         &script,
-        format!(
+        &format!(
             "#!/bin/sh\ncat > /dev/null\ntouch '{}/asked'\ncat '{}/answer.json'\n",
             bin.display(),
             bin.display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
 }
 
 /// A project with two commits whose attack stage runs on releases, its

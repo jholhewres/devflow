@@ -27,20 +27,17 @@ fn git(repo: &Path, args: &[&str]) -> String {
 /// An agent CLI that keeps the prompt it read, says it was called, and
 /// answers `answer`.
 fn fake_claude(bin: &Path, answer: &Value) {
-    use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(bin).unwrap();
     let envelope = json!({ "type": "result", "result": answer.to_string(), "total_cost_usd": 0.5 });
     std::fs::write(bin.join("answer.json"), envelope.to_string()).unwrap();
     let script = bin.join("claude");
-    std::fs::write(
+    common::written_apart(
         &script,
-        format!(
+        &format!(
             "#!/bin/sh\ncat > '{0}/prompt.txt'\ntouch '{0}/called'\ncat '{0}/answer.json'\n",
             bin.display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
 }
 
 fn hole() -> Value {

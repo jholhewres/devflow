@@ -6,6 +6,8 @@
 //! control counts only when it names a file of the checkout at HEAD.
 #![cfg(unix)]
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -33,20 +35,17 @@ fn git(repo: &Path, args: &[&str]) -> String {
 
 /// A Claude Code that answers `hypotheses`, keeping the prompt it read.
 fn fake_claude(dir: &Path, hypotheses: &Value) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let answer = json!({ "version": 1, "hypotheses": hypotheses });
     let envelope = json!({ "type": "result", "result": answer.to_string(), "total_cost_usd": 0.1 });
     std::fs::write(dir.join("answer.json"), envelope.to_string()).expect("answer");
     let script = dir.join("claude");
-    std::fs::write(
+    common::written_apart(
         &script,
-        format!(
+        &format!(
             "#!/bin/sh\ncat > '{0}/prompt.txt'\ncat '{0}/answer.json'\n",
             dir.display()
         ),
-    )
-    .expect("script");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    );
     script
 }
 

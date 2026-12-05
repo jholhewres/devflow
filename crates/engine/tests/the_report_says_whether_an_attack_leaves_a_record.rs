@@ -6,6 +6,8 @@
 
 #![cfg(unix)]
 
+mod common;
+
 use devflow_engine::config::{self, Config};
 use devflow_engine::{attack, attack_report, Dialect};
 use serde_json::{json, Value};
@@ -27,19 +29,16 @@ fn git(repo: &std::path::Path, args: &[&str]) {
 
 /// A Claude Code that answers with `answer`, in its envelope.
 fn fake_claude(dir: &std::path::Path, answer: &Value) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let envelope = json!({ "type": "result", "result": answer.to_string(), "total_cost_usd": 0.1 });
     std::fs::write(dir.join("answer.json"), envelope.to_string()).expect("answer");
     let script = dir.join("claude");
-    std::fs::write(
+    common::written_apart(
         &script,
-        format!(
+        &format!(
             "#!/bin/sh\ncat > /dev/null\ncat '{}/answer.json'\n",
             dir.display()
         ),
-    )
-    .expect("script");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    );
     script
 }
 

@@ -3,6 +3,8 @@
 //! containers, so they run only where `DEVFLOW_STACK_IMAGE` names an image
 //! with `redis-cli` (`redis:7-alpine`), in a throwaway isolated container.
 
+mod common;
+
 use std::process::Command;
 
 use devflow_engine::stack;
@@ -183,7 +185,6 @@ fn git(root: &std::path::Path, args: &[&str]) -> String {
 #[cfg(unix)]
 #[test]
 fn an_exploit_that_wants_a_target_runs_against_the_stack() {
-    use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, SystemTime};
     let Some(image) = image() else { return };
     let dir = tempfile::tempdir().expect("dir");
@@ -219,15 +220,13 @@ fn an_exploit_that_wants_a_target_runs_against_the_stack() {
     let envelope = serde_json::json!({ "type": "result", "result": answer.to_string(), "total_cost_usd": 0.1 });
     std::fs::write(bin.join("answer.json"), envelope.to_string()).expect("answer");
     let script = bin.join("claude");
-    std::fs::write(
+    common::written_apart(
         &script,
-        format!(
+        &format!(
             "#!/bin/sh\ncat > /dev/null\ncat '{}/answer.json'\n",
             bin.display()
         ),
-    )
-    .expect("script");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    );
     let up = stack::up(
         &docker(),
         &root,

@@ -13,19 +13,31 @@ use serde_json::{json, Value};
 /// vault beside the case and answers where, as `attack --range` does.
 #[cfg(unix)]
 fn stand_in(dir: &Path, report: &Value) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     std::fs::write(dir.join("report.json"), report.to_string()).unwrap();
     let script = dir.join("devflow");
-    std::fs::write(
-        &script,
-        format!(
+    written_apart(&script, &format!(
             "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'devflow 0.7.6'; exit 0; fi\nmkdir -p vault && cp '{}' vault/attack.json\nprintf '{{\"run\": \"r1\", \"vault\": \"%s/vault\"}}\\n' \"$PWD\"\nexit 1\n",
             dir.join("report.json").display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        ));
     script
+}
+
+/// A script written by a child process: a file this process held open for
+/// writing is inherited by whatever another test forks meanwhile, and
+/// running it then fails with "text file busy".
+#[cfg(unix)]
+fn written_apart(path: &Path, text: &str) {
+    let done = Command::new("sh")
+        .args([
+            "-c",
+            "printf '%s' \"$1\" > \"$2\" && chmod 755 \"$2\"",
+            "sh",
+            text,
+        ])
+        .arg(path)
+        .status()
+        .expect("sh");
+    assert!(done.success(), "{done}");
 }
 
 fn bench(args: &[&str]) -> Output {

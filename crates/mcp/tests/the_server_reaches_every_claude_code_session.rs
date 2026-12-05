@@ -15,16 +15,13 @@ use serde_json::{json, Value};
 /// A fake `claude` in `bin` that only writes down how it was run.
 #[cfg(unix)]
 fn fake_claude(bin: &Path) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(bin).unwrap();
     let log = bin.join("claude.log");
     let script = bin.join("claude");
-    std::fs::write(
+    common::written_apart(
         &script,
-        format!("#!/bin/sh\necho \"$*\" >> '{}'\n", log.display()),
-    )
-    .unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        &format!("#!/bin/sh\necho \"$*\" >> '{}'\n", log.display()),
+    );
     log
 }
 

@@ -23,21 +23,18 @@ fn git(repo: &Path, args: &[&str]) -> String {
 
 #[cfg(unix)]
 fn fake_claude(bin: &Path) {
-    use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(bin).unwrap();
     let answer = json!({ "version": 1, "hypotheses": [] });
     let envelope = json!({ "type": "result", "result": answer.to_string(), "total_cost_usd": 0.1 });
     std::fs::write(bin.join("answer.json"), envelope.to_string()).unwrap();
     let script = bin.join("claude");
-    std::fs::write(
+    common::written_apart(
         &script,
-        format!(
+        &format!(
             "#!/bin/sh\ncat > /dev/null\ncat '{}/answer.json'\n",
             bin.display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
 }
 
 fn never_asked(question: &Value) -> Value {
