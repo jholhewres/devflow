@@ -204,7 +204,8 @@ pub fn on_surface(
     let root = project.root.as_path();
     let paths = surface::paths(root, &surface_asked(params)?)?;
     let head = git::head_of(root).map_err(said)?;
-    let files = surface::files(root, &head, &paths)?;
+    let held = surface::held(root, &head, &paths)?;
+    let files = held.files;
     let label = surface::label(&paths, &head);
     let home = devflow_engine::vault::home(&project.cache(), root)?;
     let runs = devflow_engine::vault::runs(home, root);
@@ -260,6 +261,9 @@ pub fn on_surface(
     drop(detached);
     let mut answer = done?;
     answer["surface"] = json!(paths);
+    if held.left_out > 0 {
+        answer["left_out"] = json!(surface::left_out_said(held.left_out));
+    }
     Ok(answer)
 }
 

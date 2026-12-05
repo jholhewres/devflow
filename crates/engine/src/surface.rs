@@ -98,20 +98,37 @@ fn within(top: &Path, said: &str, path: String) -> Result<String, String> {
     }
 }
 
+/// The files a surface holds, and how many it left out for their names
+/// ([`held`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Held {
+    pub files: Vec<String>,
+    pub left_out: usize,
+}
+
 /// The plain files git holds at `head` under `paths`, sorted, none hidden:
 /// a link or a submodule is not one. Refused when a path holds none, and
 /// past [`MOST_FILES`], saying it.
 pub fn files(root: &Path, head: &str, paths: &[String]) -> Result<Vec<String>, String> {
-    let mut found = Vec::new();
+    held(root, head, paths).map(|held| held.files)
+}
+
+/// [`files`], with how many were left out because their name holds a line
+/// break or a control character: listed in the attacker's prompt, it would
+/// read as lines of it.
+pub fn held(root: &Path, head: &str, paths: &[String]) -> Result<Held, String> {
+    let (mut found, mut left_out) = (Vec::new(), 0);
     for path in paths {
-        let held: Vec<String> = crate::git::files_at(root, head, std::slice::from_ref(path))
-            .map_err(|err| err.to_string())?
-            .into_iter()
-            .filter(|file| !file.split('/').any(|part| part.starts_with('.')))
-            .collect();
+        let (held, unsaid): (Vec<String>, Vec<String>) =
+            crate::git::files_at(root, head, std::slice::from_ref(path))
+                .map_err(|err| err.to_string())?
+                .into_iter()
+                .filter(|file| !file.split('/').any(|part| part.starts_with('.')))
+                .partition(|file| !file.chars().any(char::is_control));
+        left_out += unsaid.len();
         if held.is_empty() {
             return Err(format!(
-                "`{path}` holds no file git keeps at HEAD: a surface is the code as committed"
+                "`{path}` holds no file git keeps at HEAD under a name of one plain line: a surface is the code as committed"
             ));
         }
         found.extend(held);
@@ -123,7 +140,18 @@ pub fn files(root: &Path, head: &str, paths: &[String]) -> Result<Vec<String>, S
             ));
         }
     }
-    Ok(found)
+    Ok(Held {
+        files: found,
+        left_out,
+    })
+}
+
+/// What the attack's answer says of the files [`held`] left out.
+pub fn left_out_said(count: usize) -> String {
+    let files = if count == 1 { "file" } else { "files" };
+    format!(
+        "{count} {files} under the surface left out: a name that holds a line break or a control character is never listed to an attacker"
+    )
 }
 
 /// The name a surface's runs are kept under: `surface-`, then twelve hex

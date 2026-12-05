@@ -302,7 +302,10 @@ Each path is named from the repository's top and refused, before any
 attacker is called, when it is absolute, climbs with `..`, is hidden
 (`.git`, devflow's folder, a dotfile), leads through a link or out of the
 repository, or holds no file git keeps; a hidden file or a link under a
-folder is left out of the scope. Its run and exploits stay in the vault,
+folder is left out of the scope, and so is a file whose name holds a line
+break or a control character, which would read as lines of the prompt: the
+answer's `left_out` says how many. The attacker gets the files' names
+fenced, as data. Its run and exploits stay in the vault,
 under `surface-<hash of its paths>-<head>`: the same paths attacked at a
 newer HEAD that holds this one run again what it left open, and no other
 surface's, range's or item's runs are read. Its `mode` is `surface`, it runs
