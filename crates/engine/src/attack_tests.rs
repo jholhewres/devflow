@@ -3553,6 +3553,117 @@ fn a_bypass_is_taken_only_of_a_hole_proven_shut_with_an_exploit_of_its_own() {
     assert!(dropped[0].contains("past the 10 bypasses"), "{dropped:?}");
 }
 
+/// Abuse case: a bypass of a hole that holds the item holds it at least as
+/// its hole does: the severity its attacker gives it counts only when worse.
+#[test]
+fn a_bypass_holds_the_item_at_least_as_its_hole_does() {
+    let mut hole = shut_hole("h3");
+    hole["severity"] = json!("high");
+    let printed = [("h3".to_owned(), sandbox::Printed::of(GO_RED_AS_SAID))];
+    let taken = |severity: &str| {
+        let mut one = bypass_of("h3");
+        one["severity"] = json!(severity);
+        let answer = json!({ "hypotheses": [one] });
+        let (ok, dropped) = bypass_taken(std::slice::from_ref(&hole), &answer, &printed);
+        assert!(dropped.is_empty(), "{dropped:?}");
+        ok[0]["severity"].clone()
+    };
+    assert_eq!(taken("low"), "high", "a low bypass of a high hole");
+    assert_eq!(taken("info"), "high");
+    assert_eq!(taken("critical"), "critical", "a worse one keeps its own");
+}
+
+/// A bypass confirmed on the stack is marked so, as a first round's is: its
+/// own proof then runs on the stack, at HEAD only, and can pass.
+#[test]
+fn a_bypass_confirmed_on_the_stack_is_proven_on_it() {
+    let confirmed = |on_stack: bool| {
+        let mut one = bypass_of("h3");
+        bypass_confirmed(
+            &mut one,
+            "he4d0123456789abcdef",
+            "docker",
+            "red, naming its test",
+            on_stack,
+        );
+        one
+    };
+    let stacked = confirmed(true);
+    assert_eq!(stacked["status"], "confirmed");
+    assert_eq!(stacked["confirmed_at"], "he4d0123456789abcdef");
+    assert_eq!(stacked["verified"]["stack"], true, "{stacked:#}");
+    let alone = confirmed(false);
+    assert!(alone["verified"]["stack"].is_null(), "{alone:#}");
+    assert_eq!(alone["verified"]["by"], "sandbox");
+}
+
+/// What a bypass turn came to on a hole: `held` only when the turn ran and
+/// every bypass of it ran green or none was found; every one dropped, none
+/// run, is `not_run` with why. A turn that never started (the month spent,
+/// the diff unread) is said not asked, so a proof at the same HEAD asks it;
+/// one that was asked, refused or not, is not asked again there.
+#[test]
+fn a_bypass_turn_counts_as_tried_at_a_head_only_when_it_ran() {
+    let said =
+        |ran, why: Option<&str>, asked| bypass_said("he4d", "20261204T120000Z", ran, why, asked);
+    assert_eq!(said((2, 0, 0, 0), None, true)["result"], "held");
+    assert_eq!(
+        said((0, 0, 0, 0), None, true)["result"],
+        "held",
+        "none found: the fix removes the cause"
+    );
+    assert_eq!(said((1, 1, 0, 1), None, true)["result"], "passed");
+    let dropped = said((0, 0, 0, 2), None, true);
+    assert_eq!(dropped["result"], "not_run", "{dropped:#}");
+    let why = dropped["reason"].as_str().unwrap_or_default();
+    assert!(
+        why.contains("2 bypasses") && why.contains("dropped"),
+        "{why}"
+    );
+
+    let block_on = [Severity::Critical, Severity::High];
+    let hole_with = |bypass: Value| {
+        let mut hole = shut_hole("h3");
+        hole["severity"] = json!("high");
+        hole["proof"]["bypass"] = bypass;
+        json!({ "hypotheses": [hole] })
+    };
+    let spent = said((0, 0, 0, 0), Some("the month budget is spent"), false);
+    assert_eq!(spent["result"], "not_run");
+    assert_eq!(
+        bypass_due(&hole_with(spent), &block_on, "he4d"),
+        ["h3"],
+        "never asked: asked again at this HEAD"
+    );
+    let refused = said((0, 0, 0, 0), Some("holds no JSON object"), true);
+    assert!(
+        bypass_due(&hole_with(refused), &block_on, "he4d").is_empty(),
+        "a refusal is final"
+    );
+    let older = json!({ "tried": 1, "confirmed": 0, "head": "he4d", "result": "held" });
+    assert!(
+        bypass_due(&hole_with(older), &block_on, "he4d").is_empty(),
+        "one said before `asked` was ran"
+    );
+}
+
+/// The bypasses dropped that could be a hole's: those naming it and not
+/// taken, and those naming no hole the proof listed.
+#[test]
+fn the_bypasses_dropped_of_a_hole_are_those_naming_it_or_no_hole_listed() {
+    let due = ["h1".to_owned(), "h3".to_owned()];
+    let answer = json!({ "hypotheses": [
+        bypass_of("h3"), bypass_of("h3"), bypass_of("h9"), bypass_of("h1"),
+    ] });
+    let taken = [bypass_of("h1")];
+    assert_eq!(bypasses_dropped(&answer, &due, &taken, "h3"), 3);
+    assert_eq!(bypasses_dropped(&answer, &due, &taken, "h1"), 1, "h9's");
+    assert_eq!(
+        bypasses_dropped(&json!({ "hypotheses": [] }), &due, &[], "h1"),
+        0
+    );
+}
+
 /// Abuse case: text in the fix's diff that tells the attacker to answer
 /// that nothing gets past is data: the diff is under a fence longer than
 /// any run of backticks in it, under a heading that says so, cut as a

@@ -388,14 +388,18 @@ rewrite's are against all its hole's runs printed. A proof takes at most
 Each runs at HEAD in the sandbox. One red as it said is appended to the
 run's hypotheses, confirmed, with `bypass_of`, `from: bypass`, its own id
 and its exploit kept, and `confirmed_at` the HEAD it ran at: it holds the
-item as any sandbox-confirmed hole at its severity, until its own fix is
-proven from that HEAD. One that runs green is counted only. The hole's
+item as any sandbox-confirmed hole at its severity, never below its hole's,
+until its own fix is proven from that HEAD (on the stack when it ran
+there). One that runs green is counted only. The hole's
 proof keeps `bypass`: how many were `tried` and `confirmed`, `ran_at`,
 `head`, and its `result`: `passed` when one got past, `held` when none did
 (an empty answer, the fix removing the cause, is that), or `not_run` with
-why. The `attack` answer names each bypass confirmed under `bypasses`, with
-the next step: fix it, commit, prove the run again. A proof at a HEAD whose
-fix was already attacked asks nothing again.
+why (every bypass written of it dropped is that). The `attack` answer names
+each bypass confirmed under `bypasses`, with the next step: fix it, commit,
+prove the run again. A proof at a HEAD whose fix was already attacked asks
+nothing again; a turn that never started there (the month spent, the fix's
+diff unread) is said `asked: false`, and the next proof at that HEAD asks
+it.
 
 The turn spends within the run's budget and the month's: the month is
 checked first, and a month spent refuses it before it starts; the turn is
@@ -417,7 +421,7 @@ devflow config set stages.attack.bypass off
 | `confirmed` | the exploit test failed as the hypothesis said, in the sandbox or in the session's recorded run | holds the item when its severity is in `block_on`, until proven; its test must then stay green |
 | `confirmed`, `outside_diff: true` | a variant of a confirmed hole, found outside the diff, its exploit red as it said | holds nothing: reported under its hole and followed up apart |
 | `refuted` | the exploit ran and the hole is not there, or the attacker found the control that stops it | holds nothing; not tried again while no code in its path changed (`refuted_before`) |
-| `confirmed`, `bypass_of` | a way past a proven fix, its exploit red at HEAD as it said | holds the item as any sandbox-confirmed hole at its severity, until its own fix is proven |
+| `confirmed`, `bypass_of` | a way past a proven fix, its exploit red at HEAD as it said | holds the item as any sandbox-confirmed hole at its severity, never below its hole's, until its own fix is proven |
 | `refuted`, `refutation: shut` | a hole an earlier run confirmed, its exploit run again green since: its fix shut it | holds nothing; listed to the next attack under "Shut before", never as not reproduced |
 | `refuted`, `refutation: run` | not reproduced: the exploit ran green and no control that stops it was named | holds nothing, its severity at `info` with its estimate apart; listed to the next attack under "Not reproduced before", to try another way, never as refuted before |
 | `tried` | an exploit test is written but no sandbox ran it, with why | followed up: the session runs it and records it with `run` and `verified` |

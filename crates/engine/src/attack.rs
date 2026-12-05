@@ -4503,7 +4503,8 @@ struct Shut {
 /// The ids of the holes a proof gives the attacker a turn to get past:
 /// confirmed at `block_on` and not a variant outside the diff, red at their
 /// base (or proven at HEAD only, on the stack) and green at `head`, whose
-/// fix was not attacked at `head` already.
+/// fix was not attacked at `head` already: a turn that never started there
+/// does not count.
 pub fn bypass_due(report: &Value, block_on: &[Severity], head: &str) -> Vec<String> {
     report["hypotheses"]
         .as_array()
@@ -4520,7 +4521,7 @@ pub fn bypass_due(report: &Value, block_on: &[Severity], head: &str) -> Vec<Stri
             (base == "red" || (base == "skipped" && proof["stack"] == true))
                 && proof["head"]["result"] == "green"
                 && proof["head"]["commit"] == head
-                && proof["bypass"]["head"] != head
+                && (proof["bypass"]["head"] != head || proof["bypass"]["asked"] == false)
         })
         .filter_map(|one| one["id"].as_str().map(str::to_owned))
         .collect()
@@ -4751,12 +4752,26 @@ fn bypass_cap(budget: Budget, run_spent: f64, month_spent: f64) -> Option<u64> {
 /// What a bypass turn came to on one hole, as its proof keeps it: how many
 /// bypasses ran and how many got past, when and at what HEAD; `passed` when
 /// one did, `held` when every one ran green or none was found, `not_run`
-/// with why when the turn gave nothing or a bypass could not run.
-fn bypass_said(head: &str, stamp: &str, ran: (usize, usize, usize), why: Option<&str>) -> Value {
-    let (tried, confirmed, errors) = ran;
-    let why = why.map(str::to_owned).or_else(|| {
-        (confirmed == 0 && errors > 0)
-            .then(|| format!("{errors} of its {tried} bypasses could not run in the sandbox"))
+/// with why when the turn gave nothing, a bypass could not run, or every one
+/// written of it was dropped (`ran` counts tried, confirmed, could not run
+/// and dropped). `asked` is false when the turn never started: a proof at
+/// that HEAD asks it then ([`bypass_due`]).
+fn bypass_said(
+    head: &str,
+    stamp: &str,
+    ran: (usize, usize, usize, usize),
+    why: Option<&str>,
+    asked: bool,
+) -> Value {
+    let (tried, confirmed, errors, dropped) = ran;
+    let why = why.map(str::to_owned).or_else(|| match (tried, confirmed) {
+        (0, _) if dropped > 0 => Some(format!(
+            "{dropped} bypasses were dropped and none of it ran: the attacker's `dropped_why` says why"
+        )),
+        (_, 0) if errors > 0 => Some(format!(
+            "{errors} of its {tried} bypasses could not run in the sandbox"
+        )),
+        _ => None,
     });
     let result = match (&why, confirmed) {
         (_, 1..) => "passed",
@@ -4765,6 +4780,7 @@ fn bypass_said(head: &str, stamp: &str, ran: (usize, usize, usize), why: Option<
     };
     let mut said = json!({
         "tried": tried, "confirmed": confirmed, "ran_at": stamp, "head": head, "result": result,
+        "asked": asked,
     });
     if let (Some(why), "not_run") = (why, result) {
         said["reason"] = json!(why);
@@ -4869,6 +4885,12 @@ fn bypass_taken(
         if hole["cause"].is_string() {
             kept["cause"] = hole["cause"].clone();
         }
+        // A way past a held hole's fix holds the item at least as the hole did.
+        let severity =
+            |one: &Value| findings::severity_of(one["severity"].as_str().unwrap_or_default());
+        if let (Some(own), Some(its_hole)) = (severity(&kept), severity(hole)) {
+            kept["severity"] = json!(own.min(its_hole).word());
+        }
         if let Some(fields) = kept.as_object_mut() {
             for key in ["fixes", "same_as"] {
                 fields.remove(key);
@@ -4879,6 +4901,22 @@ fn bypass_taken(
         taken.push(kept);
     }
     (taken, dropped)
+}
+
+/// How many bypasses of an answer that could be hole `id`'s were dropped:
+/// those naming it and not taken, and those naming no hole listed (`due`).
+fn bypasses_dropped(answer: &Value, due: &[String], taken: &[Value], id: &str) -> usize {
+    let of = |one: &Value| plain_id(&text(one, "bypass_of"));
+    let named = answer["hypotheses"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(MOST_HYPOTHESES)
+        .map(of)
+        .filter(|named| named == id || !due.contains(named))
+        .count();
+    let ran = taken.iter().filter(|one| of(one) == id).count();
+    named.saturating_sub(ran)
 }
 
 /// The bypass turn's time, cost and tokens added to the run's attacker
@@ -4937,18 +4975,20 @@ fn bypassed(
         return Ok(());
     }
     let stamp = crate::runs::stamp(given.at);
-    let said_of =
-        |report: &mut Value, ran: &dyn Fn(&str) -> (usize, usize, usize), why: Option<&str>| {
-            for one in report["hypotheses"].as_array_mut().into_iter().flatten() {
-                let Some(id) = one["id"].as_str().map(str::to_owned) else {
-                    continue;
-                };
-                if due.contains(&id) {
-                    one["proof"]["bypass"] = bypass_said(given.head, &stamp, ran(&id), why);
-                }
+    let said_of = |report: &mut Value,
+                   ran: &dyn Fn(&str) -> (usize, usize, usize, usize),
+                   why: Option<&str>,
+                   asked: bool| {
+        for one in report["hypotheses"].as_array_mut().into_iter().flatten() {
+            let Some(id) = one["id"].as_str().map(str::to_owned) else {
+                continue;
+            };
+            if due.contains(&id) {
+                one["proof"]["bypass"] = bypass_said(given.head, &stamp, ran(&id), why, asked);
             }
-        };
-    let none = |_: &str| (0, 0, 0);
+        }
+    };
+    let none = |_: &str| (0, 0, 0, 0);
     // The month is checked before anything is spent, as an attack's is.
     let budget = config.stages.attack.budget;
     let month = match ledger_home(given.folder, ledger) {
@@ -4961,7 +5001,7 @@ fn bypassed(
     let month_spent = match month {
         Ok(spent) => spent,
         Err(why) => {
-            said_of(report, &none, Some(&why));
+            said_of(report, &none, Some(&why), false);
             return Ok(());
         }
     };
@@ -4973,7 +5013,7 @@ fn bypassed(
         .sum();
     let cap = bypass_cap(budget, run_spent, month_spent);
     if cap == Some(0) {
-        said_of(report, &none, Some(NOTHING_LEFT_TO_BYPASS));
+        said_of(report, &none, Some(NOTHING_LEFT_TO_BYPASS), false);
         return Ok(());
     }
     let (agent, model) = attackers_of(config).remove(0);
@@ -4981,7 +5021,7 @@ fn bypassed(
         match review::effective_persona(given.root, bypassing.personas, models::ATTACK_PERSONA) {
             Ok(persona) => persona.text,
             Err(why) => {
-                said_of(report, &none, Some(&why));
+                said_of(report, &none, Some(&why), false);
                 return Ok(());
             }
         };
@@ -5023,7 +5063,7 @@ fn bypassed(
     let diff = match crate::git::review_diff(given.root, &base, given.head) {
         Ok(read) => read.diff,
         Err(why) => {
-            said_of(report, &none, Some(&why.to_string()));
+            said_of(report, &none, Some(&why.to_string()), false);
             return Ok(());
         }
     };
@@ -5049,10 +5089,15 @@ fn bypassed(
     let Some(answer) = answer else {
         let why = text(&ran, "reason");
         bypass_added(report, (agent, model.as_deref()), ran);
-        said_of(report, &none, Some(&why));
+        said_of(report, &none, Some(&why), true);
         return Ok(());
     };
     let (taken, dropped) = bypass_taken(&holes, &answer, &printed);
+    // Counted before the bypasses run and are renumbered.
+    let dropped_of: Vec<(String, usize)> = due
+        .iter()
+        .map(|id| (id.clone(), bypasses_dropped(&answer, &due, &taken, id)))
+        .collect();
     ran["result"] = json!("answered");
     ran["asked"] = json!(holes.len());
     if !dropped.is_empty() {
@@ -5060,7 +5105,6 @@ fn bypassed(
     }
     bypass_added(report, (agent, model.as_deref()), ran);
     // Each bypass runs at HEAD: a red one is a hole of its own, there.
-    let head12: String = given.head.chars().take(12).collect();
     let mut counted: Vec<(String, (usize, usize, usize))> = Vec::new();
     for (at, mut one) in taken.into_iter().enumerate() {
         let of = text(&one, "bypass_of");
@@ -5088,31 +5132,43 @@ fn bypassed(
             .as_array_mut()
             .ok_or("a report has hypotheses")?;
         let id = format!("h{}", list.len() + 1);
-        let (by, test, path) = (
-            runs.by,
-            text(&one["exploit"], "test"),
-            text(&one["exploit"], "path"),
-        );
         one["id"] = json!(id);
-        one["status"] = json!("confirmed");
-        one["confirmed_at"] = json!(given.head);
         one["found_by"] = json!([who_of(agent, model.as_deref())]);
-        one["ran"] = json!({ "by": by, "at": head12, "result": "confirmed", "reason": why });
-        one["verified"] = json!({
-            "result": "confirmed", "by": "sandbox", "test": test, "path": path,
-            "evidence": format!("{by} at {head12}: {why}"),
-        });
+        bypass_confirmed(&mut one, given.head, runs.by, &why, on_stack);
         kept_as(given.folder, &mut one, &id)?;
         list.push(one);
     }
     let ran = |id: &str| {
-        counted
+        let (tried, confirmed, errors) = counted
             .iter()
             .find(|(of, _)| of == id)
-            .map_or((0, 0, 0), |(_, count)| *count)
+            .map_or((0, 0, 0), |(_, count)| *count);
+        let dropped = dropped_of
+            .iter()
+            .find(|(of, _)| of == id)
+            .map_or(0, |(_, count)| *count);
+        (tried, confirmed, errors, dropped)
     };
-    said_of(report, &ran, None);
+    said_of(report, &ran, None, true);
     Ok(())
+}
+
+/// A bypass that ran red at `head`: confirmed there by the sandbox `by`, its
+/// base that HEAD, and marked as run on the stack when it was, so its own
+/// proof runs it there too.
+fn bypass_confirmed(one: &mut Value, head: &str, by: &str, why: &str, on_stack: bool) {
+    let head12: String = head.chars().take(12).collect();
+    let (test, path) = (text(&one["exploit"], "test"), text(&one["exploit"], "path"));
+    one["status"] = json!("confirmed");
+    one["confirmed_at"] = json!(head);
+    one["ran"] = json!({ "by": by, "at": head12, "result": "confirmed", "reason": why });
+    one["verified"] = json!({
+        "result": "confirmed", "by": "sandbox", "test": test, "path": path,
+        "evidence": format!("{by} at {head12}: {why}"),
+    });
+    if on_stack {
+        one["verified"]["stack"] = json!(true);
+    }
 }
 
 /// A run's numbers recorded again once its hypotheses changed: in the
