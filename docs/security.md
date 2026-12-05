@@ -11,6 +11,14 @@ cases, each an acceptance criterion a test proves. devflow does not sandbox
 the agent's own shell: [SECURITY.md](../SECURITY.md) says what it touches and
 what its sandbox enforces.
 
+The other stages speak of security too. The briefing settles who writes the
+data the work reads and what must never happen with it. The context reads
+the threat model and the newest attack reports, lists each cause confirmed
+before in the files the work touches, and takes the threat model's controls
+as lines the change must never break. The completion hands on what security
+left open (holes carried, hypotheses not run, not reproduced, variants
+outside the diff, holes that leave no record) as follow-ups, never as fixed.
+
 This page describes them as they work in 0.6, limits included.
 
 ## The security reviewer

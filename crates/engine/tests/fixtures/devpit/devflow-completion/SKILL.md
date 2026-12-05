@@ -126,17 +126,26 @@ Call `devpit_handoff`:
 {
   "cardId": "<card id>",
   "done": "<commits (sha, subject) and what now works>",
-  "left": "<findings below block_on, the attack's unconfirmed findings, what a static analyser reported, NOTICED BUT NOT TOUCHING, anything not done>",
+  "left": "<findings below block_on, what security left open, what a static analyser reported, NOTICED BUT NOT TOUCHING, anything not done>",
   "test": "<the commands that prove it: verify command, E2E spec path>",
   "risks": "<decisions taken, assumptions, what could break>"
 }
 ```
 
+**What security left open** goes under Left, read from the newest attack
+report's `attack-report.json`: each hole `carried` to the next run, each
+hypothesis not run (`not_run`), each one not reproduced
+(`refutation: run`), each variant confirmed outside the diff
+(`outside_diff`) and each hole that leaves no record (`no_record`), named
+by its run and id. Each is a follow-up, never a hole fixed: only a proof,
+or its exploit test green in the evidence, shows a hole shut.
+
 Point at artifacts instead of copying them: the commit, the run folder,
 `findings.json`, the spec file. Paste no logs, no diffs.
 
-Done when the note names a commit or the diff, a command that tests it, and
-holds references rather than copies.
+Done when the note names a commit or the diff, a command that tests it and,
+where an attack ran, what security left open or "none", and holds
+references rather than copies.
 
 ### 6. Finish
 

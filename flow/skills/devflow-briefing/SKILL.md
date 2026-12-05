@@ -51,7 +51,14 @@ depend on it: the goal comes before who it is for, who it is for before what
 success looks like, success before what is out of scope. The **frontier** is
 every open decision whose prerequisites are settled.
 
-Done when each open decision is on the frontier or waits on one that is.
+When the work reads data someone else wrote (a request, an upload, a
+webhook, a file, model output), one decision is on the tree whatever else
+is: **who writes the data this work reads, and what must never happen with
+it?** Its answer is a line of the brief's Constraints or Decisions, and the
+plan's abuse cases start from it.
+
+Done when each open decision is on the frontier or waits on one that is,
+that one among them whenever the work reads data someone else wrote.
 
 ### 3. Ask the frontier, one round at a time
 

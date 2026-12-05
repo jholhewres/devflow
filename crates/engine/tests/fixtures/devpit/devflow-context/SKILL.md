@@ -67,8 +67,19 @@ devpit's memory: `devpit_context`, then the comments and handoff notes of
 related cards on the board (`devpit_board`, `devpit_card`), including finished
 ones.
 
-Done when each touched path has its last relevant commit or "no history", and
-each related card is named or "none found".
+Then read what security already knows of those paths: the project's threat
+model, `threat-model.md` in Devflow's folder, when there is one, and the
+newest attack reports that name them, the `families` of each
+`attack-report.json` (a confirmed cause with its class and file), with
+`devflow status --attack` on a terminal, whose `causes_again` names the
+causes that came back. Each cause confirmed there before in a touched file
+is a fact, its file the source and the run that confirmed it beside it;
+each control the threat model names for those paths is a **Never** line
+under Boundaries.
+
+Done when each touched path has its last relevant commit or "no history",
+each related card is named or "none found", and the threat model and the
+attack reports are read or marked "none".
 
 ### 6. Record what the brief settled
 
@@ -92,6 +103,7 @@ Call `devpit_devflow_brief` with `"card": "<epic id>"` and `"context"` set to:
 ## Context
 ### Facts
 - <fact> (`path:line`)
+- <a cause an attack confirmed before> (`<file>`, run `<run>`)
 ### Test seam
 - <seam>, exercised by `<test file>`
 ### Commands
@@ -99,7 +111,7 @@ Call `devpit_devflow_brief` with `"card": "<epic id>"` and `"context"` set to:
 ### Boundaries
 - Always: <what every change here does, e.g. run the tests>
 - Ask first: <what needs the person, e.g. a storage format change>
-- Never: <what the rules forbid>
+- Never: <what the rules forbid, and what each control of the threat model stops>
 ### Assumptions I'm making
 1. <assumption>
 ### Not confirmed
@@ -108,9 +120,9 @@ Call `devpit_devflow_brief` with `"card": "<epic id>"` and `"context"` set to:
 - <path updated or created, or "none">
 ```
 
-Take the boundaries from the project's rules and ADRs, with their paths. Write
-"none" under a heading that has nothing, so the reader can tell empty from
-forgotten.
+Take the boundaries from the project's rules, ADRs and threat model, with
+their paths. Write "none" under a heading that has nothing, so the reader can
+tell empty from forgotten.
 
 With no epic — context gathered on demand, before any brief — write nothing
 onto the board: the summary, with the same headings, is your reply.
