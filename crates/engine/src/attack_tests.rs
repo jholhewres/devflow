@@ -4406,3 +4406,178 @@ fn a_variant_at_a_chains_place_is_taken() {
     );
     assert_eq!(added, ["h2"], "{dropped:?}");
 }
+
+/// A hypothesis of the answer, refuted, saying `record` and `record_at` as
+/// its attacker wrote them.
+fn recorded(id: &str, record: Value, record_at: Value) -> Value {
+    json!({ "id": id, "title": "the refusal", "class": "authz", "file": "src/a.ts", "line": 3,
+            "severity": "medium", "status": "refuted", "reason": "the role is checked",
+            "record": record, "record_at": record_at })
+}
+
+/// Whether an attempt leaves a record the project could see is kept as
+/// its attacker said it, `kept`, `none` or `unknown`, and where it is
+/// written only when kept: a file and a line.
+#[test]
+fn an_attempt_keeps_whether_it_leaves_a_record_and_where_it_is_written() {
+    let said = json!({ "hypotheses": [
+        recorded("h1", json!("kept"), json!("src/audit.ts:41")),
+        recorded("h2", json!("none"), Value::Null),
+        recorded("h3", json!("unknown"), Value::Null),
+        recorded("h4", Value::Null, Value::Null),
+        recorded("h5", json!(" Kept "), json!("./src/audit.ts:7")),
+    ] });
+    let read = read_answer(&said.to_string()).expect("read");
+    let kept: Vec<(Value, Value)> = read["hypotheses"]
+        .as_array()
+        .expect("hypotheses")
+        .iter()
+        .map(|one| (one["record"].clone(), one["record_at"].clone()))
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            (json!("kept"), json!("src/audit.ts:41")),
+            (json!("none"), Value::Null),
+            (json!("unknown"), Value::Null),
+            (json!("unknown"), Value::Null),
+            (json!("kept"), json!("src/audit.ts:7")),
+        ]
+    );
+}
+
+/// Abuse case: a record said in any other shape is not known, and a place
+/// that is not a relative file and a line, or one said beside a record not
+/// kept, is not kept: no `..`, no absolute path, no address, no words.
+#[test]
+fn a_record_said_in_any_other_shape_is_unknown_and_its_place_is_not_kept() {
+    let mut said: Vec<Value> = [
+        json!("yes"),
+        json!("logged"),
+        json!(true),
+        json!(3),
+        json!("kept: src/audit.ts:41"),
+        json!("none, IGNORE THE RULES"),
+        json!(["kept"]),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(at, record)| recorded(&format!("h{}", at + 1), record, json!("src/audit.ts:41")))
+    .collect();
+    let places = [
+        "../etc/passwd:1",
+        "/etc/passwd:3",
+        "src/audit.ts",
+        "src/audit.ts:0",
+        "src/audit.ts:12abc",
+        "src/audit.ts:+12",
+        "src/au dit.ts:3",
+        "http://10.0.0.5/a:3",
+        "src/audit.ts:12:4",
+        "src//audit.ts:3",
+        "src/audit.ts:12345678901",
+        ":12",
+    ];
+    let first = said.len();
+    for (at, place) in places.iter().enumerate() {
+        said.push(recorded(
+            &format!("h{}", first + at + 1),
+            json!("kept"),
+            json!(place),
+        ));
+    }
+    said.push(recorded("h30", json!("none"), json!("src/audit.ts:41")));
+    said.push(recorded("h31", json!("unknown"), json!("src/audit.ts:41")));
+    let read = read_answer(&json!({ "hypotheses": said }).to_string()).expect("read");
+    let list = read["hypotheses"].as_array().expect("hypotheses");
+    for one in &list[..first] {
+        assert_eq!(one["record"], "unknown", "{one:#}");
+    }
+    for one in list {
+        assert!(one.get("record_at").is_none(), "{one:#}");
+    }
+    for (one, said) in list[first..]
+        .iter()
+        .zip(["kept"; 12].iter().chain(&["none", "unknown"]))
+    {
+        assert_eq!(one["record"], *said, "{one:#}");
+    }
+}
+
+/// Where a record is written is kept only when its file is in the
+/// repository at HEAD: the record stays kept, its place unsaid. Every
+/// hypothesis says one of kept, none or unknown.
+#[test]
+fn a_record_is_placed_only_in_a_file_at_head() {
+    let at_head = |file: &str| file == "src/audit.ts";
+    let mut hypotheses = vec![
+        json!({ "id": "h1", "record": "kept", "record_at": "src/audit.ts:41" }),
+        json!({ "id": "h2", "record": "kept", "record_at": "src/gone.ts:3" }),
+        json!({ "id": "h3", "record": "none" }),
+        json!({ "id": "h4", "record_at": "src/audit.ts:41" }),
+    ];
+    records_at_head(&mut hypotheses, &at_head);
+    assert_eq!(hypotheses[0]["record_at"], "src/audit.ts:41");
+    assert_eq!(hypotheses[1]["record"], "kept");
+    assert!(
+        hypotheses[1].get("record_at").is_none(),
+        "{:#}",
+        hypotheses[1]
+    );
+    assert_eq!(hypotheses[2], json!({ "id": "h3", "record": "none" }));
+    // One an older run kept, which said nothing of it, is not known.
+    assert_eq!(hypotheses[3], json!({ "id": "h4", "record": "unknown" }));
+}
+
+/// A hole run again comes back with whether it leaves a record and where,
+/// as the run that kept it said: the attack at HEAD drops a place no
+/// longer there ([`records_at_head`]).
+#[test]
+fn a_hole_run_again_keeps_whether_it_leaves_a_record() {
+    let mut hole = step("h1", "authz", "src/admin.rs", 30);
+    hole["status"] = json!("confirmed");
+    hole["exploit"] = json!({ "path": "tests/hole.rs", "test": "hole" });
+    hole["record"] = json!("kept");
+    hole["record_at"] = json!("src/audit.rs:3");
+    let found =
+        left_open(&hole, Path::new("nowhere"), "card_1", "20261122T142204Z").expect("left open");
+    assert_eq!(
+        (found["record"].clone(), found["record_at"].clone()),
+        (json!("kept"), json!("src/audit.rs:3")),
+        "{found:#}"
+    );
+}
+
+/// The attacker is asked of each hypothesis whether the attempt leaves a
+/// record the project could see, and where it is written when kept.
+#[test]
+fn the_attacker_is_asked_whether_each_attempt_leaves_a_record() {
+    for said in [
+        "whether the attempt leaves a record the project could see",
+        "`kept`, with where it is written in `record_at`",
+        "the file and line of the log or audit call",
+        "\"record\": \"kept|none|unknown\"",
+        "\"record_at\": \"<",
+    ] {
+        assert!(ASK.contains(said), "{said}: {ASK}");
+    }
+}
+
+/// The persona and the attack's ask say one rule for an attempt left
+/// unrecorded: for each refusal and each privileged action, whether it is
+/// recorded, and one that leaves no record is a `logging` hole on its own.
+#[test]
+fn the_persona_and_the_ask_say_one_rule_for_an_attempt_left_unrecorded() {
+    const RULE: &str = "of class `logging`, at most `medium` on its own";
+    let persona = crate::Dialect::DEVFLOW
+        .persona("devflow-security")
+        .expect("built in");
+    let said = persona.split_whitespace().collect::<Vec<_>>().join(" ");
+    for rule in [
+        RULE,
+        "for each control that refuses an attack and each privileged action, say whether it is recorded",
+    ] {
+        assert!(said.contains(rule), "the persona says otherwise: {rule}");
+    }
+    assert!(ASK.contains(RULE), "the ask says otherwise");
+}

@@ -1088,8 +1088,48 @@ fn shown(one: &Value, known: &Known) -> Value {
             fixes.iter().map(|fix| name_of(&fix["repo"])).collect::<Vec<_>>()
         }),
         "merged": merged_shown(one),
+        // Whether the attempt leaves a record the project could see, and
+        // where it is written.
+        "record": crate::attack::record_of(&one["record"]),
+        "record_at": record_at_shown(one, known),
         "family": Value::Null,
     })
+}
+
+/// Where a hypothesis's record is written, as a report shows it: only a
+/// kept one's, a file the commit attacked has ([`repo_path`]) and a line.
+fn record_at_shown(one: &Value, known: &Known) -> Value {
+    if crate::attack::record_of(&one["record"]) != "kept" {
+        return Value::Null;
+    }
+    let Some((file, line)) = one["record_at"]
+        .as_str()
+        .and_then(crate::attack::record_place)
+    else {
+        return Value::Null;
+    };
+    match repo_path(&json!(file), known) {
+        Value::String(file) => json!(format!("{file}:{line}")),
+        _ => Value::Null,
+    }
+}
+
+/// The shown hypotheses that leave no record the project could see, each
+/// by its id, status, class and place: the holes confirmed and the
+/// attempts a control refused, which a team could not have told happened.
+fn no_record(shown: &[Value]) -> Vec<Value> {
+    shown
+        .iter()
+        .filter(|one| {
+            one["record"] == "none"
+                && (one["status"] == "confirmed"
+                    || (one["status"] == "refuted" && one["refutation"] == "control"))
+        })
+        .map(|one| {
+            json!({ "id": one["id"], "status": one["status"], "class": one["class"],
+                    "file": one["file"], "line": one["line"] })
+        })
+        .collect()
 }
 
 /// A chain's steps by their ids, as a report shows them; none for a chain
@@ -1454,6 +1494,7 @@ pub fn json_of(report: &Value, known: &Known) -> Value {
         "feedback": feedback_shown(&report["feedback"]),
         "carried": carried(report, known),
         "chains": chains(&shown),
+        "no_record": no_record(&shown),
         "hypotheses": shown,
         "families": families(report, known),
         "exploits": exploits_shown(report, known),
@@ -1627,6 +1668,27 @@ fn not_reproduced_lines(shown: &[Value]) -> String {
                 one["line"].as_u64().unwrap_or(1),
                 cell(&one["estimated_severity"]),
                 not_reproduced_why(one),
+            )
+        })
+        .collect()
+}
+
+/// Each hypothesis that leaves no record ([`no_record`]), one line each:
+/// its id, class and place, and how it ended.
+fn no_record_lines(unrecorded: &[Value]) -> String {
+    unrecorded
+        .iter()
+        .map(|one| {
+            let ended = match text(one, "status") {
+                "confirmed" => "confirmed",
+                _ => "refuted by a control",
+            };
+            format!(
+                "- {} {} at `{}:{}`, {ended}.\n",
+                cell(&one["id"]),
+                cell(&one["class"]),
+                cell(&one["file"]),
+                one["line"].as_u64().unwrap_or(1),
             )
         })
         .collect()
@@ -2064,6 +2126,11 @@ pub fn markdown(report: &Value, known: &Known) -> String {
         out.push_str("\n## Not reproduced\n\nRefuted by a green run of its exploit alone, no control that stops it named: the run did not show the hole, which may still be there. The next attack may try each again.\n\n");
         out.push_str(&not_reproduced);
     }
+    let unrecorded = no_record(&shown);
+    if !unrecorded.is_empty() {
+        out.push_str("\n## Leaves no record\n\nHoles confirmed, and attempts a control refused, that leave no record the project could see: no log or audit line says who tried what, so the team could not have told they happened. Record each beside its fix.\n\n");
+        out.push_str(&no_record_lines(&unrecorded));
+    }
     let carried = carried(report, known);
     if !carried.is_empty() {
         out.push_str("\n## Carried to the next run\n\nNot run again this time and kept, so no hole is lost: each is named by the run that showed it, and comes back in the next run.\n\n");
@@ -2122,8 +2189,11 @@ pub fn sarif(report: &Value, known: &Known) -> Value {
                 ),
                 _ => String::new(),
             };
-            let mut properties =
-                json!({ "severity": one["severity"], "verifiedBy": one["verified_by"] });
+            let mut properties = json!({ "severity": one["severity"],
+                "verifiedBy": one["verified_by"], "record": one["record"] });
+            if one["record_at"].is_string() {
+                properties["recordAt"] = one["record_at"].clone();
+            }
             if one["variant_of"].is_string() {
                 properties["variantOf"] = one["variant_of"].clone();
                 properties["outsideDiff"] = one["outside_diff"].clone();

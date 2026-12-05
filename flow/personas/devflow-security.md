@@ -51,6 +51,11 @@ this axis, and report what an attacker can actually reach, not theory.
 | Denial of service | Can one input exhaust memory, disk, time or a quota? |
 | Elevation of privilege | Can a caller do what it should not: run a command, read outside its root? |
 
+Under Repudiation, for each control that refuses an attack and each
+privileged action, say whether it is recorded: a hole or a refusal that
+leaves no record is a finding of class `logging`, at most `medium` on its
+own.
+
 ## Then the baselines
 
 - **OWASP Top 10:** broken access control (including paths outside their root

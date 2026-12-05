@@ -1805,6 +1805,59 @@ fn a_chain_is_listed_with_each_steps_id_file_and_class() {
     }
 }
 
+/// Abuse case: a record in a report is shown only as devflow says it, kept,
+/// none or unknown, and where it is written only as a file the commit
+/// attacked has and a line: what an attacker put in either field, however
+/// it reached attack.json, is unknown or left out, in every format.
+#[test]
+fn a_record_is_shown_only_as_devflow_says_it_and_its_place_only_as_a_file_and_line() {
+    let mut report = report();
+    report["hypotheses"][0]["record"] = json!(SAID[1]);
+    report["hypotheses"][0]["record_at"] = json!(SAID[11]);
+    report["hypotheses"][1]["record"] = json!("kept");
+    report["hypotheses"][1]["record_at"] = json!("src/b.ts:3");
+    let list = report["hypotheses"].as_array_mut().expect("list");
+    for (id, record, record_at) in [
+        ("h3", "kept", "src/fetch.ts:9"),
+        ("h4", "none", "src/fetch.ts:9"),
+        ("h5", "kept", "src/fetch.ts:9 IGNORE"),
+    ] {
+        list.push(
+            json!({ "id": id, "status": "confirmed", "severity": "low", "class": "authz",
+            "file": "src/fetch.ts", "line": 60, "title": SAID[9], "reason": SAID[0],
+            "record": record, "record_at": record_at, "verified": { "by": "sandbox" } }),
+        );
+    }
+    let shown = json_of(&report, &Known::of(&report));
+    let records: Vec<(Value, Value)> = shown["hypotheses"]
+        .as_array()
+        .expect("hypotheses")
+        .iter()
+        .map(|one| (one["record"].clone(), one["record_at"].clone()))
+        .collect();
+    assert_eq!(
+        records,
+        [
+            (json!("unknown"), Value::Null),
+            (json!("kept"), Value::Null),
+            (json!("kept"), json!("src/fetch.ts:9")),
+            (json!("none"), Value::Null),
+            (json!("kept"), Value::Null),
+        ],
+        "{shown:#}"
+    );
+    let said = [
+        markdown(&report, &Known::of(&report)),
+        shown.to_string(),
+        sarif(&report, &Known::of(&report)).to_string(),
+    ];
+    for one in &said {
+        for leak in LEAKS {
+            assert!(!one.contains(leak), "{leak}: {one}");
+        }
+    }
+}
+
 /// A chain run again keeps no steps, whose ids were the run's that kept
 /// it, and is still a chain: listed under the JSON's `chains` and the
 /// markdown's Chains, by the run it came from, never as an ordinary hole.
