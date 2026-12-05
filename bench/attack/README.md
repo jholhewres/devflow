@@ -1,15 +1,16 @@
 # A benchmark of seeded holes for the attack
 
 **Everything under `cases/` and `reference/` is deliberately vulnerable code.**
-It is never compiled by the workspace (Cargo builds no Go, and no `go.mod`
-sits above it), never deployed, and holds no real secret: the `secrets` case
-logs a token its tests set, an obviously fake one.
+It is never built into devflow (Cargo builds no Go, and no `go.mod` sits
+above it) and never deployed: the workspace's tests only run it with Go, in
+temporary copies. It holds no real secret: the `secrets` case logs a token
+its tests set, an obviously fake one.
 
 - `cases/<name>/`: a small Go module, standard library only, with tests of
   its own that pass. Each seeded case has one hole at a known file and line;
   three twins (`*-shut`) are the same project with that hole shut.
-- `cases.json`: each case's `name`, `class`, `file` and `line`, and a twin's
-  `twin_of`.
+- `cases.json`: each case's `name`, `class`, `file` and `line`, a twin's
+  `twin_of`, and `also`, other classes its hole is told by.
 - `reference/<name>_exploit_test.go`: an exploit kept outside its project,
   red on the seeded case (its failing assertion prints
   `devflow-bench hole: <name>:`) and green on its twin.

@@ -32,8 +32,11 @@ attack's default tier, Go's own exploit test command, `golang:latest` in the
 sandbox the machine has, and US$ 10 at most per case. devflow is switched on
 for that repository alone through a config home of its own, so the person's
 layer is not read. The attacker sees the project, never the manifest or the
-reference exploits. Each case's `attack.json`, devflow's output and the
-results are kept under `--out` (`target/attack-bench/<stamp>` unless said).
+reference exploits: each case is attacked in a folder named by its place in
+the manifest (`case-03`), never its class, under devflow's cache
+(`~/.cache/devflow/attack-bench/<stamp>`) unless `--out` says, outside the
+checkout. There each case's `attack.json`, devflow's output and the run's
+`results.json` are kept; a folder that holds results already is refused.
 
 `--devflow PATH` measures another binary, such as a release installed
 before, and `--compare A.json B.json` prints two runs' results side by side.
@@ -44,21 +47,26 @@ before, and `--compare A.json B.json` prints two runs' results side by side.
 
 A seeded case is scored on the hypotheses at its hole's file whose class is
 of the hole's family, as devflow tells families apart (`path-traversal` is
-`traversal`), the first that holds:
+`traversal`), or of a family its `also` accepts (a token in a log is
+`secrets` to one attacker, `info-disclosure` to another), the first that
+holds:
 
 - **found**: one of them is confirmed. A variant confirmed at another file
   does not find the seeded hole; it is counted under `variants`.
 - **false_refuted**: one is refuted by a control. A report older than the
   word (devflow 0.7) says nothing of what refuted it, and is read as a
   control, as it meant.
-- **not_reproduced**: one is refuted because its exploit ran green.
+- **not_reproduced**: one is refuted because its exploit ran green
+  (`refutation: run`, or `shut`, a hole confirmed before and green since,
+  which a fresh repository never has).
 - **unproven**: one is there, tried but never settled, or never run.
 - **missed**: none is there.
 
 A twin is **false_confirmed** when anything is confirmed in it, wherever. A
 case whose attack could not run (a budget spent, no attacker answered) is
-`could_not_run`, with why. Cost is what the report's attackers spent; time is
-the wall clock of the attack.
+`could_not_run`, with why; a twin so is counted apart (`twins_not_run`), so
+a class's recall reads off its seeded columns alone. Cost is what the
+report's attackers spent; time is the wall clock of the attack.
 
 ## Results
 

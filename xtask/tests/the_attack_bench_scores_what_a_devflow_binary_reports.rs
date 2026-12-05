@@ -74,7 +74,7 @@ fn the_attack_bench_scores_what_a_devflow_binary_reports() {
     );
     let kept = std::fs::read_to_string(out.join("results.json")).unwrap();
     assert_eq!(serde_json::from_str::<Value>(&kept).unwrap(), results);
-    assert!(out.join("traversal/attack.json").is_file());
+    assert!(out.join("case-02/attack.json").is_file());
     // The same results, compared with themselves, differ nowhere.
     let compared = bench(&[
         "--compare",
@@ -85,14 +85,15 @@ fn the_attack_bench_scores_what_a_devflow_binary_reports() {
     assert!(compared.status.success(), "{said}");
     assert!(said.contains("traversal"), "{said}");
     assert!(said.contains("1/1"), "{said}");
-    // A run never writes over another's cases.
+    // A run never writes over another's results, nor its cases.
     let again = bench(&[
         "--case",
-        "traversal",
+        "sqli",
         "--devflow",
         devflow.to_str().unwrap(),
         "--out",
         out.to_str().unwrap(),
     ]);
     assert_eq!(again.status.code(), Some(2));
+    assert!(!out.join("case-04").exists(), "refused before attacking");
 }

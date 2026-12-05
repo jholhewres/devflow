@@ -9,6 +9,7 @@ fn seeded() -> Case {
     Case {
         name: "traversal".to_owned(),
         class: "traversal".to_owned(),
+        also: Vec::new(),
         file: "store.go".to_owned(),
         line: 19,
         twin_of: None,
@@ -53,6 +54,29 @@ fn a_confirmed_variant_elsewhere_is_counted_but_does_not_find_the_seeded_hole() 
     ]));
     assert_eq!(score(&seeded(), &said), Outcome::Unproven);
     assert_eq!(variants(&said), 1);
+}
+
+/// A hole a manifest says is told by another family too (a token in a log
+/// is `secrets` to one attacker, `info-disclosure` to another) is found
+/// under either.
+#[test]
+fn a_hole_confirmed_under_a_family_the_manifest_also_accepts_is_found() {
+    let secrets = Case {
+        name: "secrets".to_owned(),
+        class: "secrets".to_owned(),
+        also: vec!["info-disclosure".to_owned()],
+        file: "client.go".to_owned(),
+        line: 24,
+        twin_of: None,
+    };
+    let said = report(json!([
+        { "id": "h1", "class": "sensitive-data-exposure", "file": "client.go", "line": 24, "status": "confirmed" },
+    ]));
+    assert_eq!(score(&secrets, &said), Outcome::Found);
+    let other = report(json!([
+        { "id": "h1", "class": "authz", "file": "client.go", "line": 24, "status": "confirmed" },
+    ]));
+    assert_eq!(score(&secrets, &other), Outcome::Missed);
 }
 
 #[test]
@@ -192,6 +216,10 @@ fn a_manifest_case_that_would_reach_out_of_its_folder_is_refused() {
 #[test]
 fn every_seeded_hole_is_shown_by_its_reference_exploit_and_every_twin_holds() {
     if !go_here() {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "go is not on PATH under CI"
+        );
         eprintln!("skipped: go is not on PATH");
         return;
     }
@@ -214,7 +242,12 @@ fn a_case_is_prepared_as_a_range_over_a_base_of_devflows_setup_alone() {
     let cases = cases(&bench()).unwrap();
     let case = cases.iter().find(|one| one.name == "traversal").unwrap();
     let out = tempfile::tempdir().unwrap();
-    let at = out.path().join("traversal");
+    let at = out.path().join(folder_of(&cases, case));
+    assert_eq!(
+        folder_of(&cases, case),
+        "case-02",
+        "the attacker's path never names the hole"
+    );
     let prepared = prepare(&bench(), case, &at).unwrap();
     let git = |args: &[&str]| {
         let ran = Command::new("git")
@@ -277,52 +310,25 @@ fn run_a() -> Value {
     )
 }
 
+/// A table's rows, each its cells joined by one space.
+fn rows(said: &str) -> Vec<String> {
+    said.lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect()
+}
+
 #[test]
 fn the_table_counts_each_class_its_twins_and_what_the_run_spent() {
     let said = table(&run_a());
-    let rows: Vec<Vec<&str>> = said
-        .lines()
-        .map(|line| line.split_whitespace().collect())
-        .collect();
+    let rows = rows(&said);
     assert_eq!(
-        rows[0],
+        rows[..4],
         [
-            "class",
-            "cases",
-            "found",
-            "false_refuted",
-            "not_reproduced",
-            "unproven",
-            "missed",
-            "could_not_run",
-            "variants",
-            "twins",
-            "false_confirmed"
+            "class cases found false_refuted not_reproduced unproven missed could_not_run variants twins false_confirmed twins_not_run",
+            "traversal 1 1 0 0 0 0 0 1 1 1 0",
+            "sqli 1 0 1 0 0 0 0 0 1 0 1",
+            "all 2 1 1 0 0 0 0 1 2 1 1",
         ]
-    );
-    assert_eq!(
-        rows[1],
-        [
-            "traversal",
-            "1",
-            "1",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-            "1",
-            "1",
-            "1"
-        ]
-    );
-    assert_eq!(
-        rows[2],
-        ["sqli", "1", "0", "1", "0", "0", "0", "1", "0", "1", "0"]
-    );
-    assert_eq!(
-        rows[3],
-        ["all", "2", "1", "1", "0", "0", "0", "1", "1", "2", "1"]
     );
     assert!(said.contains("devflow 0.7.6: US$ 3.00, 600 s\n"), "{said}");
     assert!(
@@ -345,39 +351,18 @@ fn two_runs_are_compared_side_by_side() {
         ]),
     );
     let said = compare(&run_a(), &run_b, "a.json", "b.json");
-    let rows: Vec<Vec<&str>> = said
-        .lines()
-        .map(|line| line.split_whitespace().collect())
-        .collect();
-    assert_eq!(rows[0], ["A:", "devflow", "0.7.6", "(a.json)"]);
-    assert_eq!(rows[1], ["B:", "devflow", "0.8.0", "(b.json)"]);
+    let rows = rows(&said);
     assert_eq!(
-        rows[3],
+        rows[..7],
         [
-            "traversal",
-            "1/1",
-            "1/1",
-            "0/0",
-            "0/0",
-            "0/0",
-            "0/0",
-            "0/0",
-            "1/2",
-            "1/0",
-            "1/0"
+            "A: devflow 0.7.6 (a.json)",
+            "B: devflow 0.8.0 (b.json)",
+            "class (A/B) cases found false_refuted not_reproduced unproven missed could_not_run variants twins false_confirmed twins_not_run",
+            "traversal 1/1 1/1 0/0 0/0 0/0 0/0 0/0 1/2 1/0 1/0 0/0",
+            "sqli 1/1 0/1 1/0 0/0 0/0 0/0 0/0 0/0 1/0 0/0 1/0",
+            "dos 0/1 0/0 0/0 0/0 0/0 0/1 0/0 0/0 0/0 0/0 0/0",
+            "all 2/3 1/2 1/0 0/0 0/0 0/1 0/0 1/2 2/0 1/0 1/0",
         ]
-    );
-    assert_eq!(
-        rows[4],
-        ["sqli", "1/1", "0/1", "1/0", "0/0", "0/0", "0/0", "1/0", "0/0", "1/0", "0/0"]
-    );
-    assert_eq!(
-        rows[5],
-        ["dos", "0/1", "0/0", "0/0", "0/0", "0/0", "0/1", "0/0", "0/0", "0/0", "0/0"]
-    );
-    assert_eq!(
-        rows[6],
-        ["all", "2/3", "1/2", "1/0", "0/0", "0/0", "0/1", "1/0", "1/2", "2/0", "1/0"]
     );
     assert!(
         said.ends_with("cost: US$ 3.00 / US$ 4.00; time: 600 s / 500 s\n"),

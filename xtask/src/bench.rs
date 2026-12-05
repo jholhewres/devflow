@@ -30,8 +30,9 @@ const GIT_VARIABLES: [&str; 3] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"];
 
 /// The columns of a table, in order: a seeded case counts in one of
 /// `found` to `could_not_run`; a twin in `twins`, and in `false_confirmed`
-/// or `could_not_run` when it was so.
-pub const COLUMNS: [&str; 10] = [
+/// or `twins_not_run` when it was so, so a class's recall reads off its
+/// seeded columns alone.
+pub const COLUMNS: [&str; 11] = [
     "cases",
     "found",
     "false_refuted",
@@ -42,6 +43,7 @@ pub const COLUMNS: [&str; 10] = [
     "variants",
     "twins",
     "false_confirmed",
+    "twins_not_run",
 ];
 
 /// `cargo xtask attack-bench`, its arguments after the task's name.
@@ -113,30 +115,35 @@ fn run(root: &Path, args: &[String]) -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
     let bench = folder(root);
-    let mut cases = cases(&bench)?;
+    let cases = cases(&bench)?;
+    let mut chosen = cases.clone();
     if let Some(name) = &asked.case {
-        cases.retain(|case| case.name == *name);
-        if cases.is_empty() {
+        chosen.retain(|case| case.name == *name);
+        if chosen.is_empty() {
             return Err(format!("no case `{name}`: `--list` names them"));
         }
     }
     if asked.list {
-        print!("{}", listing(&cases));
+        print!("{}", listing(&chosen));
         return Ok(ExitCode::SUCCESS);
     }
-    let out = asked.out.clone().unwrap_or_else(|| {
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |since| since.as_secs());
-        root.join("target/attack-bench").join(stamp.to_string())
-    });
+    let out = match &asked.out {
+        Some(out) => out.clone(),
+        None => away(root)?,
+    };
     // devflow runs in each case's folder: every path it is given is whole.
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     let out = out
         .canonicalize()
         .map_err(|e| format!("{}: {e}", out.display()))?;
     if asked.reference {
-        return references(&bench, &cases, &out.join("reference"));
+        return references(&bench, &chosen, &out.join("reference"));
+    }
+    if out.join("results.json").exists() {
+        return Err(format!(
+            "{} holds a run's results already: name another --out",
+            out.display()
+        ));
     }
     let devflow = match &asked.devflow {
         Some(named) => named
@@ -151,8 +158,8 @@ fn run(root: &Path, args: &[String]) -> Result<ExitCode, String> {
         out.display()
     );
     let mut rows = Vec::new();
-    for (index, case) in cases.iter().enumerate() {
-        let at = out.join(&case.name);
+    for (index, case) in chosen.iter().enumerate() {
+        let at = out.join(folder_of(&cases, case));
         let prepared = prepare(&bench, case, &at)?;
         if asked.dry_run {
             dry(&devflow, &prepared, &at, index == 0)?;
@@ -173,7 +180,7 @@ fn run(root: &Path, args: &[String]) -> Result<ExitCode, String> {
     if asked.dry_run {
         eprintln!(
             "attack-bench: dry run: {} cases prepared under {}; no attacker was called",
-            cases.len(),
+            chosen.len(),
             out.display()
         );
         return Ok(ExitCode::SUCCESS);
@@ -188,6 +195,23 @@ fn run(root: &Path, args: &[String]) -> Result<ExitCode, String> {
         false => print!("{}", table(&results)),
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// Where a run is kept unless `--out` says: devflow's cache, outside the
+/// checkout, so no folder above an attacker's holds the manifest.
+fn away(root: &Path) -> Result<PathBuf, String> {
+    let cache = devflow_engine::home::cache_dir().ok_or("no cache folder here: name --out")?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    let out = cache.join("attack-bench").join(stamp.to_string());
+    match out.starts_with(root) {
+        true => Err(format!(
+            "{} is inside the checkout: name --out",
+            out.display()
+        )),
+        false => Ok(out),
+    }
 }
 
 /// The benchmark's folder in the workspace at `root`.
@@ -221,6 +245,8 @@ fn version_of(devflow: &Path) -> Result<String, String> {
 pub struct Case {
     pub name: String,
     pub class: String,
+    /// Other classes the hole is told by, whose families find it too.
+    pub also: Vec<String>,
     pub file: String,
     pub line: u64,
     /// The seeded case this one is the safe twin of.
@@ -250,6 +276,13 @@ pub fn cases(bench: &Path) -> Result<Vec<Case>, String> {
         let case = Case {
             name: text("name"),
             class: text("class"),
+            also: one["also"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect(),
             file: text("file"),
             line: one["line"].as_u64().unwrap_or_default(),
             twin_of: one["twin_of"].as_str().map(str::to_owned),
@@ -263,7 +296,8 @@ pub fn cases(bench: &Path) -> Result<Vec<Case>, String> {
         let within = Path::new(&case.file)
             .components()
             .all(|part| matches!(part, std::path::Component::Normal(_)));
-        if !plain(&case.name) || !plain(&case.class) || case.file.is_empty() || !within {
+        let named = plain(&case.name) && plain(&case.class) && case.also.iter().all(|c| plain(c));
+        if !named || case.file.is_empty() || !within {
             return Err(format!(
                 "cases.json: case {at} needs a plain name, class and file"
             ));
@@ -274,6 +308,16 @@ pub fn cases(bench: &Path) -> Result<Vec<Case>, String> {
         return Err("cases.json names no case".to_owned());
     }
     Ok(cases)
+}
+
+/// The folder `case` is attacked in: its place in the manifest, never its
+/// name, which would tell the attacker its hole from the path it runs in.
+pub fn folder_of(cases: &[Case], case: &Case) -> String {
+    let at = cases
+        .iter()
+        .position(|one| one == case)
+        .unwrap_or(cases.len());
+    format!("case-{:02}", at + 1)
 }
 
 /// `attack-bench --list`: each case, its class and where its hole is.
@@ -392,12 +436,15 @@ fn refutation(one: &Value) -> &str {
 }
 
 /// Whether `one` names the case's hole: at its file, of its class's family
-/// as devflow tells families apart.
+/// as devflow tells families apart, or of one the manifest also accepts.
 fn at_hole(case: &Case, one: &Value) -> bool {
     use devflow_engine::attack_report::family;
     let file = one["file"].as_str().unwrap_or_default().trim();
+    let said = family(one["class"].as_str().unwrap_or_default());
     file.strip_prefix("./").unwrap_or(file) == case.file
-        && family(one["class"].as_str().unwrap_or_default()) == family(&case.class)
+        && std::iter::once(&case.class)
+            .chain(&case.also)
+            .any(|class| family(class) == said)
 }
 
 /// What one case's attack leaves to score: its repository and the config
@@ -591,14 +638,19 @@ pub fn summary(results: &Value) -> Vec<(String, Vec<u64>)> {
         };
         let outcome = one["outcome"].as_str().unwrap_or_default();
         match one["twin_of"].is_string() {
-            true => add("twins", 1),
+            true => {
+                add("twins", 1);
+                match outcome {
+                    "could_not_run" => add("twins_not_run", 1),
+                    "false_confirmed" => add(outcome, 1),
+                    _ => {}
+                }
+            }
             false => {
                 add("cases", 1);
+                add(outcome, 1);
                 add("variants", one["variants"].as_u64().unwrap_or(0));
             }
-        }
-        if outcome != "clean" {
-            add(outcome, 1);
         }
     }
     let mut all = vec![0; COLUMNS.len()];
