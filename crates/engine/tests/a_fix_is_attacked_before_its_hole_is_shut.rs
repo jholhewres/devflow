@@ -982,6 +982,10 @@ fn a_hole_the_sandbox_confirmed_and_run_green_since_is_held_until_its_proof_runs
             .any(|why| why.contains("a forged cookie is accepted") && why.contains("`prove`")),
         "the fixed hole holds until proven: {missing:#?}"
     );
+    assert_eq!(
+        done.report["verdict"], "request_changes",
+        "as the gate holds it"
+    );
     // The report and the attack's answer say what it lacks.
     let folder = std::path::Path::new(&done.folder);
     devflow_engine::attack_report::written(folder, &done.report).expect("reports");
@@ -1031,6 +1035,7 @@ fn a_hole_the_sandbox_confirmed_and_run_green_since_is_held_until_its_proof_runs
     assert_eq!(one["proof"]["bypass"]["asked"], true, "{one:#}");
     assert_eq!(one["proof"]["bypass"]["result"], "held", "{one:#}");
     assert_eq!(gate_missing(&proven), Vec::<String>::new());
+    assert_eq!(proven["verdict"], "approve", "as the gate passes it");
     // Proven, it is shut for the attacks after.
     let after = attacked_in_sandbox(&checkout, &home, &yaml, &holed, 1_796_500_180);
     assert_eq!(gate_missing(&after.report), Vec::<String>::new());
@@ -1101,5 +1106,10 @@ fn only_a_hole_the_sandbox_confirmed_at_block_on_holds_once_fixed_until_proven()
         let report = json!({ "version": 1, "item": "card_1", "mode": "item", "hypotheses": [one] });
         let missing = gate_missing(&report);
         assert_eq!(!missing.is_empty(), holds, "{report:#}: {missing:#?}");
+        // The attack's verdict agrees with the gate.
+        let block_on = [config::Severity::Critical, config::Severity::High];
+        let verdict = devflow_engine::attack::verdict(&report, &block_on, false);
+        let said = if holds { "request_changes" } else { "approve" };
+        assert_eq!(verdict, said, "{report:#}");
     }
 }

@@ -2754,9 +2754,11 @@ pub fn env_warning(report: &Value) -> Option<Value> {
 }
 
 /// The attack's verdict: a confirmed hypothesis at `block_on` asks for
-/// changes, as does a confirmed hole carried past the cap, not shown fixed;
-/// followed up instead on a range already in production. A variant found
-/// outside the diff is followed up apart ([`outside_diff`]).
+/// changes, as does a confirmed hole carried past the cap, not shown fixed,
+/// and a fixed hole not proven yet ([`fixed`]), at the severity it was
+/// confirmed at, as the gate holds it; followed up instead on a range
+/// already in production. A variant found outside the diff is followed up
+/// apart ([`outside_diff`]).
 pub fn verdict(report: &Value, block_on: &[Severity], retro: bool) -> &'static str {
     let could_not_run = !env_held(report, block_on).is_empty();
     let past_cap = report["carried"]
@@ -2769,11 +2771,11 @@ pub fn verdict(report: &Value, block_on: &[Severity], retro: bool) -> &'static s
         .into_iter()
         .flatten()
         .chain(past_cap)
-        .filter(|one| one["status"] == "confirmed" && !outside_diff(one))
-        .any(|one| {
-            findings::severity_of(one["severity"].as_str().unwrap_or_default())
-                .is_some_and(|severity| block_on.contains(&severity))
-        });
+        .filter(|one| {
+            (one["status"] == "confirmed" && !outside_diff(one))
+                || (fixed(one) && unproven(one).is_some())
+        })
+        .any(|one| held_severity(one).is_some_and(|severity| block_on.contains(&severity)));
     match (holds || could_not_run, retro) {
         (false, _) => "approve",
         (true, false) => "request_changes",
