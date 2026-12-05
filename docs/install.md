@@ -52,9 +52,10 @@ key, `release.pub` in the repository:
 RWQTOZOiXgGYDBHQBCICVyR3H11ac+vgPI4/NBDBaU4J6VG5DKz8RwT5
 ```
 
-The release workflow signs it with a key kept in the repository's Actions
-secrets, and verifies the signature against `release.pub` before it
-publishes. To check a download yourself, with
+The release workflow signs it, only for a tag of a commit on main, and
+verifies the signature against `release.pub` before it publishes: a
+signature attests that and no more ([SECURITY.md](../SECURITY.md) says
+where the key is kept). To check a download yourself, with
 [minisign](https://jedisct1.github.io/minisign/) installed:
 
 ```sh

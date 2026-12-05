@@ -141,13 +141,27 @@ jobs:
   publish:
     needs: [linux, macos]
     runs-on: ubuntu-24.04
+    # Where MINISIGN_SECRET_KEY is best kept: a protected environment with a
+    # required reviewer (SECURITY.md).
+    environment: release
     permissions:
       contents: write
     steps:
-      # For release.pub, which the signature is verified against.
+      # For release.pub, which the signature is verified against, and main's
+      # history, which the tagged commit must be in.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      # The key signs only a tag of a commit on main: a v* tag pushed on any
+      # other commit is built, but never signed nor published.
+      - name: The tagged commit is on main
+        run: |
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            echo "::error::$GITHUB_REF_NAME tags $(git rev-parse HEAD), which is not on main: the release is not signed"
+            exit 1
+          fi
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:

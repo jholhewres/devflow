@@ -64,10 +64,18 @@ Worth knowing before you run it, and worth keeping in mind when reviewing:
   or another key's, is refused and the binary stays. The key is held only by
   the release workflow, in the repository's Actions secrets: a release whose
   files were replaced after it was published, or served by anyone else, is
-  refused; a compromised release workflow is not guarded against. How to
-  check a release by hand: [docs/install.md](docs/install.md). A way to
-  install anything but a release's own archive, signed by that key, is a
-  vulnerability.
+  refused; a compromised release workflow is not guarded against. The
+  signature attests exactly this: devflow's release workflow signed it, for
+  a tag of a commit on main. The workflow refuses to sign a tag of any
+  commit main does not hold; it does not attest who pushed the tag, so
+  anyone who can push to main and push a tag can have a release signed.
+  The maintainer is advised to keep `MINISIGN_SECRET_KEY` (and
+  `MINISIGN_PASSWORD`) in a protected GitHub Environment named `release`,
+  which the publish job runs in, with a required reviewer, rather than in
+  the repository's secrets: then no tag is signed until a person approves
+  its run. How to check a release by hand:
+  [docs/install.md](docs/install.md). A way to install anything but a
+  release's own archive, signed by that key, is a vulnerability.
 - It **runs exploit tests in a sandbox**, when `stages.attack.test` is set
   and bwrap or docker works here. What the sandbox enforces:
   - each exploit runs in a throwaway worktree of the commit it is tried on
