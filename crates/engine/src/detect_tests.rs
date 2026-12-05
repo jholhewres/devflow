@@ -454,7 +454,9 @@ fn proposed(found: &Detected) -> Vec<String> {
 }
 
 /// gitleaks on the PATH is offered with the check a yes would add, its
-/// SARIF written into the report folder; the setup adds nothing by itself.
+/// SARIF written into the report folder with each secret redacted (gitleaks
+/// 8.30.1 writes it whole without `--redact`); the setup adds nothing by
+/// itself.
 #[test]
 fn a_scanner_on_the_path_is_offered_with_the_check_a_yes_adds() {
     let dir = project(&[("Makefile", "test:\n\ttrue\n")]);
@@ -469,7 +471,7 @@ fn a_scanner_on_the_path_is_offered_with_the_check_a_yes_adds() {
     let gitleaks = &found.scanners[0];
     assert_eq!(
         gitleaks.check.run,
-        "gitleaks detect --no-banner --report-format sarif --report-path \
+        "gitleaks detect --no-banner --redact --report-format sarif --report-path \
          \"$DEVFLOW_REPORT_DIR/gitleaks.sarif\" --exit-code 0"
     );
     assert_eq!(gitleaks.check.report, Report::Sarif);

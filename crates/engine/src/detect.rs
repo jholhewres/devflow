@@ -813,7 +813,8 @@ const SCANNERS: [Known; 5] = [
         network: None,
         name: "gitleaks",
         report: Report::Sarif,
-        run: "gitleaks detect --no-banner --report-format sarif --report-path \"{report}/gitleaks.sarif\" --exit-code 0",
+        // Without `--redact` the SARIF holds each secret it found, whole.
+        run: "gitleaks detect --no-banner --redact --report-format sarif --report-path \"{report}/gitleaks.sarif\" --exit-code 0",
     },
     Known {
         program: "osv-scanner",
