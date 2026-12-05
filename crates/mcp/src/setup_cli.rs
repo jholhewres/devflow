@@ -44,11 +44,14 @@ pub struct Wizard {
     #[arg(long)]
     attack: bool,
     /// With --attack: the command that runs one exploit test, given its path
-    /// as $DEVFLOW_EXPLOIT, instead of the one detected.
+    /// as $DEVFLOW_EXPLOIT, instead of the one detected. Over one
+    /// devflow.yaml sets, it asks "replace <old> with <new>?"; with nobody
+    /// to ask, it is refused with the `devflow config set` line.
     #[arg(long, requires = "attack")]
     test: Option<String>,
     /// With --attack: the image a docker sandbox runs the test in, instead
-    /// of the one suggested.
+    /// of the one suggested. Over one devflow.yaml sets, it is asked as
+    /// --test is.
     #[arg(long, requires = "attack")]
     image: Option<String>,
 }
@@ -111,6 +114,7 @@ fn attack(
 ) -> Result<(), String> {
     let project = Project::at(root);
     let mut wanted = crate::ready::wanted(&project, consent, path, true)?;
+    let (test_set, image_set) = set_now(&project);
     // A flag is the person's own answer, over what was found.
     if let (Some(command), Some(_)) = (&how.test, &wanted.test) {
         let image = wanted
@@ -124,18 +128,94 @@ fn attack(
             image,
         }));
     }
-    if let (Some(image), Some(_)) = (&how.image, &wanted.image) {
+    if let (Some(image), None) = (&how.image, &image_set) {
         wanted.image = Some(image.clone());
     }
-    if !wanted.needed() && !wanted.optional() {
+    let asking = wanted.needed() || wanted.optional();
+    // Over what is set, a flag replaces it only on the person's yes.
+    let replacing = replaced(how, (test_set, image_set));
+    for (field, old, new) in &replacing {
+        match *field {
+            TEST => {
+                wanted.test = Some(Some(devflow_engine::detect::ExploitTest {
+                    command: new.clone(),
+                    source: format!("--test, in place of `{old}`"),
+                    image: String::new(),
+                }))
+            }
+            _ => wanted.image = Some(new.clone()),
+        }
+    }
+    if !asking && replacing.is_empty() {
         println!("The attack has what it needs here: nothing to ask.");
         return Ok(());
     }
-    match asked(&project, consent, &wanted, "Apply it?", confirm)? {
+    let ask = if asking {
+        "Apply it?".to_owned()
+    } else {
+        replacing_said(&replacing)
+    };
+    // Where nobody can be asked, the command that sets each is said instead.
+    let confirm = |question: &str| {
+        confirm(question).map_err(|why| {
+            if replacing.is_empty() {
+                return why;
+            }
+            let lines: Vec<String> = replacing
+                .iter()
+                .map(|(field, _, new)| format!("`devflow config set {field} '{new}'`"))
+                .collect();
+            format!(
+                "{why}. A flag replaces what devflow.yaml sets only on a yes: {}",
+                lines.join(" and ")
+            )
+        })
+    };
+    match asked(&project, consent, &wanted, &ask, &confirm)? {
         Some(applied) => said(&project, &applied),
         None => println!("Nothing was written, and nothing was switched on."),
     }
     Ok(())
+}
+
+/// The exploit test command's field, and the docker image's.
+const TEST: &str = "stages.attack.test";
+const IMAGE: &str = "stages.attack.image";
+
+/// Each flag given for a field devflow.yaml sets to something else: the
+/// field, what it holds, and the flag's value.
+fn replaced(
+    how: &Wizard,
+    (test, image): (Option<String>, Option<String>),
+) -> Vec<(&'static str, String, String)> {
+    [(TEST, test, &how.test), (IMAGE, image, &how.image)]
+        .into_iter()
+        .filter_map(|(field, set, given)| match (set, given) {
+            (Some(set), Some(given)) if set != *given => Some((field, set, given.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The question that replaces what is set: `Replace `a` with `b`?`.
+fn replacing_said(replacing: &[(&str, String, String)]) -> String {
+    let each: Vec<String> = replacing
+        .iter()
+        .map(|(_, old, new)| format!("`{old}` with `{new}`"))
+        .collect();
+    format!("Replace {}?", each.join(" and "))
+}
+
+/// What devflow.yaml sets now for the attack: its exploit test command
+/// and its docker image.
+fn set_now(project: &Project) -> (Option<String>, Option<String>) {
+    match project.read() {
+        State::Valid(_, config) => (
+            config.stages.attack.test.clone(),
+            config.stages.attack.image.clone(),
+        ),
+        _ => (None, None),
+    }
 }
 
 /// One question of devflow's on a terminal: what `wanted` asks, shown with

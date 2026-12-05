@@ -681,3 +681,70 @@ fn the_docs_name_no_flag_devflow_setup_does_not_have() {
     }
     assert!(named > 0, "the docs name `devflow setup --attack`");
 }
+
+/// Abuse case: `--test` and `--image` always count. Given for a field set
+/// to something else, each is asked as what it replaces, in one question;
+/// where nobody can be asked, it is refused with the command that sets it,
+/// and nothing is written. The same value again asks nothing, and
+/// `--image` counts where docker is not here too.
+#[test]
+fn a_flag_for_a_field_already_set_is_asked_as_a_replacement_or_refused_with_its_command() {
+    let dir = project();
+    let consent = Consent::at(&dir.path().join("home"));
+    let project = Project::at(dir.path());
+    let attack_said = || match project.read() {
+        State::Valid(_, config) => config.stages.attack.clone(),
+        _ => panic!("reads"),
+    };
+    let file = || std::fs::read_to_string(dir.path().join(".devpit/devflow/devflow.yaml")).unwrap();
+    let first = Wizard {
+        image: Some("node:22".to_owned()),
+        ..wizard()
+    };
+    attack(dir.path(), &first, &consent, nothing(), &|_| Ok(true)).unwrap();
+    assert_eq!(
+        attack_said().test.as_deref(),
+        Some("sh \"$DEVFLOW_EXPLOIT\"")
+    );
+    assert_eq!(attack_said().image.as_deref(), Some("node:22"));
+    let asked = RefCell::new(Vec::new());
+    let yes = |question: &str| {
+        asked.borrow_mut().push(question.to_owned());
+        Ok(true)
+    };
+    attack(dir.path(), &first, &consent, nothing(), &yes).unwrap();
+    assert!(
+        asked.borrow().is_empty(),
+        "the same again: {:?}",
+        asked.borrow()
+    );
+
+    let other = Wizard {
+        test: Some("npx jest \"$DEVFLOW_EXPLOIT\"".to_owned()),
+        image: Some("node:24".to_owned()),
+        ..wizard()
+    };
+    let before = file();
+    let refused = attack(dir.path(), &other, &consent, nothing(), &|_| {
+        Err("this needs your yes on a terminal".to_owned())
+    })
+    .unwrap_err();
+    for line in [
+        "devflow config set stages.attack.test 'npx jest \"$DEVFLOW_EXPLOIT\"'",
+        "devflow config set stages.attack.image 'node:24'",
+    ] {
+        assert!(refused.contains(line), "{line}: {refused}");
+    }
+    assert_eq!(file(), before, "nothing written");
+
+    attack(dir.path(), &other, &consent, nothing(), &yes).unwrap();
+    assert_eq!(
+        *asked.borrow(),
+        ["Replace `sh \"$DEVFLOW_EXPLOIT\"` with `npx jest \"$DEVFLOW_EXPLOIT\"` and `node:22` with `node:24`?"]
+    );
+    assert_eq!(
+        attack_said().test.as_deref(),
+        Some("npx jest \"$DEVFLOW_EXPLOIT\"")
+    );
+    assert_eq!(attack_said().image.as_deref(), Some("node:24"));
+}

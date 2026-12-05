@@ -9,7 +9,7 @@ project on devpit's Devflow, read where it is). `devflow setup` writes it;
 | Command | Does |
 |---|---|
 | `devflow setup` · `doctor` | set up this machine and project, switched on with the attack ready in one yes · check them |
-| `devflow setup --attack` | only the attack's question again: switched on, its stage on, the exploit test command and image while none is set (`--test` and `--image` answer in place of what was found, the image only where docker is here; `devflow config set stages.attack.test` or `stages.attack.image` changes one set), then the targets it may reach ([security](security.md)) |
+| `devflow setup --attack` | only the attack's question again: switched on, its stage on, the exploit test command and image while none is set (`--test` and `--image` answer in place of what was found; over one devflow.yaml sets, each asks "replace <old> with <new>?", and with nobody to ask it is refused with the `devflow config set stages.attack.test` or `stages.attack.image` line that sets it), then the targets it may reach ([security](security.md)) |
 | `devflow doctor --attack` | prove the attack's sandbox and exploit test command with a canary of two tests, one red and one green, no model called ([security](security.md)) |
 | `devflow config get` · `set <path> <value>` | read or change `devflow.yaml` |
 | `devflow status` | each stage's and reviewer's model, where it came from, and what the newest review spent (`spent`) |

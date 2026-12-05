@@ -243,10 +243,11 @@ devflow setup --attack                       # the attack's question again: what
 devflow setup --attack --test 'sh scripts/run-exploit.sh'   # your command over the one found
 ```
 
-`--test` and `--image` answer only what is still asked: the command while
-none is set, the image while none is set and docker is here. One already
-set is changed with `devflow config set stages.attack.test` or
-`stages.attack.image`.
+`--test` and `--image` always count. While its field is not set, each
+answers in place of what was found. Over a field set to something else,
+each is asked as one question, "replace <old> with <new>?"; with nobody
+to ask, it is refused with the `devflow config set stages.attack.test` or
+`stages.attack.image` line that sets it, and nothing is written.
 
 devpit's `enabled: true` is devpit's own switch, written by the person's
 click in its app; devflow keeps its own switch for the project on this
