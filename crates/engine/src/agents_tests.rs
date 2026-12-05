@@ -41,20 +41,22 @@ fn each_cli_is_asked_in_its_own_print_mode_and_read_only() {
     assert_eq!(Cli::of("opencode"), Some(Cli::OpenCode));
 }
 
+/// The answer is read from each CLI's shape, and the dollar figure Claude
+/// Code prints beside it never is.
 #[test]
-fn the_answer_and_its_cost_are_read_from_each_clis_shape() {
+fn the_answer_is_read_from_each_clis_shape_and_its_dollar_cost_never_is() {
     let claude =
         r#"{"type":"result","is_error":false,"result":"{\"version\":1}","total_cost_usd":0.25}"#;
     assert_eq!(
         answer_of(Cli::Claude, claude),
-        Ok(("{\"version\":1}".to_owned(), Some(0.25)))
+        Ok("{\"version\":1}".to_owned())
     );
     let cursor = r#"{"type":"result","is_error":false,"result":"{}"}"#;
-    assert_eq!(answer_of(Cli::Cursor, cursor), Ok(("{}".to_owned(), None)));
+    assert_eq!(answer_of(Cli::Cursor, cursor), Ok("{}".to_owned()));
     let gemini = r#"{"response":"{}","stats":{}}"#;
-    assert_eq!(answer_of(Cli::Gemini, gemini), Ok(("{}".to_owned(), None)));
+    assert_eq!(answer_of(Cli::Gemini, gemini), Ok("{}".to_owned()));
     let codex = "{\"version\":1}\n";
-    assert_eq!(answer_of(Cli::Codex, codex), Ok((codex.to_owned(), None)));
+    assert_eq!(answer_of(Cli::Codex, codex), Ok(codex.to_owned()));
 
     let failed =
         r#"{"type":"result","is_error":true,"result":"Invalid API key · Please run /login"}"#;
@@ -73,7 +75,7 @@ fn a_verbose_run_is_read_from_its_last_result() {
     ]"#;
     assert_eq!(
         answer_of(Cli::Claude, verbose),
-        Ok(("{\"version\":1}".to_owned(), Some(0.5)))
+        Ok("{\"version\":1}".to_owned())
     );
     let unfinished = r#"[{"type":"system","subtype":"init"}]"#;
     assert!(answer_of(Cli::Claude, unfinished).is_err());
@@ -132,7 +134,6 @@ fn a_review_reads_its_prompt_from_stdin_and_its_context_from_the_environment() {
     })
     .expect("an answer");
     assert_eq!(said.text, "reviewed on item_1");
-    assert_eq!(said.cost_usd, Some(0.5));
 }
 
 #[cfg(unix)]
@@ -278,9 +279,17 @@ fn every_reader_is_held_to_reading_and_one_that_cannot_be_is_refused() {
     );
 }
 
+/// No agent CLI is given a dollar cap: a turn is held by its timeout alone.
 #[test]
-fn a_claude_turn_that_spent_its_budget_says_so() {
-    let said = r#"{"type":"result","subtype":"error_max_budget_usd","is_error":true,"total_cost_usd":3.01}"#;
-    assert_eq!(answer_of(Cli::Claude, said), Err(BUDGET_SPENT.to_owned()));
+fn no_agent_cli_is_given_a_dollar_cap() {
+    for cli in Cli::ALL {
+        let argv = argv(cli, Some("opus"), "the packet");
+        assert!(
+            !argv
+                .iter()
+                .any(|arg| arg.contains("budget") || arg.contains("usd")),
+            "{cli:?}: {argv:?}"
+        );
+    }
     assert_eq!(Unreviewed::TimedOut.reason(), TIMED_OUT);
 }

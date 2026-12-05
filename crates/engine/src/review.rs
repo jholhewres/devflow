@@ -915,7 +915,6 @@ fn raw_try_for(agent: &str, persona: &str, at: usize) -> String {
 struct Spent {
     tried: bool,
     duration_ms: u64,
-    cost_usd: Option<f64>,
     tokens: Option<Tokens>,
 }
 
@@ -923,9 +922,6 @@ impl Spent {
     fn add(&mut self, said: &reviewing::Reviewed) {
         self.tried = true;
         self.duration_ms += said.duration_ms;
-        if let Some(cost) = said.cost_usd {
-            *self.cost_usd.get_or_insert(0.0) += cost;
-        }
         if let Some(tokens) = said.tokens {
             self.tokens.get_or_insert_with(Tokens::default).add(tokens);
         }
@@ -934,7 +930,6 @@ impl Spent {
     fn onto(&self, ran: &mut Ran) {
         if self.tried {
             ran.duration_ms = Some(self.duration_ms);
-            ran.cost_usd = self.cost_usd;
             ran.tokens = self.tokens;
         }
     }
@@ -961,7 +956,6 @@ pub struct Ran {
     /// `devpit` ran it headless; `session` is the session's own answer.
     pub by: String,
     pub duration_ms: Option<u64>,
-    pub cost_usd: Option<f64>,
     /// Its answer's file in the run, when it answered.
     pub file: Option<String>,
     pub findings: usize,
@@ -980,7 +974,8 @@ impl Ran {
     fn to_json(&self) -> Value {
         let mut json = json!({
             "agent": self.agent, "persona": self.persona, "model": self.model, "by": self.by,
-            "duration_ms": self.duration_ms, "cost_usd": self.cost_usd, "file": self.file,
+            // devpit reads `cost_usd`; no dollar figure is read, so it says null.
+            "duration_ms": self.duration_ms, "cost_usd": null, "file": self.file,
             "findings": self.findings, "reason": self.reason,
         });
         if let Some(stage) = &self.stage {
@@ -1007,7 +1002,6 @@ impl Ran {
             model: text("model"),
             by: text("by").unwrap_or_else(|| by.to_owned()),
             duration_ms: value.get("duration_ms").and_then(Value::as_u64),
-            cost_usd: value.get("cost_usd").and_then(Value::as_f64),
             file: text("file").filter(|file| file.starts_with("findings-")),
             findings: value
                 .get("findings")
@@ -1064,7 +1058,7 @@ pub fn model_for(agent: Agent, said: Option<&str>) -> Option<String> {
     }
 }
 
-/// One headless turn on `agent`'s CLI: its text, cost and time, or why not.
+/// One headless turn on `agent`'s CLI: its text, time and tokens, or why not.
 /// `model` is as devflow.yaml says it, a tier or an id ([`model_for`]).
 pub fn turn(
     agent: Agent,
@@ -1219,7 +1213,6 @@ pub struct Consolidated {
     pub asked: Consolidate,
     pub used: Consolidate,
     pub note: Option<String>,
-    pub cost_usd: Option<f64>,
     pub duration_ms: Option<u64>,
     /// Findings before and after.
     pub from: usize,
@@ -1529,7 +1522,6 @@ fn kept_reading(
         model: reviewer.model.clone(),
         by: given.personas.dialect.product.to_owned(),
         duration_ms: None,
-        cost_usd: None,
         file: None,
         findings: 0,
         reason: None,
@@ -1551,7 +1543,6 @@ fn kept_reading(
             write(path, &file, &(given.redact)(&said.text))?;
             entry["file"] = json!(file);
             entry["duration_ms"] = json!(said.duration_ms);
-            entry["cost_usd"] = json!(said.cost_usd);
             spent.add(&said);
         }
         ran.tries.push(entry);
@@ -1816,7 +1807,6 @@ fn reviewed_again(given: &Given, run: &str) -> Result<(String, PathBuf, Record),
             model: None,
             by: "session".to_owned(),
             duration_ms: None,
-            cost_usd: None,
             file: Some(file),
             findings: answer["findings"].as_array().map_or(0, Vec::len),
             reason: None,
@@ -1939,7 +1929,6 @@ fn grouped(
         used,
         note: (asked == Consolidate::Jev && used != Consolidate::Jev)
             .then(|| "Decisions cannot answer here, so Jev did not consolidate".to_owned()),
-        cost_usd: None,
         duration_ms: None,
         from: all.len(),
         into: all.len(),
@@ -2015,7 +2004,6 @@ fn without_jev(
     match passed {
         Ok((agent, said)) => match findings::agent_same(&said.text, all.len()) {
             Some(same) => {
-                consolidated.cost_usd = said.cost_usd;
                 consolidated.duration_ms = Some(said.duration_ms);
                 consolidated.note = Some(format!("one pass by {}", agent.word()));
                 let one = |a: usize, b: usize| {
@@ -2346,7 +2334,6 @@ fn verified(given: &Given, stamp: String, path: &Path, record: Record) -> Result
             asked: consolidate("asked"),
             used: consolidate("used"),
             note: said["note"].as_str().map(str::to_owned),
-            cost_usd: said["cost_usd"].as_f64(),
             duration_ms: said["duration_ms"].as_u64(),
             from: count("from"),
             into: count("into"),
@@ -2370,7 +2357,8 @@ fn consolidation_json(consolidated: &Consolidated) -> Value {
         "asked": consolidated.asked.word(),
         "used": consolidated.used.word(),
         "note": consolidated.note,
-        "cost_usd": consolidated.cost_usd,
+        // devpit's fixtures hold the key; no dollar figure is read.
+        "cost_usd": null,
         "duration_ms": consolidated.duration_ms,
         "from": consolidated.from,
         "into": consolidated.into,
@@ -2450,9 +2438,6 @@ pub fn ran_said(ran: &Ran) -> String {
     )];
     if let Some(ms) = ran.duration_ms {
         said.push(took(ms));
-    }
-    if let Some(cost) = ran.cost_usd {
-        said.push(format!("${cost:.2}"));
     }
     if ran.by == "session" {
         said.push("by the session".to_owned());
@@ -2634,7 +2619,8 @@ pub fn summary(done: &Done) -> Value {
             let mut said = json!({
                 "agent": ran.agent, "persona": ran.persona, "by": ran.by,
                 "result": if ran.file.is_some() { "answered" } else { "skipped" },
-                "findings": ran.findings, "duration_ms": ran.duration_ms, "cost_usd": ran.cost_usd,
+                // devpit reads `cost_usd`; no dollar figure is read, so it says null.
+                "findings": ran.findings, "duration_ms": ran.duration_ms, "cost_usd": null,
                 "reason": ran.reason,
             });
             if let Some(stage) = &ran.stage {
@@ -2703,10 +2689,10 @@ pub fn spent_newest(runs: &Runs) -> Option<Value> {
     Some(json!({ "card": card, "run": run, "spent": spent(&ran) }))
 }
 
-/// What the headless readings spent, by stage, agent and model: time, cost
-/// and tokens, each summed over the readings that said it.
+/// What the headless readings spent, by stage, agent and model: time and
+/// tokens, each summed over the readings that said it.
 pub fn spent(ran: &[Ran]) -> Vec<Value> {
-    type Sum = (usize, u64, Option<f64>, Option<Tokens>);
+    type Sum = (usize, u64, Option<Tokens>);
     let mut by: BTreeMap<(String, String, String), Sum> = BTreeMap::new();
     for one in ran.iter().filter(|one| one.duration_ms.is_some()) {
         let stage = one.stage.clone().unwrap_or_else(|| "review".to_owned());
@@ -2717,22 +2703,17 @@ pub fn spent(ran: &[Ran]) -> Vec<Value> {
         let sum = by.entry((stage, one.agent.clone(), model)).or_default();
         sum.0 += 1;
         sum.1 += one.duration_ms.unwrap_or_default();
-        if let Some(cost) = one.cost_usd {
-            sum.2 = Some(sum.2.unwrap_or_default() + cost);
-        }
         if let Some(tokens) = one.tokens {
-            sum.3.get_or_insert_with(Tokens::default).add(tokens);
+            sum.2.get_or_insert_with(Tokens::default).add(tokens);
         }
     }
     by.into_iter()
-        .map(
-            |((stage, agent, model), (readings, duration_ms, cost_usd, tokens))| {
-                json!({
-                    "stage": stage, "agent": agent, "model": model, "readings": readings,
-                    "duration_ms": duration_ms, "cost_usd": cost_usd, "tokens": tokens,
-                })
-            },
-        )
+        .map(|((stage, agent, model), (readings, duration_ms, tokens))| {
+            json!({
+                "stage": stage, "agent": agent, "model": model, "readings": readings,
+                "duration_ms": duration_ms, "tokens": tokens,
+            })
+        })
         .collect()
 }
 

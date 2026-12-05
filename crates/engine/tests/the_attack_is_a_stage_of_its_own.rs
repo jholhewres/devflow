@@ -235,7 +235,7 @@ fn the_attack_keeps_each_hypothesis_and_its_exploits_out_of_the_checkout() {
         .starts_with("only a run"));
     assert_eq!(report["hypotheses"][0]["from"], "r0");
     assert_eq!(report["verdict"], "approve");
-    assert_eq!(report["attackers"][0]["cost_usd"], 0.42);
+    assert!(report["attackers"][0].get("cost_usd").is_none());
     assert!(
         report["metrics"]["duration_ms"].is_u64(),
         "the report keeps its numbers: {:#}",
@@ -1885,4 +1885,88 @@ fn a_hypothesis_that_could_not_run_stays_held_until_a_run_settles_it() {
         md.contains("**1 hypothesis that could not run is followed up**"),
         "{md}"
     );
+}
+
+/// No turn's dollar cost is read: whatever an attacker's CLI printed, on an
+/// answer or on a failure, the report and the summary say no dollar figure.
+#[cfg(unix)]
+#[test]
+fn an_attackers_dollar_cost_is_never_read_whatever_its_cli_printed() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, SystemTime};
+    let dir = tempfile::tempdir().expect("dir");
+    let root = dir.path().canonicalize().expect("root");
+    let answered = fake_claude(
+        &root,
+        &json!({ "version": 1, "hypotheses": [
+            { "id": "h1", "title": "the cookie is read over plain http", "file": SENSITIVE, "line": 1,
+              "severity": "medium", "status": "refuted", "reason": "the server only listens on TLS" },
+        ] }),
+    );
+    // A turn that failed after its CLI said what it cost.
+    let failing = root.join("claude-failing");
+    std::fs::write(
+        &failing,
+        "#!/bin/sh\ncat > /dev/null\necho '{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"total_cost_usd\":0.37}'\nexit 1\n",
+    )
+    .expect("script");
+    std::fs::set_permissions(&failing, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    let files = vec![SENSITIVE.to_owned()];
+    let redact = |text: &str| text.to_owned();
+    let config = Config::default();
+    for (at, program) in [answered, failing].into_iter().enumerate() {
+        let reach =
+            move |_: config::Agent| -> Result<String, String> { Ok(program.display().to_string()) };
+        let runs = devflow_engine::runs::Runs {
+            dialect: &Dialect::DEVFLOW,
+            home: root.join(format!("home-{at}")),
+            checkout: root.clone(),
+        };
+        let done = attack::attacked(&attack::Given {
+            root: &root,
+            runs: &runs,
+            config: &config,
+            card: devflow_engine::evidence::Card {
+                id: "card_1",
+                title: "Sessions",
+                body: "",
+            },
+            git: devflow_engine::review::Git {
+                base: "b4se",
+                head: "he4d",
+                files: &files,
+                diff: DIFF,
+            },
+            brief: None,
+            evidence: None,
+            review: None,
+            env: &[],
+            at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_792_000_000),
+            timeout: Duration::from_secs(60),
+            reach: &reach,
+            redact: &redact,
+            personas: devflow_engine::review::Personas::default(),
+            retro: false,
+            scratch: None,
+            flow: None,
+            stack: None,
+            ledger: None,
+            lineage: None,
+        })
+        .expect("attacked");
+        let ran = &done.report["attackers"][0];
+        assert_eq!(ran["agent"], "claude", "{ran}");
+        if at == 0 {
+            assert!(ran["duration_ms"].is_u64(), "its time is kept: {ran}");
+        } else {
+            assert_eq!(ran["result"], "not_run", "{ran}");
+        }
+        let report = done.report.to_string();
+        assert!(!report.contains("usd"), "{report}");
+        let summary = attack::summary(&done).to_string();
+        assert!(
+            !summary.contains("usd") && !summary.contains("US$"),
+            "{summary}"
+        );
+    }
 }

@@ -325,8 +325,11 @@ fn an_exploit_green_at_first_and_red_once_rewritten_ends_confirmed_with_both_tri
     let attacker = &report["attackers"][0];
     assert_eq!(attacker["turns"], 2, "{attacker:#}");
     assert_eq!(attacker["feedback"]["result"], "answered");
-    assert_eq!(attacker["feedback"]["cost_usd"], 0.42);
-    assert_eq!(attacker["cost_usd"], 0.84);
+    assert!(
+        attacker["feedback"].get("cost_usd").is_none(),
+        "{attacker:#}"
+    );
+    assert!(attacker.get("cost_usd").is_none(), "{attacker:#}");
     assert_eq!(report["metrics"]["duration_ms"], attacker["duration_ms"]);
     assert!(
         report["profile"]["feedback_ms"].is_u64(),

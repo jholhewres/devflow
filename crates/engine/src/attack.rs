@@ -3043,22 +3043,6 @@ fn cap_hit(why: &str) -> bool {
     why == crate::agents::TIMED_OUT
 }
 
-/// Why an attacker's turn gave no answer, and what its CLI said the turn
-/// cost all the same.
-struct Unanswered {
-    why: String,
-    cost_usd: Option<f64>,
-}
-
-impl From<String> for Unanswered {
-    fn from(why: String) -> Self {
-        Unanswered {
-            why,
-            cost_usd: None,
-        }
-    }
-}
-
 /// What an attacker's headless turn is run with: the checkout it reads,
 /// how its CLI is reached, its timeout, and how what it says is redacted.
 /// An attack's turns and a proof's bypass turn share it.
@@ -3089,7 +3073,7 @@ fn turn(
     model: Option<&str>,
     prompt: &str,
     env: &[(String, String)],
-) -> Result<crate::agents::Reviewed, Unanswered> {
+) -> Result<crate::agents::Reviewed, String> {
     let program = (given.reach)(agent)?;
     let cli = Cli::of(agent.word()).ok_or_else(|| "this CLI does not run headless".to_owned())?;
     let model = review::model_for(agent, model);
@@ -3102,10 +3086,7 @@ fn turn(
         env,
         deadline: given.timeout,
     })
-    .map_err(|unreviewed| Unanswered {
-        why: unreviewed.reason(),
-        cost_usd: unreviewed.cost_usd(),
-    })
+    .map_err(|unreviewed| unreviewed.reason())
 }
 
 /// Two hypotheses at one place: the same file and family of class (`tls`
@@ -3645,7 +3626,7 @@ fn lens_of(attacker: &Attacker) -> String {
 }
 
 /// One turn of an attacker read, its first or one more: how it ran, as its
-/// report keeps it (its time, cost and tokens; `result: not_run` with why
+/// report keeps it (its time and tokens; `result: not_run` with why
 /// when it gave no answer, or one `read` refuses, kept as it came in the
 /// run's `raw`; whether its cap ended it), and its answer as `read` reads
 /// it. A turn that refused or failed is final: nothing is asked in its
@@ -3654,41 +3635,35 @@ fn turn_read(
     given: &Asking,
     path: &Path,
     raw: &str,
-    outcome: Option<Result<crate::agents::Reviewed, Unanswered>>,
+    outcome: Option<Result<crate::agents::Reviewed, String>>,
     read: &dyn Fn(&str) -> Result<Value, String>,
 ) -> Result<(Value, Option<Value>), String> {
     let mut ran = json!({});
-    let answer = match outcome
-        .unwrap_or_else(|| Err("its turn stopped before it answered".to_owned().into()))
-    {
-        Ok(said) => {
-            ran["duration_ms"] = json!(said.duration_ms);
-            ran["cost_usd"] = json!(said.cost_usd);
-            if let Some(tokens) = said.tokens {
-                ran["tokens"] = json!(tokens);
-            }
-            match read(&(given.redact)(&said.text)) {
-                Ok(answer) => Some(answer),
-                Err(why) => {
-                    write(path, raw, &said.text)?;
-                    ran["reason"] = json!(why);
-                    ran["result"] = json!("not_run");
-                    None
+    let answer =
+        match outcome.unwrap_or_else(|| Err("its turn stopped before it answered".to_owned())) {
+            Ok(said) => {
+                ran["duration_ms"] = json!(said.duration_ms);
+                if let Some(tokens) = said.tokens {
+                    ran["tokens"] = json!(tokens);
+                }
+                match read(&(given.redact)(&said.text)) {
+                    Ok(answer) => Some(answer),
+                    Err(why) => {
+                        write(path, raw, &said.text)?;
+                        ran["reason"] = json!(why);
+                        ran["result"] = json!("not_run");
+                        None
+                    }
                 }
             }
-        }
-        Err(Unanswered { why, cost_usd }) => {
-            // Whether its cap ended it, or it failed on its own.
-            ran["cap_hit"] = json!(cap_hit(&why));
-            ran["reason"] = json!(why);
-            ran["result"] = json!("not_run");
-            // What its CLI said it spent stands.
-            if let Some(usd) = cost_usd {
-                ran["cost_usd"] = json!(usd);
+            Err(why) => {
+                // Whether its cap ended it, or it failed on its own.
+                ran["cap_hit"] = json!(cap_hit(&why));
+                ran["reason"] = json!(why);
+                ran["result"] = json!("not_run");
+                None
             }
-            None
-        }
-    };
+        };
     Ok((ran, answer))
 }
 
@@ -3715,7 +3690,7 @@ fn answers_of(
     given: &Given,
     path: &Path,
     declared: &[Attacker],
-    outcomes: Vec<Option<Result<crate::agents::Reviewed, Unanswered>>>,
+    outcomes: Vec<Option<Result<crate::agents::Reviewed, String>>>,
 ) -> Result<Answers, String> {
     let mut answers = Answers::default();
     for (attacker, outcome) in declared.iter().zip(outcomes) {
@@ -4388,18 +4363,13 @@ fn second_turns(
     asked
 }
 
-/// One more turn's time, cost and tokens added to its attacker's own, and
-/// kept apart on it as `feedback`; a cap that ended it is the attacker's.
+/// One more turn's time and tokens added to its attacker's own, and kept
+/// apart on it as `feedback`; a cap that ended it is the attacker's.
 fn turn_added(attacker: &mut Value, more: Value) {
     attacker["turns"] = json!(2);
-    for key in ["duration_ms", "cost_usd"] {
-        if let Some(spent) = more[key].as_f64() {
-            let so_far = attacker[key].as_f64().unwrap_or(0.0);
-            attacker[key] = match key {
-                "cost_usd" => json!(so_far + spent),
-                _ => json!((so_far + spent) as u64),
-            };
-        }
+    if let Some(spent) = more["duration_ms"].as_u64() {
+        let so_far = attacker["duration_ms"].as_u64().unwrap_or(0);
+        attacker["duration_ms"] = json!(so_far + spent);
     }
     for (kind, spent) in more["tokens"].as_object().into_iter().flatten() {
         let so_far = attacker["tokens"][kind.as_str()].as_u64().unwrap_or(0);
@@ -5341,9 +5311,9 @@ fn bypasses_dropped(answer: &Value, due: &[String], taken: &[Value], id: &str) -
     named.saturating_sub(ran)
 }
 
-/// The bypass turn's time, cost and tokens added to the run's attacker
-/// that took it, by agent, model and lens, kept apart on it as `bypass`:
-/// its cost is the run's, as the ledger counts it.
+/// The bypass turn's time and tokens added to the run's attacker that took
+/// it, by agent, model and lens, kept apart on it as `bypass`: its time and
+/// tokens are the run's, as the ledger counts them.
 fn bypass_added(report: &mut Value, attacker: &Attacker, more: Value) {
     let (agent, model) = (attacker.agent, attacker.model.as_deref());
     let named = |one: &Value| {

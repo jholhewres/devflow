@@ -2635,8 +2635,7 @@ fn fed_back_with(hypotheses: &mut Vec<Value>, second: Option<&str>, yaml: &str) 
         declared: &declared,
         at_once: 1,
     };
-    let mut attackers =
-        vec![json!({ "turns": 1, "cost_usd": 0.42, "duration_ms": 10, "found": 1 })];
+    let mut attackers = vec![json!({ "turns": 1, "duration_ms": 10, "found": 1 })];
     let (counts, _) = fed_back(
         &given,
         &turns,
@@ -2806,8 +2805,11 @@ fn a_second_answer_is_taken_into_the_run_and_its_turn_counted_with_the_first() {
     assert_eq!(attacker["turns"], 2, "{attacker:#}");
     assert_eq!(attacker["feedback"]["result"], "answered");
     assert_eq!(attacker["feedback"]["asked"], 3);
-    assert_eq!(attacker["feedback"]["cost_usd"], 0.2);
-    assert!((attacker["cost_usd"].as_f64().expect("cost") - 0.62).abs() < 1e-9);
+    assert!(
+        attacker["feedback"].get("cost_usd").is_none(),
+        "{attacker:#}"
+    );
+    assert!(attacker.get("cost_usd").is_none(), "{attacker:#}");
     assert!(attacker["duration_ms"].as_u64().expect("time") >= 10);
     assert!(
         attacker["feedback"]["dropped_why"][0]
@@ -3981,13 +3983,13 @@ fn two_attackers_through_different_lenses_name_who_found_it_apart() {
 #[test]
 fn the_bypass_turn_is_kept_on_the_attacker_of_its_lens() {
     let mut report = json!({ "attackers": [
-        { "agent": "claude", "model": null, "lens": "logic", "turns": 1, "cost_usd": 0.5 },
-        { "agent": "claude", "model": null, "lens": null, "turns": 1, "cost_usd": 0.5 },
+        { "agent": "claude", "model": null, "lens": "logic", "turns": 1, "duration_ms": 10 },
+        { "agent": "claude", "model": null, "lens": null, "turns": 1, "duration_ms": 10 },
     ] });
     bypass_added(
         &mut report,
         &CLAUDE,
-        json!({ "result": "answered", "cost_usd": 0.25 }),
+        json!({ "result": "answered", "duration_ms": 5 }),
     );
     assert!(report["attackers"][0].get("bypass").is_none(), "{report}");
     assert_eq!(report["attackers"][1]["bypass"]["result"], "answered");

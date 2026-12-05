@@ -1800,7 +1800,55 @@ fn the_analysis_reads_a_large_diff_on_a_large_model_and_its_findings_reach_the_g
     assert_eq!(by_stage("analysis")["model"], "opus");
     assert_eq!(by_stage("review")["model"], "sonnet");
     assert_eq!(by_stage("analysis")["tokens"]["cache_write"], 50);
-    assert_eq!(by_stage("review")["cost_usd"], 0.25);
+    assert!(by_stage("review").get("cost_usd").is_none());
+}
+
+/// No turn's dollar cost is read: whatever a reviewer's CLI printed, the
+/// keys devpit reads stay and say null, and nothing else says a dollar.
+#[cfg(unix)]
+#[test]
+fn a_reviewers_dollar_cost_is_never_read_and_its_key_stays_null() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    let program = claude_printing(root, &answer("claude", "devflow-security", vec![]));
+    let config = config_with(
+        vec![reviewer(Agent::Claude, "devflow-security")],
+        Consolidate::Nothing,
+    );
+
+    let done = reviewed_with(root, &config, &program, &added("src/app.rs", 3));
+
+    let said = summary(&done);
+    let found = done.findings.as_ref().expect("findings.json");
+    let review_json: Value = serde_json::from_str(
+        &std::fs::read_to_string(Path::new(&done.folder).join("review.json")).expect("review.json"),
+    )
+    .expect("json");
+    for reviewers in [&said["reviewers"], &found["reviewers"], &review_json["ran"]] {
+        let reviewers = reviewers.as_array().expect("reviewers");
+        assert!(reviewers.iter().any(|one| one["agent"] == "claude"));
+        for one in reviewers {
+            assert_eq!(one.get("cost_usd"), Some(&Value::Null), "{one}");
+        }
+    }
+    for consolidation in [&said["consolidation"], &review_json["consolidation"]] {
+        assert_eq!(
+            consolidation.get("cost_usd"),
+            Some(&Value::Null),
+            "{consolidation}"
+        );
+    }
+    let spent = said["spent"].as_array().expect("its time is said");
+    assert!(
+        spent.iter().all(|one| one.get("cost_usd").is_none()),
+        "{spent:?}"
+    );
+    assert!(
+        spent.iter().all(|one| one["duration_ms"].is_u64()),
+        "{spent:?}"
+    );
+    let comment = comment(&done, &[]);
+    assert!(!comment.contains('$'), "{comment}");
 }
 
 #[cfg(unix)]
@@ -2301,9 +2349,9 @@ fn a_persona_the_sessions_report_filled_is_recorded_via_session() {
     }
 }
 
-/// A fake claude that answers in its JSON envelope: its first try says
-/// `first` at `first_cost`, every later one `then`; or, with `hang`, its
-/// first try sleeps past the time it has.
+/// A fake claude that answers in its JSON envelope, each with a dollar
+/// figure devflow never reads: its first try says `first`, every later one
+/// `then`; or, with `hang`, its first try sleeps past the time it has.
 #[cfg(unix)]
 fn enveloped_cli(dir: &Path, name: &str, first: &str, then: &Value, hang: bool) -> String {
     let path = dir.join(name);
@@ -2325,7 +2373,7 @@ fn enveloped_cli(dir: &Path, name: &str, first: &str, then: &Value, hang: bool) 
 
 #[cfg(unix)]
 #[test]
-fn a_paid_try_that_is_asked_again_keeps_its_cost_and_what_it_said() {
+fn a_try_that_is_asked_again_keeps_its_time_and_what_it_said_and_no_dollar_figure() {
     let dir = tempfile::tempdir().expect("tempdir");
     let root = dir.path();
     let said = answer("claude", "devflow-security", vec![]);
@@ -2360,11 +2408,14 @@ fn a_paid_try_that_is_asked_again_keeps_its_cost_and_what_it_said() {
     assert_eq!(raw, "raw-claude-devflow-security-1.txt");
     let kept = std::fs::read_to_string(Path::new(&done.folder).join(raw)).expect("raw");
     assert!(kept.contains("no JSON for you"), "{kept}");
-    assert!((first["cost_usd"].as_f64().unwrap_or_default() - 0.4).abs() < 1e-9);
+    assert!(first["duration_ms"].is_u64(), "{first}");
     assert!(
-        (ran.cost_usd.unwrap_or_default() - 1.0).abs() < 1e-9,
-        "every try's cost counts: {:?}",
-        ran.cost_usd
+        first.get("cost_usd").is_none(),
+        "no dollar is read: {first}"
+    );
+    assert!(
+        ran.duration_ms.is_some(),
+        "every try's time counts: {ran:?}"
     );
 }
 

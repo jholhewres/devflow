@@ -105,8 +105,8 @@ enum Command {
     /// Say which configuration applies to the project, if any.
     Status {
         /// The attack's numbers for the project: its runs, what they
-        /// confirmed and cost, what the review missed, and the run mode
-        /// they suggest.
+        /// confirmed, their time and tokens, what the review missed, and
+        /// the run mode they suggest.
         #[arg(long)]
         attack: bool,
     },

@@ -97,7 +97,7 @@ fn range_ends(range: &str) -> Option<(&str, &str)> {
 /// `devflow attack --range A..B`: the range attacked headless, as CI runs
 /// it. Its report's SARIF and JUnit are written to `sarif` and `junit`;
 /// the exit code is 1 when a confirmed exploit is in review.block_on, 2
-/// when the attack could not run (a budget spent, no attacker answered),
+/// when the attack could not run (no attacker answered),
 /// and each hypothesis no sandbox ran is warned of, never passed quietly.
 pub fn ranging(
     root: &std::path::Path,
