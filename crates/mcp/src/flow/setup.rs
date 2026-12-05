@@ -335,6 +335,12 @@ pub fn setup(server: &Server, params: Value) -> Result<Value, String> {
         Vec::new()
     };
     let mut open = detect::open(&detected);
+    // What no yes could write for the attack stage, said as the terminal does.
+    if apply {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let wanted = crate::ready::wanted(&project, &server.consent, &path, false);
+        open.extend(wanted.ok().and_then(|wanted| wanted.unfound()));
+    }
     open.extend(consolidation_offer(&detected, &proposal.config));
     let mut said = json!({
         "applied": apply,

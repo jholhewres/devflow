@@ -341,3 +341,33 @@ fn the_persons_yes_leaves_no_command_even_when_the_arguments_asked_for_the_switc
     assert_eq!(said["for_the_person"], json!([]), "{said}");
     assert_eq!(mcp.call("status", json!({}))["state"], "active");
 }
+
+/// A project that tests with `make test` and no runner devflow knows: the
+/// yes switches devflow on with no exploit test command to write, and the
+/// answer says so, with the command that sets it, as the terminal does.
+#[cfg(unix)]
+#[test]
+fn the_setup_says_the_exploit_test_command_it_could_not_find() {
+    let (_repo, home, root) = new_project();
+    std::fs::remove_file(root.join("package.json")).unwrap();
+    std::fs::write(root.join("Makefile"), "test:\n\t./run-tests\n").unwrap();
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "make"]);
+    let mut mcp = Mcp::start(&root, home.path());
+    mcp.ask("initialize", asking());
+    let (said, questions) = applied(
+        &mut mcp,
+        json!({ "apply": true }),
+        &[],
+        &mut |_| json!({ "action": "accept", "content": {} }),
+    );
+    assert_eq!(questions.len(), 1, "one question");
+    assert_eq!(said["switched_on"], true, "{said}");
+    assert!(!yaml(&root).contains("    test:"), "{}", yaml(&root));
+    let open = said["open"].to_string();
+    assert!(
+        open.contains("No test runner devflow knows was found here")
+            && open.contains("devflow setup --attack --test '<command>'"),
+        "{said:#}"
+    );
+}

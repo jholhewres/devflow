@@ -193,7 +193,10 @@ Accept or Decline: a yes switches devflow on in the project on this machine
 and, when the file has the attack stage on, writes the exploit test command
 and the image devflow found. It turns no stage on, asks no field and allows
 no target: those stay the attack's question. A no, or a dismissed question,
-leaves the files written and devflow off, and the answer says so.
+leaves the files written and devflow off, and the answer says so. What no
+yes could write, a command where no runner devflow knows was found, is in
+the answer's `open` with the `devflow setup --attack --test` line that
+sets it, as the terminal says it.
 
 Only the person consents:
 
