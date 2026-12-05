@@ -163,7 +163,10 @@ fn attack(
             }
             let lines: Vec<String> = replacing
                 .iter()
-                .map(|(field, _, new)| format!("`devflow config set {field} '{new}'`"))
+                .map(|(field, _, new)| {
+                    let new = devflow_engine::sandbox::quoted(new);
+                    format!("`devflow config set {field} {new}`")
+                })
                 .collect();
             format!(
                 "{why}. A flag replaces what devflow.yaml sets only on a yes: {}",

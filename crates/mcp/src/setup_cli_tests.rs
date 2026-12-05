@@ -736,6 +736,29 @@ fn a_flag_for_a_field_already_set_is_asked_as_a_replacement_or_refused_with_its_
         assert!(refused.contains(line), "{line}: {refused}");
     }
     assert_eq!(file(), before, "nothing written");
+    // A value holding a quote is said as one word of the shell all the same.
+    let quote = Wizard {
+        test: Some("sh -c 'go test \"$DEVFLOW_EXPLOIT\"'".to_owned()),
+        ..wizard()
+    };
+    let refused = attack(dir.path(), &quote, &consent, nothing(), &|_| {
+        Err("this needs your yes on a terminal".to_owned())
+    })
+    .unwrap_err();
+    let line =
+        r#"`devflow config set stages.attack.test 'sh -c '\''go test "$DEVFLOW_EXPLOIT"'\'''`"#;
+    assert!(refused.contains(line), "{line}: {refused}");
+    let word = line
+        .trim_matches('`')
+        .trim_start_matches("devflow config set stages.attack.test ");
+    let said = std::process::Command::new("sh")
+        .args(["-c", &format!("printf %s {word}")])
+        .output()
+        .expect("sh");
+    assert_eq!(
+        String::from_utf8_lossy(&said.stdout),
+        "sh -c 'go test \"$DEVFLOW_EXPLOIT\"'"
+    );
 
     attack(dir.path(), &other, &consent, nothing(), &yes).unwrap();
     assert_eq!(

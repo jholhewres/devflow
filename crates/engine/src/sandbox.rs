@@ -904,8 +904,8 @@ fn editable(venv: &Path, version: &str, roots: &[PathBuf], tree: &Path) -> Edita
     out
 }
 
-/// `text` as one word of `sh`.
-fn quoted(text: &str) -> String {
+/// `text` as one word of `sh`, a quote in it included.
+pub fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
