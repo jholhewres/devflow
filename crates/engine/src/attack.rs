@@ -4906,7 +4906,8 @@ pub struct Proving<'a> {
 /// One side of a proof: the exploit (its path, test, code, whether it
 /// proves by time and the words it fails with) run at `commit` in a
 /// worktree of its own, removed whatever happens. `red`, `green` or
-/// `error`, why, and all its last run printed. An exploit that proves by time is run [`TIMING_RUNS`]
+/// `error`, why (`redact`ed), and all its last run printed. It runs with
+/// the exploit test command and the limits in `with`. An exploit that proves by time is run [`TIMING_RUNS`]
 /// times on each side, and each run must agree.
 fn side(
     found: &sandbox::Sandbox,
@@ -4914,10 +4915,11 @@ fn side(
     at: &Path,
     commit: &str,
     exploit: (&str, &str, &str, bool, Option<&str>),
-    command: &str,
-    limits: sandbox::Limits,
+    with: (&str, sandbox::Limits),
+    redact: &dyn Fn(&str) -> String,
 ) -> (&'static str, String, sandbox::Printed) {
     let (path, test, code, timing, words) = exploit;
+    let (command, limits) = with;
     let fails = words.map(|words| (words, code));
     let tree = match sandbox::tree_at(root, commit, at) {
         Ok(tree) => tree,
@@ -4931,7 +4933,7 @@ fn side(
         let ended = side_of(&ran);
         (ran, ended)
     });
-    (side_result(result), why, ran.printed)
+    (side_result(result), redact(&why), ran.printed)
 }
 
 /// How a run ends its side of a proof, as [`steady`] counts it: `red` when
@@ -5086,6 +5088,13 @@ fn proved(
         stacked.env = crate::security::environment(&stack.targets);
     }
     let base = report["head"].as_str().unwrap_or_default().to_owned();
+    // What a side says is redacted with the attacker's own redaction, when
+    // a bypass turn is given one: docker's line in it may be the test's.
+    let plain = |text: &str| text.to_owned();
+    let redact: &dyn Fn(&str) -> String = match bypassing {
+        Some(bypassing) => bypassing.redact,
+        None => &plain,
+    };
     let stamp = crate::runs::stamp(given.at);
     let limits = limits();
     let trees = given.scratch.join(format!("{stamp}-proof"));
@@ -5148,8 +5157,8 @@ fn proved(
                 &trees.join(format!("{id}-{label}")),
                 commit,
                 exploit,
-                command,
-                limits,
+                (command, limits),
+                redact,
             )
         };
         // A stack runs the checkout as it is now: its base side would meet
@@ -5207,8 +5216,8 @@ fn proved(
                 &trees.join(label),
                 given.head,
                 exploit,
-                command,
-                limits,
+                (command, limits),
+                redact,
             );
             (result, why)
         };

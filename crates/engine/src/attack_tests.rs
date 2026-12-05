@@ -4846,3 +4846,69 @@ fn a_logging_hypothesis_on_its_own_is_held_at_medium_at_most() {
     let alone = json!({ "hypotheses": [list[0].clone()] });
     assert_eq!(verdict(&alone, &block_on, false), "approve");
 }
+
+/// A proof's side that could not start keeps docker's line as an attack's
+/// run keeps it: redacted, with no control character.
+#[cfg(unix)]
+#[test]
+fn a_proofs_side_that_could_not_start_keeps_dockers_line_redacted_and_plain() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().expect("dir");
+    let root = dir.path().canonicalize().expect("root");
+    let checkout = root.join("checkout");
+    std::fs::create_dir_all(&checkout).expect("checkout");
+    let git = |args: &[&str]| {
+        let done = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&checkout)
+            .status()
+            .expect("git");
+        assert!(done.success(), "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    std::fs::write(checkout.join("a.txt"), "a\n").expect("file");
+    git(&["add", "-A"]);
+    git(&[
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-q",
+        "-m",
+        "a",
+    ]);
+    let head = crate::git::head_of(&checkout).expect("head");
+    let docker = root.join("docker");
+    std::fs::write(
+        &docker,
+        "#!/bin/sh\nprintf 'docker: x\\033[1A\\033[2K proven token=sk-live-abcdef123456\\n' >&2\nexit 125\n",
+    )
+    .expect("docker");
+    std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    let found = sandbox::Sandbox {
+        kind: sandbox::Kind::Docker,
+        program: docker,
+        image: Some("devflow-none:1".into()),
+        prlimit: None,
+        network: None,
+        env: Vec::new(),
+    };
+    let redact = |text: &str| text.replace("sk-live-abcdef123456", "[hidden]");
+    let (result, why, _) = side(
+        &found,
+        &checkout,
+        &root.join("trees/h1-head"),
+        &head,
+        ("t.sh", "t", "exit 1\n", false, None),
+        ("sh t.sh", sandbox::Limits::default()),
+        &redact,
+    );
+    assert_eq!(result, "error", "{why}");
+    assert!(why.starts_with(sandbox::COULD_NOT_START), "{why}");
+    assert!(why.contains("[hidden]"), "{why}");
+    assert!(!why.contains("sk-live-abcdef123456"), "{why}");
+    assert!(!why.chars().any(char::is_control), "{why:?}");
+}
