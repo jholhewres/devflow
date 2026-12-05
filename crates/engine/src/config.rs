@@ -341,6 +341,11 @@ pub struct Review {
     /// is `None`.
     #[serde(skip)]
     pub scale_off: bool,
+    /// What an off `scale` keeps, said `scale: { enabled: false, … }`: the
+    /// review is not scaled, and the attack's `sensitive` due sizes a diff
+    /// by it ([`crate::models::attack_on`]). Written back as it was said.
+    #[serde(skip)]
+    pub scale_kept: Option<Scale>,
     #[serde(skip_serializing_if = "Verify::off")]
     pub verify: Verify,
     /// One more reading before the review's, on a large model, of a diff
@@ -613,6 +618,7 @@ impl Default for Config {
                 consolidate: Consolidate::Nothing,
                 scale: None,
                 scale_off: false,
+                scale_kept: None,
                 verify: Verify::Off,
                 analysis: None,
                 attack: None,
@@ -747,7 +753,14 @@ impl Config {
             review.remove(ATTACK);
         }
         if self.review.scale.is_none() && self.review.scale_off {
-            json["review"]["scale"] = serde_json::Value::Bool(false);
+            json["review"]["scale"] = match &self.review.scale_kept {
+                Some(kept) => {
+                    let mut kept = serde_json::to_value(kept).unwrap_or_default();
+                    kept["enabled"] = serde_json::Value::Bool(false);
+                    kept
+                }
+                None => serde_json::Value::Bool(false),
+            };
         }
         if self.version == V1 {
             return json;
@@ -1514,13 +1527,13 @@ pub(crate) fn review(node: &Node, path: &str) -> Result<Review, Invalid> {
         )?,
         None => Config::default().review.consolidate,
     };
-    let (scale, scale_off) = match fields.get("scale") {
+    let (scale, scale_off, scale_kept) = match fields.get("scale") {
         Some((node, path)) => {
-            let scale = scale(node, &path)?;
+            let (scale, kept) = scale(node, &path)?;
             let off = scale.is_none();
-            (scale, off)
+            (scale, off, kept)
         }
-        None => (None, false),
+        None => (None, false, None),
     };
     let verify = match fields.get("verify") {
         Some((node, path)) => word(node, &path, Verify::of, Verify::ALL, Verify::word)?,
@@ -1541,6 +1554,7 @@ pub(crate) fn review(node: &Node, path: &str) -> Result<Review, Invalid> {
         consolidate,
         scale,
         scale_off,
+        scale_kept,
         verify,
         analysis,
         attack,
@@ -1749,13 +1763,16 @@ fn analysis(node: &Node, path: &str) -> Result<Analysis, Invalid> {
     Ok(Analysis { enabled, model })
 }
 
-/// `scale: true` for the defaults, `false` for off, or a map of its fields.
-fn scale(node: &Node, path: &str) -> Result<Option<Scale>, Invalid> {
+/// `scale: true` for the defaults, `false` for off, or a map of its fields,
+/// on unless it says `enabled: false`: the scale in force, and what an off
+/// map keeps ([`Review::scale_kept`]).
+fn scale(node: &Node, path: &str) -> Result<(Option<Scale>, Option<Scale>), Invalid> {
     if matches!(node.value, Value::Scalar(..)) {
         let on = boolean(Some((node, path.to_owned())), false)?;
-        return Ok(on.then(Scale::default));
+        return Ok((on.then(Scale::default), None));
     }
     let mut fields = Fields::of(node, path)?;
+    let enabled = boolean(fields.get("enabled"), true)?;
     let mut scale = Scale::default();
     if let Some((node, path)) = fields.get("small_lines") {
         scale.small_lines = match scalar(node, &path, "a number of lines")? {
@@ -1773,7 +1790,11 @@ fn scale(node: &Node, path: &str) -> Result<Option<Scale>, Invalid> {
     }
     scale.sinks = boolean(fields.get("sinks"), true)?;
     fields.done()?;
-    Ok(Some(scale))
+    Ok(if enabled {
+        (Some(scale), None)
+    } else {
+        (None, Some(scale))
+    })
 }
 
 fn reviewer(node: &Node, path: &str) -> Result<Reviewer, Invalid> {

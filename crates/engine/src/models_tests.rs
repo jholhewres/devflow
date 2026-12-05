@@ -197,3 +197,35 @@ fn a_review_sends_its_item_to_the_attack_once_unless_per_item() {
         assert_eq!(attack_next(&config, &files, &diff, true), after, "{run}");
     }
 }
+
+/// With the review not scaled, the attack's `sensitive` due still sizes a
+/// diff by what `review.scale` keeps: `sinks: false` said with `enabled:
+/// false` lets a line that reaches a sink be small, as with scale on. Said
+/// so, it is written back and set as it was read.
+#[test]
+fn an_off_scale_keeps_its_sinks_for_the_attacks_due() {
+    let files = ["src/report.rs".to_owned()];
+    let diff = "diff --git a/src/report.rs b/src/report.rs\n--- a/src/report.rs\n+++ b/src/report.rs\n@@ -1,1 +1,2 @@\n fn a() {}\n+let out = std::process::Command::new(\"lp\").spawn();\n";
+    let off = |scale: &str| {
+        parse(&format!(
+            "version: 2\nreview:\n  scale: {scale}\nstages:\n  - uses: builtin/attack\n    run: sensitive\n"
+        ))
+        .expect("config")
+    };
+    assert!(attack_on(&off("false"), &files, diff), "a sink, by default");
+    let kept = off("{ enabled: false, sinks: false }");
+    assert!(kept.review.scale.is_none() && kept.review.scale_off, "off");
+    assert!(
+        !attack_on(&kept, &files, diff),
+        "its sinks off, as the file said"
+    );
+    let written = crate::render::render(&kept);
+    assert_eq!(
+        parse(&written).expect("written").review,
+        kept.review,
+        "{written}"
+    );
+    let set =
+        crate::preset::with_set(&kept, "review.verify", &serde_json::json!("advise")).expect("set");
+    assert!(!attack_on(&set, &files, diff), "kept through a set");
+}

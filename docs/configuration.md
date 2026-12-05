@@ -92,6 +92,10 @@ names and lines alone:
 devflow config set review.scale.sinks false
 ```
 
+With the review not scaled, `scale: { enabled: false, sinks: false }` keeps
+the fields for the attack: every review gets the configured reviewers, and
+`sensitive` sizes a diff by those fields instead of the defaults.
+
 ## Keys
 
 The OpenRouter key Decisions uses is read from `OPENROUTER_API_KEY` or kept

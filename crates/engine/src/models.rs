@@ -103,7 +103,7 @@ pub fn attack_reads_the_diff(config: &Config) -> bool {
 }
 
 /// Whether the attack stage is due on this diff: `per-item` always,
-/// `sensitive` when `review.scale` (its defaults when off) does not call it
+/// `sensitive` when `review.scale` (what it keeps when off) does not call it
 /// small; `off` and `release` never, a release's being asked by name
 /// ([`attack_asked`]).
 pub fn attack_on(config: &Config, files: &[String], diff: &str) -> bool {
@@ -300,9 +300,15 @@ pub fn readers(config: &Config, one: bool, files: &[String], diff: &str) -> Vec<
     readers
 }
 
-/// A diff `review.scale` (its defaults when off) calls small.
+/// A diff `review.scale` calls small: the one in force, else what an off
+/// one keeps, else its defaults.
 fn small(config: &Config, files: &[String], diff: &str) -> bool {
-    let scale = config.review.scale.clone().unwrap_or_default();
+    let scale = config
+        .review
+        .scale
+        .clone()
+        .or_else(|| config.review.scale_kept.clone())
+        .unwrap_or_default();
     scale::sized(&scale, files, diff).one
 }
 

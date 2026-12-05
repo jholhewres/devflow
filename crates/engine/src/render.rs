@@ -304,20 +304,18 @@ fn review(dialect: &Dialect, out: &mut String, config: &Config) {
             out.push_str("  scale: true\n");
         } else {
             out.push_str("  scale:\n");
-            let _ = writeln!(out, "    small_lines: {}", scale.small_lines);
-            if scale.sensitive != crate::scale::Scale::default().sensitive {
-                let globs: Vec<String> = scale.sensitive.iter().map(|one| scalar(one)).collect();
-                let _ = writeln!(out, "    sensitive: [{}]", globs.join(", "));
-            }
-            if !scale.sinks {
-                out.push_str("    sinks: false\n");
-            }
+            scale_fields(out, scale);
         }
     } else if config.review.scale_off {
-        out.push_str(
-            "  # Off: every review, a re-review too, gets the configured reviewers.\n  \
-             scale: false\n",
-        );
+        out.push_str("  # Off: every review, a re-review too, gets the configured reviewers.\n");
+        match &config.review.scale_kept {
+            // Kept for the attack's due, which sizes a diff by it.
+            Some(kept) => {
+                out.push_str("  scale:\n    enabled: false\n");
+                scale_fields(out, kept);
+            }
+            None => out.push_str("  scale: false\n"),
+        }
     }
     if config.review.verify != crate::config::Verify::Off {
         out.push_str(
@@ -500,6 +498,19 @@ fn plain_enough(text: &str) -> bool {
         && text
             .chars()
             .all(|one| one.is_ascii_alphanumeric() || " ./_-=+@:$".contains(one))
+}
+
+/// `review.scale`'s fields under its key: `small_lines`, and `sensitive` and
+/// `sinks` where they are not the defaults.
+fn scale_fields(out: &mut String, scale: &crate::scale::Scale) {
+    let _ = writeln!(out, "    small_lines: {}", scale.small_lines);
+    if scale.sensitive != crate::scale::Scale::default().sensitive {
+        let globs: Vec<String> = scale.sensitive.iter().map(|one| scalar(one)).collect();
+        let _ = writeln!(out, "    sensitive: [{}]", globs.join(", "));
+    }
+    if !scale.sinks {
+        out.push_str("    sinks: false\n");
+    }
 }
 
 #[cfg(test)]
