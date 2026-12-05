@@ -235,6 +235,18 @@ fn a_reason_said_short_hides_the_key_and_any_word_shaped_as_one() {
     assert!(long.ends_with('…'), "{long}");
 }
 
+/// Abuse case: a provider's error text holding terminal escapes is said as
+/// one plain line, so it cannot rewrite what doctor and status print.
+#[test]
+fn a_reason_said_short_holds_no_control_character() {
+    let said = short_reason(
+        "refused \u{1b}[31mred\u{7}\u{8} now\r\n ok  Decisions",
+        None,
+    );
+    assert!(!said.chars().any(char::is_control), "{said:?}");
+    assert_eq!(said, "refused [31mred now ok Decisions");
+}
+
 #[test]
 fn a_long_state_is_cut_after_its_secrets_are_taken_out() {
     let (short, cut) = prepared(&json!("a small state"), &[]);

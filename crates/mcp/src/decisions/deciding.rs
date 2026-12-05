@@ -237,12 +237,17 @@ pub fn prepared(state: &Value, secrets: &[String]) -> (String, bool) {
 /// provider's text, and any length.
 pub const MOST_REASON: usize = 160;
 
-/// A failure as devflow keeps and says it: one line of at most
-/// [`MOST_REASON`] characters, with `key` and any word shaped as an
-/// OpenRouter key taken out.
+/// A failure as devflow keeps and says it: one plain line of at most
+/// [`MOST_REASON`] characters, with no control character, and `key` and
+/// any word shaped as an OpenRouter key taken out.
 pub fn short_reason(why: &str, key: Option<&str>) -> String {
     let key = key.filter(|key| key.len() >= 8);
-    let words: Vec<&str> = why
+    // A terminal escape in the provider's text could rewrite doctor's lines.
+    let plain: String = why
+        .chars()
+        .filter(|ch| !ch.is_control() || ch.is_whitespace())
+        .collect();
+    let words: Vec<&str> = plain
         .split_whitespace()
         .map(|word| {
             let hidden = key.is_some_and(|key| word.contains(key)) || key_shaped(word);
