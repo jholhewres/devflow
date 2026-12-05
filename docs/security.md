@@ -613,9 +613,9 @@ the usual choice.
 devflow measures an attack by its time, its tokens and what it found, never
 by dollars: what a CLI prints of a turn's cost is never read, and no agent
 CLI is given a cap in dollars. Each attacker's turn is held by its timeout
-alone (40 minutes); the report says whether one reached it (`run_cap_hit`,
-each attacker's `cap_hit`; attack-report.json's `run_cap_hit` too, and the
-markdown's header).
+alone (40 minutes); the report says whether one reached it (each
+attacker's `cap_hit` in attack.json; attack-report.json's `run_cap_hit`,
+and the markdown's header).
 
 A devflow.yaml an older devflow wrote may still hold `stages.attack.budget`
 (`run_usd`, `month_usd`). It loads and runs as before, its budget read by
