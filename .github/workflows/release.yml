@@ -136,24 +136,69 @@ jobs:
           path: ${{ env.ARCHIVE }}
           if-no-files-found: error
 
-  # One checksums.txt over every archive, and the release, in one place.
+  # One checksums.txt over every archive, signed with devflow's release key,
+  # and the release, in one place.
   publish:
     needs: [linux, macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      # For release.pub, which the signature is verified against.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: devflow_*
           path: dist
           merge-multiple: true
 
+      - name: Install minisign
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSL \
+            https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-linux.tar.gz -o "$RUNNER_TEMP/minisign.tar.gz"
+          echo "9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73  $RUNNER_TEMP/minisign.tar.gz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/minisign.tar.gz" -C "$RUNNER_TEMP" --warning=no-unknown-keyword minisign-linux/x86_64/minisign
+          sudo install -m 0755 "$RUNNER_TEMP/minisign-linux/x86_64/minisign" /usr/local/bin/minisign
+          minisign -v
+
       - name: Checksums
         run: |
           cd dist
           sha256sum devflow_*.tar.gz > checksums.txt
           cat checksums.txt
+
+      # A release is never published unsigned: an empty secret stops it here.
+      # MINISIGN_SECRET_KEY is the key file minisign -G wrote; with -W it has
+      # no password, else MINISIGN_PASSWORD holds it.
+      - name: Sign checksums.txt
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
+        run: |
+          if [ -z "$MINISIGN_SECRET_KEY" ]; then
+            echo "::error::the MINISIGN_SECRET_KEY secret is empty: the release is not published unsigned"
+            exit 1
+          fi
+          umask 077
+          key="$RUNNER_TEMP/devflow-release.key"
+          trap 'rm -f "$key"' EXIT
+          # A key pasted without its comment line, or with carriage returns, still reads.
+          case "$MINISIGN_SECRET_KEY" in
+            "untrusted comment:"*) printf '%s\n' "$MINISIGN_SECRET_KEY" ;;
+            *) printf 'untrusted comment: devflow release key\n%s\n' "$MINISIGN_SECRET_KEY" ;;
+          esac | tr -d '\r' > "$key"
+          if [ -n "$MINISIGN_PASSWORD" ]; then
+            printf '%s\n' "$MINISIGN_PASSWORD" | minisign -S -s "$key" -m dist/checksums.txt -t "devflow $GITHUB_REF_NAME"
+          else
+            minisign -S -s "$key" -m dist/checksums.txt -t "devflow $GITHUB_REF_NAME" < /dev/null
+          fi
+
+      # What every devflow binary and install.sh will check, checked first.
+      - name: Verify the signature with release.pub
+        run: minisign -V -p release.pub -m dist/checksums.txt
 
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
