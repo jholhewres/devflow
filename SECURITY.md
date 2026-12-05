@@ -61,23 +61,26 @@ Worth knowing before you run it, and worth keeping in mind when reviewing:
   (`release.pub`, built into the binary) before anything in it is read; its
   archive must match that file, and the new binary must run before it
   replaces the old one, kept as `devflow.prev`. A release with no signature,
-  or another key's, is refused and the binary stays. The key is held only by
-  the release workflow, in the repository's Actions secrets: a release whose
-  files were replaced after it was published, or served by anyone else, is
-  refused; a compromised release workflow is not guarded against. The
-  signature attests that a workflow run of this repository that held the
-  release key signed it, and nothing about which commit it built or who
-  pushed its tag. A tag push runs the release workflow of the tagged
-  commit itself: the publish job's check that the commit is on main stops
-  a tag pushed on a side commit by mistake, and is no control against
-  anyone who can push a commit, who can push one whose workflow lacks the
-  check, or names no environment. The control is the maintainer's, and
-  GitHub enforces it outside the workflow file: keep `MINISIGN_SECRET_KEY`
-  (and `MINISIGN_PASSWORD`) as secrets of a protected GitHub Environment
-  named `release`, never as repository secrets, with its deployment tags
-  limited to `v*` and a required reviewer. Then only a job that runs in
-  that environment, for a `v*` tag, once a person approved its run, is
-  given the key. How to check a release by hand:
+  or another key's, is refused and the binary stays. The key is used only
+  by the release workflow, and is kept today as a secret of the
+  repository's Actions, which a workflow run of the repository can be
+  given: a release whose files were replaced after it was published, or
+  served by anyone else, is refused; a compromised release workflow is not
+  guarded against. The signature attests that a workflow run of this
+  repository that held the release key signed it, and nothing about which
+  commit it built or who pushed its tag. A tag push runs the release
+  workflow of the tagged commit itself: the publish job's check that the
+  commit is on main stops a tag pushed on a side commit by mistake, and is
+  no control against anyone who can push a commit, who can push one whose
+  workflow lacks the check, or names no environment. The recommended
+  control is the maintainer's to set up, and GitHub enforces it outside
+  the workflow file: move `MINISIGN_SECRET_KEY` (and `MINISIGN_PASSWORD`)
+  out of the repository's secrets into secrets of a protected GitHub
+  Environment named `release`, the one the publish job runs in, with its
+  deployment tags limited to `v*` and a required reviewer. Then only a job
+  that runs in that environment, for a `v*` tag, once a person approved
+  its run, is given the key; until then, any workflow run given the
+  repository's secrets can sign. How to check a release by hand:
   [docs/install.md](docs/install.md). A way to install anything but a
   release's own archive, signed by that key, is a vulnerability.
 - It **runs exploit tests in a sandbox**, when `stages.attack.test` is set
