@@ -111,6 +111,7 @@ stages:
     sandbox: auto                      # auto, bwrap, docker or off
     concurrency: 1                     # attackers at once, when several are declared
     feedback: on                       # on or off: the attackers' second turn
+    bypass: on                         # on or off: a proven fix attacked once more
 ```
 
 ```sh
@@ -291,8 +292,8 @@ reads no status from it. The attacker answers each one way of three:
   its own with the code changed. Words the first run already printed (all
   of it, not only the end shown), words another run shown in the same turn
   printed, none at all, or new words on the same code are refused, since
-  they would make a failure already seen the proof. A variant keeps its
-  hole's words by the same rule. The hypothesis says `round: 2` and keeps
+  they would make a failure already seen the proof. A variant, and a
+  bypass of a proven fix, keeps its hole's words by the same rule. The hypothesis says `round: 2` and keeps
   the first try under `tries`: how its
   run ended, and its code in the run's `exploits/<id>.try-1/`. The next
   attack runs again the one that stands.
@@ -367,6 +368,47 @@ such a one is `held_by: followed_up`.
 
 attack.json's `feedback` then also counts the holes `hunted` and the
 `variants` taken in; each attacker's `feedback` says its own.
+
+## A fix attacked again
+
+A proof shows a hole red at its base and green at HEAD, but a fix that
+stops the exploit it was shown may not stop the next one. So once a proof
+shows holes at `block_on` shut, the first declared attacker, on its model,
+is given one more turn: the fix (the diff from the commit the first of them
+was confirmed on to HEAD, fenced and cut as the review's diff is) and each
+hole it shut, by id, title, place, class, cause and root, with its
+exploit's code, all as data, and asked to get past it: another encoding,
+another entry point to the same root, a case the new check does not cover.
+Each bypass is a hypothesis with an exploit naming its hole in `bypass_of`,
+read as a variant is: of a hole listed, its file and its exploit's path in
+the repository, not its hole's very exploit, and its words held as a
+rewrite's are against all its hole's runs printed. A proof takes at most
+10.
+
+Each runs at HEAD in the sandbox. One red as it said is appended to the
+run's hypotheses, confirmed, with `bypass_of`, `from: bypass`, its own id
+and its exploit kept, and `confirmed_at` the HEAD it ran at: it holds the
+item as any sandbox-confirmed hole at its severity, until its own fix is
+proven from that HEAD. One that runs green is counted only. The hole's
+proof keeps `bypass`: how many were `tried` and `confirmed`, `ran_at`,
+`head`, and its `result`: `passed` when one got past, `held` when none did
+(an empty answer, the fix removing the cause, is that), or `not_run` with
+why. The `attack` answer names each bypass confirmed under `bypasses`, with
+the next step: fix it, commit, prove the run again. A proof at a HEAD whose
+fix was already attacked asks nothing again.
+
+The turn spends within the run's budget and the month's: the month is
+checked first, and a month spent refuses it before it starts; the turn is
+capped by what the run's attackers and the month left. Its cost and time
+are added to that attacker's, kept apart under its `bypass`, and the run's
+line in the ledger is written again. A turn that fails, refuses or runs out
+leaves the proof as it stood, its `bypass` `not_run` with why, and the gate
+holds nothing for it; devflow asks nobody in its place.
+`stages.attack.bypass: off` switches it off:
+
+```sh
+devflow config set stages.attack.bypass off
+```
 
 ## How to read the hypotheses
 

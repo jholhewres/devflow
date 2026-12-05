@@ -390,6 +390,10 @@ pub struct Attack {
     /// of its exploits: `on` unless said.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub feedback: Option<Switch>,
+    /// Whether a proof that shows a hole shut gives the attacker one more
+    /// turn to get past the fix: `on` unless said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bypass: Option<Switch>,
 }
 
 impl Attack {
@@ -397,6 +401,12 @@ impl Attack {
     /// and one more turn to answer it: unless `feedback: off`.
     pub fn feeds_back(&self) -> bool {
         self.feedback != Some(Switch::Off)
+    }
+
+    /// Whether a proof that shows a hole shut gives the attacker one more
+    /// turn to get past its fix: unless `bypass: off`.
+    pub fn bypasses(&self) -> bool {
+        self.bypass != Some(Switch::Off)
     }
 }
 
@@ -493,6 +503,7 @@ impl Default for Attack {
             attackers: Vec::new(),
             concurrency: None,
             feedback: None,
+            bypass: None,
         }
     }
 }
@@ -1679,6 +1690,10 @@ pub(crate) fn attack_in(fields: &mut Fields) -> Result<Attack, Invalid> {
         Some((node, path)) => Some(switch(node, &path)?),
         None => None,
     };
+    let bypass = match fields.get("bypass") {
+        Some((node, path)) => Some(switch(node, &path)?),
+        None => None,
+    };
     Ok(Attack {
         run: if enabled { run } else { AttackRun::Off },
         model,
@@ -1690,6 +1705,7 @@ pub(crate) fn attack_in(fields: &mut Fields) -> Result<Attack, Invalid> {
         attackers,
         concurrency,
         feedback,
+        bypass,
     })
 }
 

@@ -75,7 +75,7 @@ pub const SCHEMA: &str = "devflow-findings.schema.json";
 
 const MOST_REPORTS: usize = 6;
 /// The diff a packet carries; past it a reviewer reads the rest with git.
-const MOST_DIFF: usize = 60_000;
+pub(crate) const MOST_DIFF: usize = 60_000;
 /// Far past what a persona needs, checked before reading one.
 const MOST_PERSONA: u64 = 32 * 1024;
 /// The changed files a packet names, and whose changed lines are kept.

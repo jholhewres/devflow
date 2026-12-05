@@ -402,6 +402,13 @@ fn attack_fields(out: &mut String, attack: &Attack) {
             feedback.word()
         );
     }
+    if let Some(bypass) = attack.bypass {
+        let _ = writeln!(
+            out,
+            "    bypass: {}   # on | off: a proof's fix is attacked once more before its hole is called shut",
+            bypass.word()
+        );
+    }
     if !attack.attackers.is_empty() {
         out.push_str("    attackers:\n");
         for attacker in &attack.attackers {

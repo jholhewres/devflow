@@ -97,7 +97,7 @@ pub fn on_range(
             config,
             params,
             (&runs, &label, &run),
-            &ledger,
+            (&ledger, reach),
         );
     }
     if params.get("verified").is_some() || params.get("prove").is_some() {
@@ -184,7 +184,7 @@ fn range_run(
     config: &Config,
     params: &Value,
     (runs, label, run): (&devflow_engine::runs::Runs, &str, &str),
-    ledger: &std::path::Path,
+    (ledger, reach): (&std::path::Path, devflow_engine::review::Reach),
 ) -> Result<Value, String> {
     let verified = verified_of(params)?;
     let proving = proving_of(params)?;
@@ -209,7 +209,10 @@ fn range_run(
         (true, true) => {
             let root = project.root.as_path();
             let head = devflow_engine::git::head_of(root).map_err(|err| err.to_string())?;
-            attack::prove_into(
+            let teams = project.teams();
+            let personal = project::personal_reviewers();
+            let redacting = |text: &str| redact(text);
+            attack::prove_bypassing(
                 &attack::Proving {
                     root,
                     folder: &folder,
@@ -220,6 +223,17 @@ fn range_run(
                     stack: None,
                 },
                 Some((ledger, label)),
+                &attack::Bypassing {
+                    reach,
+                    redact: &redacting,
+                    personas: Personas {
+                        dialect: &devflow_engine::Dialect::DEVFLOW,
+                        personal: personal.as_deref(),
+                        teams: &teams,
+                    },
+                    budget: BUDGET,
+                    env: &super::review::standalone_env(),
+                },
             )?
         }
         (true, false) => return Err("`prove` and `verified` are two calls".to_owned()),
@@ -382,15 +396,34 @@ pub fn on_item(
         let root = project.root.as_path();
         let head = devflow_engine::git::head_of(root).map_err(|err| err.to_string())?;
         let (stack, _) = started_stack(server, project, config)?;
-        let report = attack::prove(&attack::Proving {
-            root,
-            folder: &folder,
-            config,
-            head: &head,
-            scratch: &project.cache().join("trees"),
-            at: SystemTime::now(),
-            stack: stack.as_ref(),
-        })?;
+        let targets = super::targets_in_force(project, config, &server.consent);
+        let env = context_of(project, &item, &targets).environment();
+        let teams = project.teams();
+        let personal = project::personal_reviewers();
+        let redacting = |text: &str| redact(text);
+        let report = attack::prove_bypassing(
+            &attack::Proving {
+                root,
+                folder: &folder,
+                config,
+                head: &head,
+                scratch: &project.cache().join("trees"),
+                at: SystemTime::now(),
+                stack: stack.as_ref(),
+            },
+            None,
+            &attack::Bypassing {
+                reach,
+                redact: &redacting,
+                personas: Personas {
+                    dialect: &devflow_engine::Dialect::DEVFLOW,
+                    personal: personal.as_deref(),
+                    teams: &teams,
+                },
+                budget: BUDGET,
+                env: &env,
+            },
+        )?;
         let done = attack::Done {
             folder: folder.display().to_string(),
             stamp: run,

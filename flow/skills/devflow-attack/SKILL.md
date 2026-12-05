@@ -193,6 +193,15 @@ lands, `devflow attack <item> --promote <hypothesis>` copies a
 sandbox-confirmed exploit into the repository at its path, to keep it as a
 regression test too.
 
+A proof that shows a hole at `block_on` shut gives the attacker one more
+turn, unless `stages.attack.bypass: off`: the fix and each hole it shut, as
+data, to get past it. Each bypass runs at HEAD in the sandbox. One that gets
+past is a new confirmed hypothesis naming its hole (`bypass_of`), which holds
+the [[item]] until its own fix is proven: the answer's `bypasses` names each,
+with the next step. Those that run green are counted on the proof (`bypass`,
+`held`); a turn that fails or refuses leaves the proof as it stood, its
+`bypass` `not_run`, and nothing is asked in its place.
+
 Done when every exploit test the session confirmed is green in the newest
 evidence, and each hypothesis the sandbox confirmed at `block_on` is proven
 after the last change.

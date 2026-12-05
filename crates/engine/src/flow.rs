@@ -289,6 +289,9 @@ pub(crate) fn step_json(config: &Config, step: &Step) -> Json {
             if let Some(feedback) = stages.attack.feedback {
                 item["feedback"] = json!(feedback);
             }
+            if let Some(bypass) = stages.attack.bypass {
+                item["bypass"] = json!(bypass);
+            }
         }
         (None, Some(own)) => {
             if let Some(approve) = own.approve {

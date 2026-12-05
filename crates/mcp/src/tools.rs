@@ -156,7 +156,7 @@ pub static TOOLS: [Tool; 19] = [
             "head": { "type": "string", "description": "Without `item`, with `base`: attack the range base..head. Its run and each exploit are kept in the project's vault, outside the checkout, for `devflow attack <range> --promote <hypothesis>`." },
             "mode": { "type": "string", "enum": ["retro"], "description": "With a range: it is already merged and in production, so what it confirms is followed up." },
             "run": { "type": "string", "description": "The attack's run, which `verified` completes or `prove` proves: an item's, or a range's, given with the same `base` and `head`." },
-            "prove": { "type": "boolean", "description": "With `run`, once fixed: run each confirmed exploit again in the sandbox at the commit it was confirmed on (red, the hole shown) and at HEAD (green, the hole shut), and keep the proof on its hypothesis. The gate closes a hypothesis the sandbox confirmed only on that proof." },
+            "prove": { "type": "boolean", "description": "With `run`, once fixed: run each confirmed exploit again in the sandbox at the commit it was confirmed on (red, the hole shown) and at HEAD (green, the hole shut), and keep the proof on its hypothesis. The gate closes a hypothesis the sandbox confirmed only on that proof. Unless `stages.attack.bypass: off`, the attacker is then given one turn to get past each fix shown at `block_on`: a bypass red at HEAD is a new confirmed hypothesis, named under `bypasses`." },
             "verified": { "type": "array", "items": { "type": "object", "properties": {
                 "hypothesis": { "type": "string", "description": "The hypothesis's id in the report." },
                 "result": { "enum": ["confirmed", "refuted", "not_run"] },
