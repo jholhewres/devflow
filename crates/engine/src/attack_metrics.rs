@@ -295,11 +295,16 @@ pub fn project(runs: &[Value], run_on: AttackRun) -> Value {
     said
 }
 
+/// The work a run was of, as the attack runs its holes again: an item's
+/// own runs, a surface's at whatever head, and the ranges', each a sibling
+/// of the others.
+type Work<'a> = (&'static str, &'a str);
+
 /// One run of the ledger, as the project's numbers read it: when it ran
 /// (its second, then its name), the work it was of and its numbers.
 struct Line<'a> {
     at: (u64, &'a str),
-    work: &'a str,
+    work: Work<'a>,
     metrics: &'a Value,
 }
 
@@ -325,8 +330,7 @@ impl<'a> Line<'a> {
 }
 
 /// The ledger's lines that are runs, named by a run's stamp, in the order
-/// of their stamps whatever the ledger's. A run's work is its item, or its
-/// surface at whatever head it ran ([`crate::surface::of`]).
+/// of their stamps whatever the ledger's, each with its [`Work`].
 fn run_lines(runs: &[Value]) -> Vec<Line<'_>> {
     let mut lines: Vec<Line<'_>> = runs
         .iter()
@@ -334,8 +338,9 @@ fn run_lines(runs: &[Value]) -> Vec<Line<'_>> {
             let run = one["run"].as_str().filter(|run| crate::runs::is_run(run))?;
             let item = one["item"].as_str().unwrap_or_default();
             let work = match crate::surface::of(item) {
-                Some(_) => item.rsplit_once('-').map_or(item, |(work, _)| work),
-                None => item,
+                Some(paths) => ("surface", paths),
+                None if crate::attack::range_label(item) => ("ranges", ""),
+                None => ("item", item),
             };
             Some(Line {
                 at: (crate::runs::seconds_of(run)?, run),
@@ -352,24 +357,32 @@ fn run_lines(runs: &[Value]) -> Vec<Line<'_>> {
 /// with, each with in how many runs: the most first. Two holes of one cause
 /// in one run (a variant beside its hole) are one run of it, and a hole its
 /// work already had, run again while it stays open, is not its cause
-/// coming back.
+/// coming back: one a proof shut, every hole of its key proven in that run,
+/// is when confirmed again.
 fn causes_again(runs: &[Value]) -> Vec<(&'static str, usize)> {
-    let mut had: BTreeSet<(&str, &str)> = BTreeSet::new();
+    let mut had: BTreeSet<(Work<'_>, &str)> = BTreeSet::new();
     let mut seen: BTreeMap<&'static str, usize> = BTreeMap::new();
     for line in run_lines(runs) {
         let mut causes: BTreeSet<&'static str> = BTreeSet::new();
+        // Each key of the run, and whether a hole of it is still open.
+        let mut open: BTreeMap<&str, bool> = BTreeMap::new();
         for hole in line.holes() {
-            let (Some(key), Some(cause)) = (
-                hole["key"].as_str(),
-                hole["cause"]
-                    .as_str()
-                    .and_then(crate::attack_report::cause_of),
-            ) else {
+            let Some(key) = hole["key"].as_str() else {
                 continue;
             };
-            if had.insert((line.work, key)) {
+            let proven = hole["proven_at"]
+                .as_str()
+                .is_some_and(|at| crate::runs::seconds_of(at).is_some());
+            *open.entry(key).or_default() |= !proven;
+            let cause = hole["cause"]
+                .as_str()
+                .and_then(crate::attack_report::cause_of);
+            if let (true, Some(cause)) = (had.insert((line.work, key)), cause) {
                 causes.insert(cause);
             }
+        }
+        for (key, _) in open.into_iter().filter(|(_, open)| !open) {
+            had.remove(&(line.work, key));
         }
         for cause in causes {
             *seen.entry(cause).or_default() += 1;
@@ -388,13 +401,13 @@ fn causes_again(runs: &[Value]) -> Vec<(&'static str, usize)> {
 fn refuted_wrongly(runs: &[Value]) -> usize {
     let lines = run_lines(runs);
     // The last run each hole of a work was confirmed in.
-    let mut last: BTreeMap<(&str, &str), (u64, &str)> = BTreeMap::new();
+    let mut last: BTreeMap<(Work<'_>, &str), (u64, &str)> = BTreeMap::new();
     for line in &lines {
         for key in line.holes().filter_map(|hole| hole["key"].as_str()) {
             last.insert((line.work, key), line.at);
         }
     }
-    let mut wrongly: BTreeSet<(&str, &str)> = BTreeSet::new();
+    let mut wrongly: BTreeSet<(Work<'_>, &str)> = BTreeSet::new();
     for line in &lines {
         for key in line.refuted() {
             if last
@@ -430,7 +443,7 @@ fn time_to_proof(runs: &[Value]) -> Value {
     // Each hole's confirmations and proofs, by its work and key, in time, a
     // proof first on a tie: a way past a fix that its proof confirmed is
     // open from that proof.
-    let mut events: Vec<((&str, &str), u64, bool)> = Vec::new();
+    let mut events: Vec<((Work<'_>, &str), u64, bool)> = Vec::new();
     for line in run_lines(runs) {
         for hole in line.holes().filter(|hole| hole["outside_diff"] != true) {
             let Some(key) = hole["key"].as_str() else {
@@ -446,7 +459,7 @@ fn time_to_proof(runs: &[Value]) -> Value {
     }
     events.sort_unstable();
     let mut open: Vec<u64> = Vec::new();
-    let mut since: Option<((&str, &str), u64)> = None;
+    let mut since: Option<((Work<'_>, &str), u64)> = None;
     for (hole, at, confirmation) in events {
         if since.is_some_and(|(of, _)| of != hole) {
             since = None;

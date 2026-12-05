@@ -488,6 +488,29 @@ fn a_holes_time_open_is_counted_within_its_work() {
         json!({ "median": 7_200_000, "worst": 28_800_000, "holes": 3 }),
         "{said:#}"
     );
+    // A range's hole, run again by the next range of its line, is open
+    // from the first range's confirmation.
+    let ranges = vec![
+        line(
+            "aaaaaaaaaaaa-bbbbbbbbbbbb",
+            "20261101T000000Z",
+            json!([{ "key": "k4", "confirmed_at": "20261101T000000Z" }]),
+            json!([]),
+        ),
+        line(
+            "bbbbbbbbbbbb-cccccccccccc",
+            "20261101T010000Z",
+            json!([{ "key": "k4", "confirmed_at": "20261101T010000Z",
+                     "proven_at": "20261101T020000Z" }]),
+            json!([]),
+        ),
+    ];
+    let said = project(&ranges, AttackRun::Sensitive);
+    assert_eq!(
+        said["time_to_proof_ms"],
+        json!({ "median": 7_200_000, "worst": 7_200_000, "holes": 1 }),
+        "{said:#}"
+    );
     let variant = json!({ "run": "20261101T000000Z", "hypotheses": [
         { "status": "confirmed", "class": "authz", "file": "src/b.ts", "variant_of": "h1",
           "outside_diff": true },
@@ -507,7 +530,7 @@ fn a_holes_time_open_is_counted_within_its_work() {
 /// A place a control was said to stop is refuted wrongly only when a later
 /// run of its own work confirms it: a hole of another item at the same
 /// file and family is another hypothesis. A surface's runs at any head are
-/// one work.
+/// one work, and the ranges' runs another, as the attack runs them again.
 #[test]
 fn a_place_a_control_refuted_is_refuted_wrongly_only_when_its_own_work_confirms_it() {
     let hole = |key: &str| json!({ "key": key, "confirmed_at": "20261102T000000Z" });
@@ -527,15 +550,27 @@ fn a_place_a_control_refuted_is_refuted_wrongly_only_when_its_own_work_confirms_
             json!([hole("k2")]),
             json!([]),
         ),
+        line(
+            "aaaaaaaaaaaa-bbbbbbbbbbbb",
+            "20261101T000000Z",
+            json!([]),
+            json!(["k3"]),
+        ),
+        line(
+            "bbbbbbbbbbbb-cccccccccccc",
+            "20261102T000000Z",
+            json!([hole("k3")]),
+            json!([]),
+        ),
     ];
     let said = project(&runs, AttackRun::Sensitive);
-    assert_eq!(said["refuted_wrongly"], 1, "{said:#}");
+    assert_eq!(said["refuted_wrongly"], 2, "{said:#}");
 }
 
 /// A hole confirmed again in a later run of its own work, run again while
 /// it stays open, is no cause coming back: a cause comes back with a hole
-/// its work had not had, or with another work's. The ledger's order is not
-/// the runs': their stamps are.
+/// its work had not had, or had shut, or with another work's. The ledger's
+/// order is not the runs': their stamps are.
 #[test]
 fn a_hole_confirmed_again_in_a_later_run_of_its_work_is_no_cause_coming_back() {
     let hole = |key: &str, cause: &str| json!({ "key": key, "cause": cause, "confirmed_at": "20261101T000000Z" });
@@ -565,6 +600,18 @@ fn a_hole_confirmed_again_in_a_later_run_of_its_work_is_no_cause_coming_back() {
             json!([hole("k2", "unescaped-output")]),
             json!([]),
         ),
+        line(
+            "aaaaaaaaaaaa-bbbbbbbbbbbb",
+            "20261101T000000Z",
+            json!([hole("k3", "unverified-token")]),
+            json!([]),
+        ),
+        line(
+            "bbbbbbbbbbbb-cccccccccccc",
+            "20261102T000000Z",
+            json!([hole("k3", "unverified-token")]),
+            json!([]),
+        ),
     ];
     let said = project(&runs, AttackRun::Sensitive);
     assert_eq!(said["causes_again"], json!([]), "{said:#}");
@@ -581,6 +628,47 @@ fn a_hole_confirmed_again_in_a_later_run_of_its_work_is_no_cause_coming_back() {
     assert_eq!(
         said["causes_again"],
         json!([{ "cause": "hand-kept-blocklist", "times": 2 }]),
+        "{said:#}"
+    );
+    // Shut by a proof, then confirmed again: it came back. A bypass beside
+    // its proven hole keeps the hole open.
+    let shut = |key: &str, proven: bool| {
+        let mut one = hole(key, "missing-ownership-check");
+        if proven {
+            one["proven_at"] = json!("20261101T010000Z");
+        }
+        one
+    };
+    let came_back = vec![
+        line(
+            "card_5",
+            "20261101T000000Z",
+            json!([shut("k5", true)]),
+            json!([]),
+        ),
+        line(
+            "card_5",
+            "20261102T000000Z",
+            json!([shut("k5", false)]),
+            json!([]),
+        ),
+        line(
+            "card_6",
+            "20261101T000000Z",
+            json!([shut("k6", true), shut("k6", false)]),
+            json!([]),
+        ),
+        line(
+            "card_6",
+            "20261102T000000Z",
+            json!([shut("k6", false)]),
+            json!([]),
+        ),
+    ];
+    let said = project(&came_back, AttackRun::Sensitive);
+    assert_eq!(
+        said["causes_again"],
+        json!([{ "cause": "missing-ownership-check", "times": 3 }]),
         "{said:#}"
     );
 }

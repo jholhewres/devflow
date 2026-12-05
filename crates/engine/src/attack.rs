@@ -1345,7 +1345,7 @@ fn sibling_of(card: &str, name: &str) -> bool {
 }
 
 /// A range's name for its runs: its base and head, twelve characters each.
-fn range_label(name: &str) -> bool {
+pub(crate) fn range_label(name: &str) -> bool {
     name.split_once('-').is_some_and(|(base, head)| {
         [base, head]
             .iter()

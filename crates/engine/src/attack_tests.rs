@@ -4588,9 +4588,6 @@ fn the_persona_and_the_ask_say_one_rule_for_an_attempt_left_unrecorded() {
     assert!(ASK.contains(RULE), "the ask says otherwise");
 }
 
-/// The session's run of an exploit says when it was recorded, as a run's
-/// name says its time: from it the attack's numbers tell how long a hole
-/// stays open before its proof.
 /// A hypothesis the session verifies again with the same result keeps when
 /// it was first recorded; one whose result changed is recorded anew.
 #[test]
@@ -4644,6 +4641,9 @@ fn a_proof_made_again_keeps_when_its_hole_was_first_shut() {
     assert!(first.get("shut_at").is_none(), "{first:#}");
 }
 
+/// The session's run of an exploit says when it was recorded, as a run's
+/// name says its time: from it the attack's numbers tell how long a hole
+/// stays open before its proof.
 #[test]
 fn the_sessions_run_of_an_exploit_says_when_it_was_recorded() {
     let mut report = json!({ "hypotheses": [
