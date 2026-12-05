@@ -19,7 +19,7 @@ its tests set, an obviously fake one.
 cargo xtask attack-bench --list        # every case, its class and file
 cargo xtask attack-bench --reference   # each hole is real, each twin holds (needs go)
 cargo xtask attack-bench --dry-run     # the cases' repositories and setup, no model called
-cargo xtask attack-bench               # attack every case: costs money
+cargo xtask attack-bench               # attack every case: calls the attacker on each
 ```
 
 How a run is scored, and what it measured, is in

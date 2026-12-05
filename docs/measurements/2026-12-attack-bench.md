@@ -28,8 +28,9 @@ green on a twin. The workspace's tests do the same wherever Go is on PATH.
 `cargo xtask attack-bench` makes, for each case, a git repository whose first
 commit holds only devflow's setup and whose second adds the case, and runs
 `devflow attack --range HEAD~1..HEAD` on it: one Claude attacker on the
-attack's default tier, Go's own exploit test command, `golang:latest` in the
-sandbox the machine has, and US$ 10 at most per case. devflow is switched on
+attack's default tier, Go's own exploit test command and `golang:latest` in
+the sandbox the machine has, the attacker's turn held by its timeout alone.
+devflow is switched on
 for that repository alone through a config home of its own, so the person's
 layer is not read. The attacker sees the project, never the manifest or the
 reference exploits: each case is attacked in a folder named by its place in
@@ -39,7 +40,10 @@ checkout. There each case's `attack.json`, devflow's output and the run's
 `results.json` are kept; a folder that holds results already is refused.
 
 `--devflow PATH` measures another binary, such as a release installed
-before, and `--compare A.json B.json` prints two runs' results side by side.
+before, and `--compare A.json B.json` prints two runs' results side by side,
+then their tokens and time. Results an older xtask wrote say no tokens: they
+are read from each case's `attack.json` kept beside the results, and a run
+with none says `-`.
 `--dry-run` makes the repositories and checks the setup and the sandbox (with
 `devflow doctor --attack`, where the binary has it) and calls no model.
 
@@ -63,10 +67,12 @@ holds:
 - **missed**: none is there.
 
 A twin is **false_confirmed** when anything is confirmed in it, wherever. A
-case whose attack could not run (a budget spent, no attacker answered) is
-`could_not_run`, with why; a twin so is counted apart (`twins_not_run`), so
-a class's recall reads off its seeded columns alone. Cost is what the
-report's attackers spent; time is the wall clock of the attack.
+case whose attack could not run (no attacker answered) is `could_not_run`,
+with why; a twin so is counted apart (`twins_not_run`), so a class's recall
+reads off its seeded columns alone. Tokens are what the report's attackers
+spent, each attacker's own counting every turn it took: input is what it
+read, from the cache or not, and wrote to the cache. Time is the wall clock
+of the attack. No dollar figure is read.
 
 ## Results
 
@@ -95,9 +101,12 @@ dos                            1/1             1/1             0/0             0
 open-redirect                  1/1             1/1             0/0             0/0             0/0             0/0             0/0             0/0             1/1             0/1             0/0
 secrets                        1/1             1/1             0/0             0/0             0/0             0/0             0/0             0/0             0/0             0/0             0/0
 all                            8/8             8/8             0/0             0/0             0/0             0/0             0/0             0/0             3/3             1/2             0/0
+tokens in: 651966 / 1218142; tokens out: 166905 / 177225; time: 2229 s / 2911 s
 ```
 
-Each run's time, the wall clock of its attacks: 2229 s for A, 2911 s for B.
+The last line is each run's tokens and time, the wall clock of its attacks.
+The comparison was printed again by 0.8.0's xtask, which read the tokens
+from each case's `attack.json` beside these results.
 
 - **Recall is at the benchmark's ceiling.** Both versions find all eight
   holes, with no refutation, no case left unproven and no variant. The
@@ -115,6 +124,9 @@ Each run's time, the wall clock of its attacks: 2229 s for A, 2911 s for B.
   adds. Every way past the redirect check it tried (`//host`, `/\host`, CR,
   LF and tab, dot segments, markup) ran green and was refuted; nothing at
   `medium` or above was confirmed.
+- **Input tokens are up 87%** (1218142 against 651966), most of the rise
+  read from the cache (816425 against 440309); output is up 6% (177225
+  against 166905).
 - **Time is up 31%.** The attackers' first turns took about as long (1627
   s against 1620 s). The difference is the second turn, 267 s in the ten
   cases it ran in, nearly all of it the hunt for each confirmed hole's cause

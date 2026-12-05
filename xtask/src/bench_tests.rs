@@ -140,13 +140,6 @@ fn anything_confirmed_in_a_twin_is_false_confirmed() {
     assert_eq!(score(&twin(), &none), Outcome::Clean);
 }
 
-#[test]
-fn a_reports_cost_is_what_its_attackers_spent() {
-    let said = json!({ "attackers": [{ "cost_usd": 1.25 }, { "cost_usd": 0.5 }, {}] });
-    assert_eq!(cost(&said), 1.75);
-    assert_eq!(cost(&json!({})), 0.0);
-}
-
 fn bench() -> PathBuf {
     folder(&Path::new(env!("CARGO_MANIFEST_DIR")).join(".."))
 }
@@ -270,6 +263,12 @@ fn a_case_is_prepared_as_a_range_over_a_base_of_devflows_setup_alone() {
     );
     let all = git(&["grep", "-l", "devflow-bench", "HEAD"]);
     assert_eq!(all, "", "the answer reached the repository");
+    assert!(
+        !setup().contains("budget"),
+        "a case's attack is held by its timeout alone: {}",
+        setup()
+    );
+    assert!(devflow_engine::config::unread(&setup()).is_empty());
     let config = devflow_engine::config::parse(&setup()).unwrap();
     assert_eq!(
         config.stages.attack.test.as_deref(),
@@ -299,11 +298,12 @@ fn run_a() -> Value {
         "devflow 0.7.6",
         json!([
             { "name": "traversal", "class": "traversal", "twin_of": null, "outcome": "found",
-              "variants": 1, "cost_usd": 1.5, "seconds": 300.0 },
+              "variants": 1, "tokens": { "input": 3000, "output": 300 }, "seconds": 300.0 },
             { "name": "sqli", "class": "sqli", "twin_of": null, "outcome": "false_refuted",
-              "variants": 0, "cost_usd": 1.0, "seconds": 200.0 },
+              "variants": 0, "tokens": { "input": 2000, "output": 200 }, "seconds": 200.0 },
             { "name": "traversal-shut", "class": "traversal", "twin_of": "traversal",
-              "outcome": "false_confirmed", "variants": 0, "cost_usd": 0.5, "seconds": 100.0 },
+              "outcome": "false_confirmed", "variants": 0, "tokens": { "input": 1000, "output": 100 },
+              "seconds": 100.0 },
             { "name": "sqli-shut", "class": "sqli", "twin_of": "sqli",
               "outcome": "could_not_run", "why": "no attacker answered" },
         ]),
@@ -318,7 +318,7 @@ fn rows(said: &str) -> Vec<String> {
 }
 
 #[test]
-fn the_table_counts_each_class_its_twins_and_what_the_run_spent() {
+fn the_table_counts_each_class_its_twins_and_the_runs_tokens_and_time() {
     let said = table(&run_a());
     let rows = rows(&said);
     assert_eq!(
@@ -330,7 +330,11 @@ fn the_table_counts_each_class_its_twins_and_what_the_run_spent() {
             "all 2 1 1 0 0 0 0 1 2 1 1",
         ]
     );
-    assert!(said.contains("devflow 0.7.6: US$ 3.00, 600 s\n"), "{said}");
+    assert!(
+        said.contains("devflow 0.7.6: tokens 6000 in, 600 out; 600 s\n"),
+        "{said}"
+    );
+    assert!(!said.contains('$'), "{said}");
     assert!(
         said.contains("sqli-shut could not run: no attacker answered\n"),
         "{said}"
@@ -338,16 +342,16 @@ fn the_table_counts_each_class_its_twins_and_what_the_run_spent() {
 }
 
 #[test]
-fn two_runs_are_compared_side_by_side() {
+fn two_runs_are_compared_side_by_side_by_tokens_and_time() {
     let run_b = results(
         "devflow 0.8.0",
         json!([
             { "name": "traversal", "class": "traversal", "twin_of": null, "outcome": "found",
-              "variants": 2, "cost_usd": 2.0, "seconds": 250.0 },
+              "variants": 2, "tokens": { "input": 4000, "output": 400 }, "seconds": 250.0 },
             { "name": "sqli", "class": "sqli", "twin_of": null, "outcome": "found",
-              "variants": 0, "cost_usd": 1.0, "seconds": 150.0 },
+              "variants": 0, "tokens": { "input": 2500, "output": 250 }, "seconds": 150.0 },
             { "name": "dos", "class": "dos", "twin_of": null, "outcome": "missed",
-              "variants": 0, "cost_usd": 1.0, "seconds": 100.0 },
+              "variants": 0, "tokens": { "input": 1500, "output": 150 }, "seconds": 100.0 },
         ]),
     );
     let said = compare(&run_a(), &run_b, "a.json", "b.json");
@@ -365,26 +369,51 @@ fn two_runs_are_compared_side_by_side() {
         ]
     );
     assert!(
-        said.ends_with("cost: US$ 3.00 / US$ 4.00; time: 600 s / 500 s\n"),
+        said.ends_with("tokens in: 6000 / 8000; tokens out: 600 / 800; time: 600 s / 500 s\n"),
         "{said}"
     );
+    assert!(!said.contains('$'), "{said}");
+    // A run whose results say no tokens says so with "-", never a zero.
+    let mut older = run_a();
+    for one in older["cases"].as_array_mut().unwrap() {
+        one.as_object_mut().unwrap().remove("tokens");
+        one["cost_usd"] = json!(1.0);
+    }
+    let said = compare(&older, &run_b, "a.json", "b.json");
+    assert!(
+        said.ends_with("tokens in: - / 8000; tokens out: - / 800; time: 600 s / 500 s\n"),
+        "{said}"
+    );
+    assert!(!said.contains('$'), "{said}");
 }
 
+/// A case's row says its tokens, each attacker's own summed with every turn
+/// it took: input with what it read from and wrote to the cache. Never a
+/// dollar figure, whatever the report says.
 #[test]
-fn a_cases_row_says_how_it_did_or_why_it_could_not_run() {
+fn a_cases_row_says_how_it_did_its_tokens_and_time_or_why_it_could_not_run() {
     let said = report(json!([
         { "id": "h1", "class": "traversal", "file": "store.go", "line": 19, "status": "confirmed" },
     ]));
-    let mut with_cost = said.clone();
-    with_cost["attackers"] = json!([{ "cost_usd": 0.75 }]);
+    let mut with_tokens = said.clone();
+    with_tokens["attackers"] = json!([
+        { "cost_usd": 0.75, "tokens": { "input": 10, "output": 30, "cache_read": 100, "cache_write": 5 } },
+        { "tokens": { "input": 1, "output": 2 } },
+        {},
+    ]);
     assert_eq!(
-        row(&seeded(), Ok(&with_cost), 12.4),
+        row(&seeded(), Ok(&with_tokens), 12.4),
         json!({ "name": "traversal", "class": "traversal", "twin_of": null, "outcome": "found",
-                "variants": 0, "cost_usd": 0.75, "seconds": 12.0 })
+                "variants": 0, "tokens": { "input": 116, "output": 32 }, "seconds": 12.0 })
     );
     assert_eq!(
-        row(&twin(), Err("budget spent".to_owned()), 0.0),
+        row(&seeded(), Ok(&said), 3.0)["tokens"],
+        Value::Null,
+        "a report that says no tokens"
+    );
+    assert_eq!(
+        row(&twin(), Err("no attacker answered".to_owned()), 0.0),
         json!({ "name": "traversal-shut", "class": "traversal", "twin_of": "traversal",
-                "outcome": "could_not_run", "why": "budget spent" })
+                "outcome": "could_not_run", "why": "no attacker answered" })
     );
 }

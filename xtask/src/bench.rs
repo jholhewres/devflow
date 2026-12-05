@@ -18,10 +18,6 @@ const MOST_BYTES: u64 = 16 * 1024 * 1024;
 /// machine that ran Go has it pulled (a sandbox has no network to pull it).
 const IMAGE: &str = "golang:latest";
 
-/// What one case's attack may spend, in US$: a run that goes astray stops
-/// there, never the whole benchmark's budget on one case.
-const RUN_USD: u32 = 10;
-
 /// What the reference exploits' failing assertions print, then the case.
 const MARKER: &str = "devflow-bench hole: ";
 
@@ -103,11 +99,17 @@ fn run(root: &Path, args: &[String]) -> Result<ExitCode, String> {
     let asked = asked(args)?;
     let root = &root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     if let Some((first, second)) = &asked.compare {
+        // The case folders kept beside each results.json, named by the manifest.
+        let cases = cases(&folder(root)).unwrap_or_default();
+        let read = |path: &PathBuf| -> Result<Value, String> {
+            let beside = path.parent().unwrap_or(Path::new("."));
+            Ok(tokens_beside(read_json(path)?, beside, &cases))
+        };
         print!(
             "{}",
             compare(
-                &read_json(first)?,
-                &read_json(second)?,
+                &read(first)?,
+                &read(second)?,
                 &first.display().to_string(),
                 &second.display().to_string()
             )
@@ -410,14 +412,23 @@ pub fn variants(report: &Value) -> usize {
         .count()
 }
 
-/// What the attack spent: its attackers' own costs, every turn counted.
-pub fn cost(report: &Value) -> f64 {
-    report["attackers"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|one| one["cost_usd"].as_f64())
-        .sum()
+/// The tokens the attack spent: each attacker's own, which already counts
+/// every turn it took. Input is what it read, from the cache or not and
+/// what it wrote to it; none when no attacker said its tokens.
+pub fn tokens(report: &Value) -> Option<Value> {
+    let attackers = report["attackers"].as_array().into_iter().flatten();
+    attackers
+        .filter_map(|one| devflow_engine::agents::Tokens::of(&one["tokens"]))
+        .reduce(|mut sum, one| {
+            sum.add(one);
+            sum
+        })
+        .map(|sum| {
+            json!({
+                "input": sum.input + sum.cache_read + sum.cache_write,
+                "output": sum.output,
+            })
+        })
 }
 
 /// The report's hypotheses, none when it has none.
@@ -456,10 +467,10 @@ pub struct Prepared {
 
 /// The `devflow.yaml` a case is attacked with: the attack stage on, its
 /// exploits run by Go's own test command in a sandbox, by one Claude
-/// attacker, under a run's budget; nothing else gated.
+/// attacker, its turn held by its timeout; nothing else gated.
 pub fn setup() -> String {
     format!(
-        "version: 2\nenabled: true\nstages:\n  - uses: builtin/execution\n    checks:\n      - {{ name: unit, run: \"go test ./...\", report: none }}\n  - uses: builtin/review\n    enabled: false\n  - uses: builtin/attack\n    run: release\n    test: '{}'\n    image: {IMAGE}\n    budget: {{ run_usd: {RUN_USD} }}\n    attackers:\n      - agent: claude\n  - uses: builtin/completion\n",
+        "version: 2\nenabled: true\nstages:\n  - uses: builtin/execution\n    checks:\n      - {{ name: unit, run: \"go test ./...\", report: none }}\n  - uses: builtin/review\n    enabled: false\n  - uses: builtin/attack\n    run: release\n    test: '{}'\n    image: {IMAGE}\n    attackers:\n      - agent: claude\n  - uses: builtin/completion\n",
         devflow_engine::detect::GO_EXPLOIT
     )
 }
@@ -598,7 +609,7 @@ fn attack(devflow: &Path, prepared: &Prepared, at: &Path) -> Result<(Value, f64)
     Ok((report, seconds))
 }
 
-/// One case's row of the results: how it did, its variants, cost and
+/// One case's row of the results: how it did, its variants, tokens and
 /// time; `could_not_run`, with why, when there was no report to score.
 pub fn row(case: &Case, report: Result<&Value, String>, seconds: f64) -> Value {
     let mut row = json!({ "name": case.name, "class": case.class, "twin_of": case.twin_of });
@@ -606,7 +617,7 @@ pub fn row(case: &Case, report: Result<&Value, String>, seconds: f64) -> Value {
         Ok(report) => {
             row["outcome"] = json!(score(case, report).word());
             row["variants"] = json!(variants(report));
-            row["cost_usd"] = json!(cost(report));
+            row["tokens"] = json!(tokens(report));
             row["seconds"] = json!(seconds.round());
         }
         Err(why) => {
@@ -663,11 +674,43 @@ pub fn summary(results: &Value) -> Vec<(String, Vec<u64>)> {
     classes
 }
 
-/// What a run spent, in US$, and how long it took, in seconds.
-fn spent(results: &Value) -> (f64, f64) {
+/// What a run spent: its tokens in and out, `-` when no case said them,
+/// and how long it took, in seconds.
+fn spent(results: &Value) -> (String, String, f64) {
     let rows = results["cases"].as_array().cloned().unwrap_or_default();
-    let sum = |key: &str| rows.iter().filter_map(|one| one[key].as_f64()).sum::<f64>();
-    (sum("cost_usd"), sum("seconds"))
+    let said: Vec<&Value> = rows
+        .iter()
+        .filter(|one| one["tokens"].is_object())
+        .collect();
+    let sum = |key: &str| match said.is_empty() {
+        true => "-".to_owned(),
+        false => said
+            .iter()
+            .filter_map(|one| one["tokens"][key].as_u64())
+            .sum::<u64>()
+            .to_string(),
+    };
+    let seconds = rows.iter().filter_map(|one| one["seconds"].as_f64()).sum();
+    (sum("input"), sum("output"), seconds)
+}
+
+/// `results`, each case's row that says no tokens filled from the
+/// `attack.json` kept beside it (its folder in `at`, by `cases`): results
+/// an older xtask wrote said a dollar figure instead.
+pub fn tokens_beside(mut results: Value, at: &Path, cases: &[Case]) -> Value {
+    for one in results["cases"].as_array_mut().into_iter().flatten() {
+        if one["tokens"].is_object() {
+            continue;
+        }
+        let Some(case) = cases.iter().find(|case| one["name"] == case.name.as_str()) else {
+            continue;
+        };
+        let kept = at.join(folder_of(cases, case)).join("attack.json");
+        if let Some(tokens) = read_json(&kept).ok().as_ref().and_then(tokens) {
+            one["tokens"] = tokens;
+        }
+    }
+    results
 }
 
 /// The results as a table per class, then what the run spent.
@@ -684,9 +727,9 @@ pub fn table(results: &Value) -> String {
         }
         text += "\n";
     }
-    let (usd, seconds) = spent(results);
+    let (input, output, seconds) = spent(results);
     text += &format!(
-        "{}: US$ {usd:.2}, {seconds:.0} s\n",
+        "{}: tokens {input} in, {output} out; {seconds:.0} s\n",
         results["version"].as_str().unwrap_or("devflow")
     );
     for one in results["cases"].as_array().into_iter().flatten() {
@@ -734,9 +777,9 @@ pub fn compare(first: &Value, second: &Value, first_name: &str, second_name: &st
         }
         text += "\n";
     }
-    let ((usd_a, seconds_a), (usd_b, seconds_b)) = (spent(first), spent(second));
+    let ((in_a, out_a, seconds_a), (in_b, out_b, seconds_b)) = (spent(first), spent(second));
     text += &format!(
-        "cost: US$ {usd_a:.2} / US$ {usd_b:.2}; time: {seconds_a:.0} s / {seconds_b:.0} s\n"
+        "tokens in: {in_a} / {in_b}; tokens out: {out_a} / {out_b}; time: {seconds_a:.0} s / {seconds_b:.0} s\n"
     );
     text
 }

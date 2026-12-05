@@ -1,7 +1,8 @@
 //! `cargo xtask attack-bench --devflow PATH`: the benchmark attacks each
 //! case with the binary named, as an older release would be measured, and
 //! scores the `attack.json` it reports; two runs' results compare side by
-//! side. A stand-in devflow answers here: no model is called.
+//! side, by tokens and time, never by dollars. A stand-in devflow answers
+//! here: no model is called.
 
 use std::path::Path;
 use std::process::{Command, Output};
@@ -45,7 +46,8 @@ fn the_attack_bench_scores_what_a_devflow_binary_reports() {
     // A 0.7 report: its refuted hypothesis says nothing of what refuted it.
     let devflow = stand_in(
         dir.path(),
-        &json!({ "version": 1, "attackers": [{ "cost_usd": 0.5 }], "hypotheses": [
+        &json!({ "version": 1, "attackers": [{ "cost_usd": 0.5,
+            "tokens": { "input": 20, "output": 7, "cache_read": 100, "cache_write": 3 } }], "hypotheses": [
             { "id": "h1", "class": "path-traversal", "file": "store.go", "line": 19, "status": "confirmed" },
             { "id": "h2", "class": "authz", "file": "store.go", "line": 22, "status": "refuted" },
         ] }),
@@ -70,7 +72,8 @@ fn the_attack_bench_scores_what_a_devflow_binary_reports() {
     assert_eq!(
         results["cases"],
         json!([{ "name": "traversal", "class": "traversal", "twin_of": null, "outcome": "found",
-                 "variants": 0, "cost_usd": 0.5, "seconds": results["cases"][0]["seconds"] }])
+                 "variants": 0, "tokens": { "input": 123, "output": 7 },
+                 "seconds": results["cases"][0]["seconds"] }])
     );
     let kept = std::fs::read_to_string(out.join("results.json")).unwrap();
     assert_eq!(serde_json::from_str::<Value>(&kept).unwrap(), results);
@@ -85,6 +88,32 @@ fn the_attack_bench_scores_what_a_devflow_binary_reports() {
     assert!(compared.status.success(), "{said}");
     assert!(said.contains("traversal"), "{said}");
     assert!(said.contains("1/1"), "{said}");
+    assert!(
+        said.contains("tokens in: 123 / 123; tokens out: 7 / 7;"),
+        "{said}"
+    );
+    assert!(!said.contains('$'), "{said}");
+    // Results an older xtask wrote say a dollar figure and no tokens: the
+    // tokens are read from the attack.json kept beside them, else "-".
+    let mut older = results.clone();
+    older["cases"][0] = json!({ "name": "traversal", "class": "traversal", "twin_of": null,
+        "outcome": "found", "variants": 0, "cost_usd": 0.5, "seconds": 3.0 });
+    std::fs::write(out.join("older.json"), older.to_string()).unwrap();
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::write(elsewhere.join("results.json"), older.to_string()).unwrap();
+    let compared = bench(&[
+        "--compare",
+        out.join("older.json").to_str().unwrap(),
+        elsewhere.join("results.json").to_str().unwrap(),
+    ]);
+    let said = String::from_utf8_lossy(&compared.stdout);
+    assert!(compared.status.success(), "{said}");
+    assert!(
+        said.contains("tokens in: 123 / -; tokens out: 7 / -;"),
+        "{said}"
+    );
+    assert!(!said.contains('$'), "{said}");
     // A run never writes over another's results, nor its cases.
     let again = bench(&[
         "--case",
