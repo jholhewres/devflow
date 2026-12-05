@@ -30,13 +30,18 @@ an attacker sends and what happens.
 - **A sink, whatever the file is called:** a line the diff adds that runs a
   command, builds a query, opens a path, fetches a URL, deserializes,
   renders raw HTML or a template, or names a cipher, a password, a token, a
-  cookie or an `Authorization` header makes the diff not small: every
-  reviewer reads it and the attack is due. The review's `scale` names the
-  kind, the file and the line, never the code. It is a heuristic and says
-  so: call and module names (`exec.Command`, `subprocess.`, `innerHTML`)
-  found where a name starts and ends, and the credential and cipher words
-  only as words of a name in code (`getCookie` or `"Authorization"`, not
-  `tokenizer`, nor a sentence in a string or a comment). Removed lines,
+  secret, a credential, a cookie or an `Authorization` header makes the
+  diff not small: every reviewer reads it and the attack is due. The
+  review's `scale` names the kind, the file and the line, never the code.
+  It is a heuristic and says so: call and module names (`exec.Command`,
+  `subprocess.`, `innerHTML`) found where a name starts and ends; `exec(`,
+  `execSync(` and `spawn(` only called on their own, not as a method or a
+  path's (`regex.exec(`, `thread::spawn(`) nor where a function of that
+  name is defined; Rust's `Command::new(` only in a file whose lines the
+  diff shows bring in `process::Command`, since clap has a `Command` too;
+  and the credential and cipher words only as words of a name in code
+  (`getCookie` or `"Authorization"`, not `tokenizer`, nor a sentence in a
+  string or a comment; a Rust lifetime, `&'a`, opens no string). Removed lines,
   context lines, comment lines and lines of a `.md`, `.txt` or `.rst` file
   never count. `review.scale.sinks: false` goes back to names and size
   alone.

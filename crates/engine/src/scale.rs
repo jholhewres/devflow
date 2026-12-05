@@ -252,6 +252,30 @@ pub const SINKS: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// The calls that run a command only when called on their own, as Node's
+/// `child_process` functions and Python's `exec` are: after a `.`, a `::`
+/// or a `->` the same name is a method or a path's (`regex.exec(`,
+/// `thread::spawn(`, `$pdo->exec(`), and after `fn`, `def`, `function` or
+/// `func` it is being defined. A function of that name called bare is
+/// taken for one, as a heuristic.
+const CALLED_ALONE: (&str, &[&str]) = (
+    COMMAND,
+    &[
+        "exec(",
+        "execSync(",
+        "execFile(",
+        "execFileSync(",
+        "spawn(",
+        "spawnSync(",
+    ],
+);
+
+/// The kind of sink that runs a command.
+const COMMAND: &str = "command";
+
+/// What a definition starts with, before the name it defines.
+const DEFINES: &[&str] = &["fn", "def", "function", "func"];
+
 /// The kinds told by a word of a name rather than a call: `cookie` in
 /// `getCookie` or `$_COOKIE`, never in `tokenizer`. These words are common,
 /// so they are read only in code: a comment, or a string with a space in
@@ -273,6 +297,10 @@ pub const SINK_WORDS: &[(&str, &[&str])] = &[
             "cookie",
             "cookies",
             "authorization",
+            "secret",
+            "secrets",
+            "credential",
+            "credentials",
         ],
     ),
 ];
@@ -289,6 +317,8 @@ const COMMENTS: &[&str] = &["//", "#", "*", "/*", "--", "<!--"];
 /// lines, comment lines and lines of a prose file reach none.
 pub fn sink_in(diff: &str) -> Option<Sink> {
     let mut file: Option<String> = None;
+    // Whether the file's lines shown so far bring in `process::Command`.
+    let mut commands = false;
     // Whether the line before was a `---` header, which a `+++` one follows.
     let mut after_old = false;
     // The next new-side line, and what the open hunk has left of each side.
@@ -297,10 +327,11 @@ pub fn sink_in(diff: &str) -> Option<Sink> {
         if old > 0 || new > 0 {
             match line.chars().next() {
                 Some('+') => {
-                    let kind = file
-                        .as_deref()
-                        .filter(|file| !prose(file))
-                        .and_then(|_| sink_kind(&line[1..]));
+                    commands |= imports_command(&line[1..]);
+                    let kind = file.as_deref().filter(|file| !prose(file)).and_then(|_| {
+                        sink_kind(&line[1..])
+                            .or_else(|| (commands && runs_command(&line[1..])).then_some(COMMAND))
+                    });
                     if let (Some(kind), Some(file)) = (kind, &file) {
                         return Some(Sink {
                             kind,
@@ -316,6 +347,7 @@ pub fn sink_in(diff: &str) -> Option<Sink> {
                     continue;
                 }
                 Some(' ') | None => {
+                    commands |= line.get(1..).is_some_and(imports_command);
                     (at, old, new) = (at + 1, old.saturating_sub(1), new.saturating_sub(1));
                     continue;
                 }
@@ -324,7 +356,7 @@ pub fn sink_in(diff: &str) -> Option<Sink> {
             }
         }
         if line.starts_with("diff --git ") {
-            file = None;
+            (file, commands) = (None, false);
         } else if let Some(path) = line.strip_prefix("+++ ").filter(|_| after_old) {
             file = new_path(path);
         } else if let Some((start, from, to)) = crate::findings::new_side(line) {
@@ -333,6 +365,25 @@ pub fn sink_in(diff: &str) -> Option<Sink> {
         after_old = line.starts_with("--- ");
     }
     None
+}
+
+/// Whether a line's code brings in a process's `Command`
+/// (`use std::process::Command;`, `use tokio::process::{Command, Stdio};`),
+/// after which `Command::new(` runs one ([`runs_command`]).
+fn imports_command(line: &str) -> bool {
+    let (code, _) = code_of(line);
+    let code = code.trim_start();
+    code.starts_with("use ") && code.contains("process::") && called(code, "Command")
+}
+
+/// Whether a line's code calls `Command::new(`: a command run only where
+/// the file brings in a process's `Command` ([`imports_command`]), since a
+/// type of the same name (clap's) runs none.
+fn runs_command(line: &str) -> bool {
+    !COMMENTS
+        .iter()
+        .any(|comment| line.trim_start().starts_with(comment))
+        && called(&code_of(line).0, "Command::new(")
 }
 
 /// The path a `+++` header names: without its `b/`, without the tab git
@@ -357,6 +408,13 @@ fn prose(file: &str) -> bool {
     PROSE.iter().any(|extension| file.ends_with(extension))
 }
 
+/// The kind of sink a line of code reaches, if any ([`SINKS`],
+/// [`SINK_WORDS`]), read as [`sink_in`] reads an added line: a comment, or
+/// prose in a string, reaches none.
+pub fn sink_of(line: &str) -> Option<&'static str> {
+    sink_kind(line)
+}
+
 /// The kind of sink an added line's code reaches, if any.
 fn sink_kind(line: &str) -> Option<&'static str> {
     if COMMENTS
@@ -370,6 +428,10 @@ fn sink_kind(line: &str) -> Option<&'static str> {
         .iter()
         .find(|(_, needles)| needles.iter().any(|needle| called(&code, needle)))
     {
+        return Some(kind);
+    }
+    let (kind, alone) = CALLED_ALONE;
+    if alone.iter().any(|needle| called_alone(&code, needle)) {
         return Some(kind);
     }
     let words = words(&bare);
@@ -420,7 +482,7 @@ fn code_of(line: &str) -> (String, String) {
         {
             break;
         }
-        if matches!(ch, '"' | '\'' | '`') {
+        if matches!(ch, '"' | '\'' | '`') && !lifetime(&chars, at) {
             open = Some((ch, String::new()));
             bare.push(' ');
         } else {
@@ -429,6 +491,23 @@ fn code_of(line: &str) -> (String, String) {
         code.push(ch);
     }
     (code, bare)
+}
+
+/// Whether the `'` at `at` starts a Rust lifetime or label, which opens no
+/// string: a name with no `'` closing it, after `<` or `&` (`<'a`, `&'a`)
+/// or before `>` (`'b>`, `'static>`). One after a space or a comma may be a
+/// string that opens with a word (`'tokens left'`), so it stays one.
+fn lifetime(chars: &[char], at: usize) -> bool {
+    let name = chars[at + 1..]
+        .iter()
+        .take_while(|ch| is_name(**ch))
+        .count();
+    let starts = chars
+        .get(at + 1)
+        .is_some_and(|ch| ch.is_alphabetic() || *ch == '_');
+    let next = chars.get(at + 1 + name).copied();
+    let before = at.checked_sub(1).map(|before| chars[before]);
+    starts && next != Some('\'') && (matches!(before, Some('<' | '&')) || next == Some('>'))
 }
 
 fn is_name(ch: char) -> bool {
@@ -446,6 +525,21 @@ fn called(code: &str, needle: &str) -> bool {
         let joined_before = starts && before.is_some_and(is_name);
         let joined_after = ends && after.is_some_and(is_name);
         !joined_before && !joined_after
+    })
+}
+
+/// Whether `needle` is called on its own in `code`: no name, `.`, `:` or
+/// `>` just before it, and no word of a definition ([`DEFINES`]).
+fn called_alone(code: &str, needle: &str) -> bool {
+    code.match_indices(needle).any(|(at, _)| {
+        let before = &code[..at];
+        let joined = before
+            .chars()
+            .next_back()
+            .is_some_and(|ch| is_name(ch) || matches!(ch, '.' | ':' | '>'));
+        let before = before.trim_end();
+        let word = &before[before.trim_end_matches(is_name).len()..];
+        !joined && !DEFINES.contains(&word)
     })
 }
 

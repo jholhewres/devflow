@@ -292,3 +292,117 @@ fn a_line_that_looks_like_a_header_does_not_move_the_reported_file() {
         })
     );
 }
+
+/// `secret` and `credential` are auth words as `token` is: a word of a name
+/// in code, never a longer word, a sentence in a string or a comment.
+#[test]
+fn a_secret_or_a_credential_named_in_code_reaches_auth() {
+    for line in [
+        "let secret = vault.read(name);",
+        "client_secret: config.get(\"CLIENT_SECRET\"),",
+        "creds := loadCredentials(path)",
+        "def rotate_credential(user):",
+    ] {
+        assert_eq!(sink_of(line), Some("auth"), "{line}");
+    }
+    for line in [
+        "let secretary = staff.first();",
+        "log.info(\"no secret was printed\")",
+        "// the credential lives in the vault",
+    ] {
+        assert_eq!(sink_of(line), None, "{line}");
+    }
+}
+
+/// A Rust lifetime or label opens no string: the auth word after it is
+/// still code. A string that opens with a word stays a string.
+#[test]
+fn a_rust_lifetime_hides_no_auth_word_after_it() {
+    for line in [
+        "fn verify<'a>(password: &'a str) -> bool {",
+        "fn check<'a, 'b>(token: &'b str, _: &'a str) {",
+        "impl<'a> Store<'a> { fn cookie(&self) {} }",
+        "fn keep<T: 'static>(secret: T) {",
+    ] {
+        assert_eq!(sink_of(line), Some("auth"), "{line}");
+    }
+    for line in [
+        "msg = 'tokens left: ' + left",
+        "let c = 'a'; // a password",
+        "print('no password here, ' + name)",
+    ] {
+        assert_eq!(sink_of(line), None, "{line}");
+    }
+}
+
+/// Node's `exec(`, `execSync(` and `spawn(` run a command when called on
+/// their own; a method of that name (`regex.exec(`), a path's
+/// (`thread::spawn(`) or a function of that name being defined runs none.
+#[test]
+fn a_bare_exec_or_spawn_runs_a_command_and_a_method_of_that_name_does_not() {
+    for line in [
+        "exec(`tar -czf ${name}`, done);",
+        "const out = execSync('ls ' + dir);",
+        "const child = spawn(shell, ['-c', cmd]);",
+        "await execFile(bin, args)",
+    ] {
+        assert_eq!(sink_of(line), Some("command"), "{line}");
+    }
+    for line in [
+        "const match = pattern.exec(input);",
+        "let handle = thread::spawn(move || work());",
+        "tokio::spawn(async move { serve().await });",
+        "function exec(task) {",
+        "async fn spawn(&self) -> Job {",
+        "$stmt = $pdo->exec($query);",
+    ] {
+        assert_eq!(sink_of(line), None, "{line}");
+    }
+}
+
+/// `Command::new` runs a command only when the file the diff shows brings
+/// in `process::Command`: a type of the same name (clap's) runs none, and a
+/// line alone cannot tell which it is.
+#[test]
+fn command_new_runs_a_command_only_where_the_file_imports_process_command() {
+    let runs = hunk(
+        "src/archive.rs",
+        &[
+            " use std::process::{Command, Stdio};",
+            " ",
+            "+let out = Command::new(\"tar\").arg(name).output()?;",
+        ],
+    );
+    assert_eq!(
+        sink_in(&runs),
+        Some(Sink {
+            kind: "command",
+            file: "src/archive.rs".into(),
+            line: 3,
+        })
+    );
+    let tokio = hunk(
+        "src/archive.rs",
+        &[
+            "+use tokio::process::Command;",
+            "+let child = Command::new(bin);",
+        ],
+    );
+    assert_eq!(sink_in(&tokio).map(|sink| sink.kind), Some("command"));
+    let clap = hunk(
+        "src/cli.rs",
+        &[
+            " use clap::Command;",
+            "+let app = Command::new(\"devflow\");",
+        ],
+    );
+    assert_eq!(sink_in(&clap), None);
+    // Brought in by another file of the same diff, it is not this one's.
+    let elsewhere = format!(
+        "{}{}",
+        hunk("src/run.rs", &[" use std::process::Command;"]),
+        hunk("src/cli.rs", &["+let app = Command::new(\"devflow\");"])
+    );
+    assert_eq!(sink_in(&elsewhere), None);
+    assert_eq!(sink_of("let out = Command::new(\"tar\").output()?;"), None);
+}
