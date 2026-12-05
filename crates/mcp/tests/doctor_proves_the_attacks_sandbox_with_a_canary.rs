@@ -111,7 +111,7 @@ fn a_working_command_and_sandbox_are_said_ready_and_a_broken_one_is_to_fix() {
     let bin = docker(
         dir.path(),
         "case \"$DEVFLOW_EXPLOIT_TEST\" in\n\
-         *Fails) echo \"--- FAIL: $DEVFLOW_EXPLOIT_TEST (0.00s)\"; echo FAIL; exit 1 ;;\n\
+         *Fails) echo '    devflow_canary_test.go:11: devflow canary: 1 + 1 is 2, not 3'; echo \"--- FAIL: $DEVFLOW_EXPLOIT_TEST (0.00s)\"; echo FAIL; exit 1 ;;\n\
          *) echo \"--- PASS: $DEVFLOW_EXPLOIT_TEST (0.00s)\"; echo 'ok  example.test/app 0.01s'; exit 0 ;;\n\
          esac",
     );

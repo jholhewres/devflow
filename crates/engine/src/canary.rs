@@ -1,9 +1,10 @@
 //! The attack's canary: two tests devflow writes itself, one that fails on
 //! its assertion and one that passes, run through the project's own exploit
 //! test command in the sandbox at a commit, with no model called. The red
-//! one must come back red naming its test and the green one green with a
-//! test run, as an exploit's run is read ([`crate::attack::ended_of`]): a
-//! wrong command, image or sandbox is found before an attack is paid for.
+//! one must come back red naming its test and printing its assertion's
+//! words ([`FAILS_WITH`]), and the green one green with a test run, as an
+//! exploit's run is read ([`crate::attack::ended_of`]): a wrong command,
+//! image or sandbox is found before an attack is paid for.
 //! Both live only in a throwaway worktree; the checkout is never written.
 
 use std::path::Path;
@@ -111,6 +112,10 @@ impl Place {
 const WRITTEN_BY: &str = "Written by `devflow doctor --attack` in a throwaway worktree: \
                           a canary for the attack's sandbox, never the project's.";
 
+/// What the red canary's failing assertion prints, as an exploit's
+/// `fails_with` says it: its run is held to it as an exploit's is.
+pub const FAILS_WITH: &str = "devflow canary: 1 + 1 is 2, not 3";
+
 /// The red canary and the green one for `runner`, at `place`: one fails on
 /// its assertion (1 + 1 is not 3), the other passes. A runner that runs one
 /// test by its name (cargo, go) gets both in one file; one that runs a whole
@@ -143,7 +148,7 @@ pub fn pair(runner: Runner, place: &Place) -> (Test, Test) {
         let code = match runner {
             Runner::Jest => format!("// {WRITTEN_BY}\n{}", javascript(name, sum)),
             Runner::Vitest => format!(
-                "// {WRITTEN_BY}\nimport {{ expect, test }} from \"vitest\";\n\n{}",
+                "// {WRITTEN_BY}\nimport {{ test }} from \"vitest\";\n\n{}",
                 javascript(name, sum)
             ),
             Runner::Cargo => format!(
@@ -157,18 +162,21 @@ pub fn pair(runner: Runner, place: &Place) -> (Test, Test) {
                 go(fails, 3),
                 go(passes, 2)
             ),
-            Runner::Pytest => {
-                format!("# {WRITTEN_BY}\ndef {name}():\n    assert (1 + 1) == {sum}\n")
-            }
+            Runner::Pytest => format!(
+                "# {WRITTEN_BY}\ndef {name}():\n    two = 1 + 1\n    \
+                 assert two == {sum}, f\"devflow canary: 1 + 1 is {{two}}, not {sum}\"\n"
+            ),
             Runner::Phpunit => format!(
                 "<?php\n\n// {WRITTEN_BY}\nuse PHPUnit\\Framework\\TestCase;\n\n\
                  final class {} extends TestCase\n{{\n    public function {name}(): void\n    \
-                 {{\n        $this->assertSame({sum}, 1 + 1);\n    }}\n}}\n",
+                 {{\n        $two = 1 + 1;\n        \
+                 $this->assertSame({sum}, $two, \"devflow canary: 1 + 1 is {{$two}}, not {sum}\");\n    \
+                 }}\n}}\n",
                 php_class(colour)
             ),
             Runner::Pest => format!(
-                "<?php\n\n// {WRITTEN_BY}\ntest('{name}', function () {{\n    \
-                 expect(1 + 1)->toBe({sum});\n}});\n"
+                "<?php\n\n// {WRITTEN_BY}\ntest('{name}', function () {{\n    $two = 1 + 1;\n    \
+                 expect($two)->toBe({sum}, \"devflow canary: 1 + 1 is {{$two}}, not {sum}\");\n}});\n"
             ),
         };
         Test {
@@ -187,8 +195,13 @@ fn php_class(colour: &str) -> String {
     format!("DevflowCanary{name}Test")
 }
 
+/// A thrown error, which jest and vitest both print with its message: jest's
+/// `expect` takes none.
 fn javascript(name: &str, sum: u8) -> String {
-    format!("test(\"{name}\", () => {{\n  expect(1 + 1).toBe({sum});\n}});\n")
+    format!(
+        "test(\"{name}\", () => {{\n  const two = 1 + 1;\n  if (two !== {sum}) {{\n    \
+         throw new Error(`devflow canary: 1 + 1 is ${{two}}, not {sum}`);\n  }}\n}});\n"
+    )
 }
 
 fn rust(name: &str, sum: u8) -> String {
@@ -457,7 +470,16 @@ pub fn run(
         crate::sandbox::place(&tree.at, &green.path, &green.code)?;
     }
     let ran = |wanted: Wanted, test: &Test| {
-        let ran = crate::sandbox::run(sandbox, &tree, command, (&test.path, &test.name), limits);
+        // The red one is held to its words, as an exploit to its `fails_with`.
+        let fails = (wanted == Wanted::Red).then_some((FAILS_WITH, test.code.as_str()));
+        let ran = crate::sandbox::run_saying(
+            sandbox,
+            &tree,
+            command,
+            (&test.path, &test.name),
+            fails,
+            limits,
+        );
         judged(wanted, sandbox.kind, &ran)
     };
     Ok(Canary {

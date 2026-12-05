@@ -96,16 +96,17 @@ fn each_runner_is_told_from_the_exploit_test_command() {
 }
 
 /// What each runner prints of a canary that failed on its assertion, with
-/// `{path}` where it names the file and `{name}` where it names the test.
+/// `{path}` where it names the file and `{name}` where it names the test:
+/// its message, and the line of its code a runner shows beside it.
 fn printed_red(runner: Runner) -> &'static str {
     match runner {
-        Runner::Jest => "FAIL ./{path}\n  ✕ {name} (2 ms)\n\n  ● {name}\n\n    expect(received).toBe(expected) // Object.is equality\n",
-        Runner::Vitest => " FAIL  {path} > {name}\nAssertionError: expected 2 to be 3 // Object.is equality\n",
-        Runner::Cargo => "     Running tests/devflow_canary.rs (target/debug/deps/devflow_canary-0f)\n\nrunning 1 test\ntest {name} ... FAILED\n\nfailures:\n    {name}\n",
+        Runner::Jest => "FAIL ./{path}\n  ✕ {name} (2 ms)\n\n  ● {name}\n\n    devflow canary: 1 + 1 is 2, not 3\n\n    > 5 |     throw new Error(`devflow canary: 1 + 1 is ${two}, not 3`);\n",
+        Runner::Vitest => " FAIL  {path} > {name}\nError: devflow canary: 1 + 1 is 2, not 3\n",
+        Runner::Cargo => "     Running tests/devflow_canary.rs (target/debug/deps/devflow_canary-0f)\n\nrunning 1 test\ntest {name} ... FAILED\n\nfailures:\n\n---- {name} stdout ----\nassertion `left == right` failed: devflow canary: 1 + 1 is 2, not 3\n\nfailures:\n    {name}\n",
         Runner::Go => "=== RUN   {name}\n    devflow_canary_test.go:11: devflow canary: 1 + 1 is 2, not 3\n--- FAIL: {name} (0.00s)\nFAIL\n",
-        Runner::Pytest => "FAILED {path}::{name} - assert (1 + 1) == 3\n",
-        Runner::Phpunit => "There was 1 failure:\n\n1) DevflowCanaryRedTest::{name}\nFailed asserting that 2 is identical to 3.\n",
-        Runner::Pest => "   FAILED  Tests\\DevflowCanaryRedTest > {name}\n  Failed asserting that 2 is identical to 3.\n",
+        Runner::Pytest => ">       assert two == 3, f\"devflow canary: 1 + 1 is {two}, not 3\"\nE       AssertionError: devflow canary: 1 + 1 is 2, not 3\nFAILED {path}::{name} - AssertionError: devflow canary: 1 + 1 is 2, not 3\n",
+        Runner::Phpunit => "There was 1 failure:\n\n1) DevflowCanaryRedTest::{name}\ndevflow canary: 1 + 1 is 2, not 3\nFailed asserting that 2 is identical to 3.\n",
+        Runner::Pest => "   FAILED  Tests\\DevflowCanaryRedTest > {name}\n  devflow canary: 1 + 1 is 2, not 3\n  Failed asserting that 2 is identical to 3.\n",
     }
 }
 
@@ -152,6 +153,12 @@ fn each_runners_canary_names_its_two_tests_as_the_runner_prints_them() {
             crate::attack::reached(&said, &red.name),
             "{runner:?}: {said}"
         );
+        // Its words are its assertion's message, never a line of its code.
+        assert!(
+            crate::attack::as_said(&said, FAILS_WITH, &red.code),
+            "{runner:?}: {said}"
+        );
+        assert!(!red.code.contains(FAILS_WITH), "{runner:?}: {}", red.code);
         assert!(
             !crate::attack::reached(&said, &green.name),
             "{runner:?}: the green canary is not named by the red one's run"
@@ -227,9 +234,20 @@ fn each_runners_canary_has_a_usual_place() {
 
 /// A run as the sandbox judges what it printed.
 fn ran_of(outcome: Outcome, exit: Option<i32>, said: &str, test: &str) -> Ran {
+    ran_saying(outcome, exit, said, test, None)
+}
+
+/// [`ran_of`], held to the words `fails` says with the code that says them.
+fn ran_saying(
+    outcome: Outcome,
+    exit: Option<i32>,
+    said: &str,
+    test: &str,
+    fails: Option<(&str, &str)>,
+) -> Ran {
     let green = matches!(outcome, Outcome::Green);
     let (tail, reached, none_ran, env_error, as_said) =
-        crate::sandbox::judged(said, test, green, None);
+        crate::sandbox::judged(said, test, green, fails);
     Ran {
         outcome,
         exit,
@@ -441,13 +459,22 @@ fn repo(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf, String) {
 /// runner would, red for the canary that fails and green for the other.
 #[cfg(unix)]
 fn stand_in(at: &Path) -> Sandbox {
+    stand_in_saying(
+        at,
+        "    devflow_canary_test.go:11: devflow canary: 1 + 1 is 2, not 3",
+    )
+}
+
+/// [`stand_in`], printing `failed` above the red canary's FAIL line.
+#[cfg(unix)]
+fn stand_in_saying(at: &Path, failed: &str) -> Sandbox {
     use std::os::unix::fs::PermissionsExt;
     let script = format!(
         "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = -w ] && tree=$2; shift; done\n\
          [ -f \"$tree/$DEVFLOW_EXPLOIT\" ] || {{ echo \"no canary at $tree/$DEVFLOW_EXPLOIT\"; exit 2; }}\n\
          echo \"$tree\" >> '{}.log'\n\
          case \"$DEVFLOW_EXPLOIT_TEST\" in\n\
-         *[Ff]ails) echo \"--- FAIL: $DEVFLOW_EXPLOIT_TEST (0.00s)\"; exit 1 ;;\n\
+         *[Ff]ails) echo '{failed}'; echo \"--- FAIL: $DEVFLOW_EXPLOIT_TEST (0.00s)\"; exit 1 ;;\n\
          *) echo \"--- PASS: $DEVFLOW_EXPLOIT_TEST (0.00s)\"; exit 0 ;;\nesac\n",
         at.display()
     );
@@ -541,6 +568,36 @@ fn the_canary_lives_only_in_a_throwaway_worktree() {
         listed(&scratch).iter().all(|at| at.is_dir()),
         "nothing left"
     );
+}
+
+/// The red canary is held to the words its assertion prints, as an
+/// exploit is to its `fails_with`: a command whose runner never shows the
+/// assertion's message (a reporter that prints only names) would leave
+/// every exploit "not as said", and the canary says so before an attack.
+#[cfg(unix)]
+#[test]
+fn a_red_canary_that_fails_without_its_words_is_not_ready() {
+    let (dir, root, head) = repo(&[
+        ("go.mod", "module example.test/app\n\ngo 1.22\n"),
+        ("app.go", "package app\n"),
+    ]);
+    let sandbox = stand_in_saying(&dir.path().join("docker"), "exit status 1");
+    let canary = run(
+        &root,
+        &head,
+        crate::detect::GO_EXPLOIT,
+        &sandbox,
+        &dir.path().join("scratch"),
+        short(),
+    )
+    .expect("ran");
+    assert!(!canary.red.ok, "{canary:?}");
+    assert!(
+        canary.red.why.starts_with(crate::attack::NOT_AS_SAID),
+        "{canary:?}"
+    );
+    assert_eq!(canary.red.field, Some("stages.attack.test"), "{canary:?}");
+    assert!(canary.green.ok, "{canary:?}");
 }
 
 /// Abuse case: a commit that holds a link where the canary goes, leading
@@ -706,10 +763,11 @@ fn directly(runner: Runner, command: &str, project: &Path, env: &[(&str, &Path)]
         } else {
             Outcome::Red
         };
+        let fails = (wanted == Wanted::Red).then_some((FAILS_WITH, test.code.as_str()));
         let verdict = judged(
             wanted,
             Kind::Bwrap,
-            &ran_of(outcome, out.status.code(), &said, &test.name),
+            &ran_saying(outcome, out.status.code(), &said, &test.name, fails),
         );
         assert!(verdict.ok, "{runner:?} {wanted:?}: {verdict:?}\n{said}");
         verdict

@@ -697,7 +697,7 @@ fn docker(dir: &Path, script: &str) -> std::ffi::OsString {
 /// A stand-in that answers as `go test -v` does of the two canaries.
 #[cfg(unix)]
 const AS_GO: &str = "case \"$DEVFLOW_EXPLOIT_TEST\" in\n\
-    *Fails) echo \"--- FAIL: $DEVFLOW_EXPLOIT_TEST (0.00s)\"; echo FAIL; exit 1 ;;\n\
+    *Fails) echo '    devflow_canary_test.go:11: devflow canary: 1 + 1 is 2, not 3'; echo \"--- FAIL: $DEVFLOW_EXPLOIT_TEST (0.00s)\"; echo FAIL; exit 1 ;;\n\
     *) echo \"--- PASS: $DEVFLOW_EXPLOIT_TEST (0.00s)\"; echo \"ok  example.test/app 0.01s\"; exit 0 ;;\n\
     esac";
 
