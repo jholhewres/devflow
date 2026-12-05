@@ -40,6 +40,30 @@ jobs:
 
       # The same targets anyone runs locally.
       - run: make lint
+
+      # On Linux the tests that need a sandbox run for real, in docker: the
+      # attack's in an image with sh and go, a stack's with redis-cli and a
+      # second image to retag, each pinned by digest.
+      - name: Pull the images the sandbox tests run in
+        if: runner.os == 'Linux'
+        run: |
+          sandbox=golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280
+          stack=redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+          other=alpine:3.23.8@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
+          for image in "$sandbox" "$stack" "$other"; do
+            docker pull -q "$image"
+          done
+          {
+            echo "DEVFLOW_SANDBOX_IMAGE=$sandbox"
+            echo "DEVFLOW_STACK_IMAGE=$stack"
+            echo "DEVFLOW_STACK_OTHER_IMAGE=$other"
+          } >> "$GITHUB_ENV"
+
+      # Fails the job when any test that needs a sandbox would return early.
+      - name: Every test that needs a sandbox has one
+        if: runner.os == 'Linux'
+        run: cargo xtask sandbox-check --require
+
       - run: make test
 
   manifests:

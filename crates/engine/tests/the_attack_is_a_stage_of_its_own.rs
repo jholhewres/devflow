@@ -584,14 +584,10 @@ fn without_a_sandbox_each_exploit_waits_for_the_session_saying_why() {
 #[cfg(unix)]
 #[test]
 fn in_the_sandbox_each_exploit_comes_back_confirmed_or_refuted() {
-    let image = std::env::var("DEVFLOW_SANDBOX_IMAGE").unwrap_or_default();
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    if let Err(why) =
-        devflow_engine::sandbox::found(config::SandboxChoice::Auto, Some(&image), &path)
-    {
-        eprintln!("not run here: {why}");
+    let Some(sandbox) = devflow_engine::sandbox::for_test() else {
         return;
-    }
+    };
+    let image = sandbox.image.unwrap_or_default();
     let yaml = format!(
         "version: 1\nstages:\n  attack: {{ run: sensitive, test: 'sh \"$DEVFLOW_EXPLOIT\"', image: '{image}' }}\n"
     );
@@ -615,14 +611,10 @@ fn in_the_sandbox_each_exploit_comes_back_confirmed_or_refuted() {
 #[cfg(unix)]
 #[test]
 fn in_the_sandbox_a_red_exploit_confirms_only_when_it_fails_as_it_said() {
-    let image = std::env::var("DEVFLOW_SANDBOX_IMAGE").unwrap_or_default();
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    if let Err(why) =
-        devflow_engine::sandbox::found(config::SandboxChoice::Auto, Some(&image), &path)
-    {
-        eprintln!("not run here: {why}");
+    let Some(sandbox) = devflow_engine::sandbox::for_test() else {
         return;
-    }
+    };
+    let image = sandbox.image.unwrap_or_default();
     let yaml = format!(
         "version: 1\nstages:\n  attack: {{ run: sensitive, test: 'sh \"$DEVFLOW_EXPLOIT\"', image: '{image}' }}\n"
     );
@@ -718,7 +710,7 @@ fn proven_saying(
         report["hypotheses"][0]["exploit"]["fails_with"] = json!(words);
     }
     std::fs::write(folder.join(attack::REPORT), report.to_string()).expect("report");
-    let image = std::env::var("DEVFLOW_SANDBOX_IMAGE").unwrap_or_default();
+    let image = std::env::var(devflow_engine::sandbox::TEST_IMAGE).unwrap_or_default();
     let config = parsed(&format!(
         "version: 1\nstages:\n  attack: {{ run: sensitive, test: 'sh \"$DEVFLOW_EXPLOIT\"', image: '{image}' }}\n"
     ));
@@ -742,12 +734,7 @@ fn proven_saying(
 #[cfg(unix)]
 #[test]
 fn a_confirmed_exploit_is_proven_red_at_its_base_and_green_at_head() {
-    let image = std::env::var("DEVFLOW_SANDBOX_IMAGE").unwrap_or_default();
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    if let Err(why) =
-        devflow_engine::sandbox::found(config::SandboxChoice::Auto, Some(&image), &path)
-    {
-        eprintln!("not run here: {why}");
+    if devflow_engine::sandbox::for_test().is_none() {
         return;
     }
     let (_dir, scratch, proved) = proven_report(false);
@@ -782,12 +769,7 @@ fn a_confirmed_exploit_is_proven_red_at_its_base_and_green_at_head() {
 #[cfg(unix)]
 #[test]
 fn a_proofs_base_that_is_red_another_way_than_its_exploit_said_is_an_error() {
-    let image = std::env::var("DEVFLOW_SANDBOX_IMAGE").unwrap_or_default();
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    if let Err(why) =
-        devflow_engine::sandbox::found(config::SandboxChoice::Auto, Some(&image), &path)
-    {
-        eprintln!("not run here: {why}");
+    if devflow_engine::sandbox::for_test().is_none() {
         return;
     }
     let (_dir, _, proved) = proven_saying(false, Some("FAIL forged-cookie"));

@@ -252,6 +252,208 @@ pub fn found(choice: SandboxChoice, image: Option<&str>, path: &OsStr) -> Result
     }
 }
 
+/// The variable naming the docker image devflow's own tests run their
+/// exploits in, where bwrap cannot.
+pub const TEST_IMAGE: &str = "DEVFLOW_SANDBOX_IMAGE";
+
+/// A test of devflow's own that returns early where [`for_test`] finds no
+/// sandbox here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SandboxTest {
+    /// Its file, from the repository's root.
+    pub file: &'static str,
+    /// Its name as `cargo test` gives it.
+    pub test: &'static str,
+    /// Whether it also runs `go` in the sandbox.
+    pub go: bool,
+}
+
+const fn needs(file: &'static str, test: &'static str) -> SandboxTest {
+    SandboxTest {
+        file,
+        test,
+        go: false,
+    }
+}
+
+const fn needs_go(file: &'static str, test: &'static str) -> SandboxTest {
+    SandboxTest {
+        file,
+        test,
+        go: true,
+    }
+}
+
+const STAGE: &str = "crates/engine/tests/the_attack_is_a_stage_of_its_own.rs";
+const FIX: &str = "crates/engine/tests/a_fix_is_attacked_before_its_hole_is_shut.rs";
+const SHOWED: &str = "crates/engine/tests/the_attacker_answers_what_the_sandbox_showed.rs";
+
+/// Every test of devflow's own that returns early where no sandbox is, so
+/// `cargo xtask sandbox-check` names each; [`for_test`] refuses any other.
+pub const TESTS: [SandboxTest; 22] = [
+    needs(
+        "crates/engine/src/sandbox_tests.rs",
+        "sandbox::tests::an_exploit_runs_red_or_green_in_a_throwaway_worktree_and_reaches_no_network",
+    ),
+    needs_go(
+        "crates/engine/src/canary_tests.rs",
+        "canary::tests::the_canary_proves_a_real_sandbox",
+    ),
+    needs(
+        STAGE,
+        "in_the_sandbox_each_exploit_comes_back_confirmed_or_refuted",
+    ),
+    needs(
+        STAGE,
+        "in_the_sandbox_a_red_exploit_confirms_only_when_it_fails_as_it_said",
+    ),
+    needs(
+        STAGE,
+        "a_confirmed_exploit_is_proven_red_at_its_base_and_green_at_head",
+    ),
+    needs(
+        STAGE,
+        "a_proofs_base_that_is_red_another_way_than_its_exploit_said_is_an_error",
+    ),
+    needs(
+        "crates/engine/tests/an_attack_runs_again_what_earlier_ones_left_open.rs",
+        "in_the_sandbox_an_exploit_kept_red_comes_back_confirmed_with_nothing_written",
+    ),
+    needs(
+        FIX,
+        "a_bypass_that_gets_past_the_fix_is_a_confirmed_hypothesis_and_the_gate_holds_the_item",
+    ),
+    needs(
+        FIX,
+        "a_proof_whose_bypasses_all_run_green_keeps_how_many_were_tried_and_the_gate_passes",
+    ),
+    needs(FIX, "with_bypass_off_a_proof_asks_the_attacker_nothing"),
+    needs(
+        FIX,
+        "an_attacker_that_refuses_or_fails_the_bypass_turn_leaves_the_proof_as_it_stood",
+    ),
+    needs(
+        FIX,
+        "the_bypass_turn_spends_within_the_runs_budget_and_a_spent_month_refuses_it",
+    ),
+    needs(
+        SHOWED,
+        "an_exploit_green_at_first_and_red_once_rewritten_ends_confirmed_with_both_tries_kept",
+    ),
+    needs(
+        SHOWED,
+        "with_feedback_off_or_nothing_to_show_no_second_turn_is_started",
+    ),
+    needs(
+        SHOWED,
+        "the_second_turn_is_capped_by_what_the_first_left_of_its_part_of_the_run_budget",
+    ),
+    needs(
+        SHOWED,
+        "text_an_exploit_printed_is_given_as_data_and_changes_no_status_by_itself",
+    ),
+    needs(
+        SHOWED,
+        "a_rewritten_exploit_whose_path_leads_out_of_the_repository_is_refused",
+    ),
+    needs(
+        SHOWED,
+        "an_attacker_that_fails_or_refuses_its_second_turn_leaves_the_first_round_as_it_was",
+    ),
+    needs(
+        SHOWED,
+        "a_variant_confirmed_outside_the_diff_is_reported_under_its_hole_and_holds_nothing",
+    ),
+    needs(
+        SHOWED,
+        "a_variant_of_another_attackers_hole_or_of_one_not_confirmed_is_dropped",
+    ),
+    needs_go(
+        "crates/mcp/tests/doctor_proves_the_attacks_sandbox_with_a_canary.rs",
+        "a_real_sandbox_is_proved_with_gos_canary",
+    ),
+    needs(
+        "crates/mcp/tests/the_attack_asks_the_person_once.rs",
+        "a_new_project_is_attacked_after_one_question_and_no_terminal_command",
+    ),
+];
+
+/// The sandbox devflow's own tests find here: bwrap, else docker with the
+/// image [`TEST_IMAGE`] names; or why there is none.
+pub fn for_tests() -> Result<Sandbox, String> {
+    let image = std::env::var(TEST_IMAGE)
+        .ok()
+        .filter(|image| !image.trim().is_empty());
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    found(SandboxChoice::Auto, image.as_deref(), &path).map_err(|why| match image {
+        Some(_) => why,
+        None => format!("{why} ({TEST_IMAGE} names it for the tests)"),
+    })
+}
+
+/// Whether `go` runs in `sandbox`, else why not: in docker's image with no
+/// network, or on this machine's PATH, which bwrap runs from.
+pub fn go_in(sandbox: &Sandbox) -> Result<(), String> {
+    let (mut command, missing) = match (sandbox.kind, &sandbox.image) {
+        (Kind::Docker, Some(image)) => {
+            let mut command = Command::new(&sandbox.program);
+            command.args(["run", "--rm", "--network", "none", image]);
+            (command, format!("the image {image} has no go"))
+        }
+        _ => (
+            crate::env::command("go"),
+            "this machine has no go for bwrap to run".to_owned(),
+        ),
+    };
+    let mut child = command
+        .args(["go", "version"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|_| missing.clone())?;
+    // Docker's own error line is all that is said; past this, nothing is read.
+    let mut said = String::new();
+    if let Some(stderr) = child.stderr.take() {
+        let _ = stderr.take(4096).read_to_string(&mut said);
+    }
+    let exit = child.wait().ok().and_then(|status| status.code());
+    if exit == Some(0) {
+        return Ok(());
+    }
+    match docker_failed(sandbox.kind, exit, &said) {
+        Some(line) => Err(format!("{COULD_NOT_START}: {line}")),
+        None => Err(missing),
+    }
+}
+
+/// The sandbox the test running on this thread takes here, or `None`,
+/// saying why as each of [`TESTS`] does before it returns early. A test not
+/// among them panics: none returns early unnamed. `cargo test` names each
+/// test's thread after it.
+pub fn for_test() -> Option<Sandbox> {
+    let running = std::thread::current().name().unwrap_or_default().to_owned();
+    let Some(test) = TESTS.iter().find(|one| one.test == running) else {
+        panic!(
+            "{running} returns early without a sandbox: name it in devflow_engine::sandbox::TESTS"
+        );
+    };
+    let sandbox = match for_tests() {
+        Ok(sandbox) => sandbox,
+        Err(why) => {
+            eprintln!("not run here: {why}");
+            return None;
+        }
+    };
+    if test.go {
+        if let Err(why) = go_in(&sandbox) {
+            eprintln!("not run here: {why}");
+            return None;
+        }
+    }
+    Some(sandbox)
+}
+
 /// The dependency folders of `checkout` a worktree of it lacks: each
 /// [`DEPENDENCIES`] folder that is there and is not a link.
 pub fn dependencies(checkout: &Path) -> Vec<PathBuf> {

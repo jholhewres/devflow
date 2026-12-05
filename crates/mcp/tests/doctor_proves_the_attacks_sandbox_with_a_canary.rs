@@ -198,35 +198,9 @@ fn with_no_sandbox_the_session_would_run_the_exploits_and_nothing_fails() {
 /// the binary proves it for real: Go's own canary, red and green.
 #[test]
 fn a_real_sandbox_is_proved_with_gos_canary() {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let image = std::env::var("DEVFLOW_SANDBOX_IMAGE").ok();
-    let found = devflow_engine::sandbox::found(
-        devflow_engine::config::SandboxChoice::Auto,
-        image.as_deref(),
-        &path,
-    );
-    let sandbox = match found {
-        Ok(sandbox) => sandbox,
-        Err(why) => {
-            eprintln!("not run here: {why}");
-            return;
-        }
-    };
-    let (program, args): (&str, Vec<&str>) = match &sandbox.image {
-        Some(image) => (
-            "docker",
-            vec!["run", "--rm", "--network", "none", image, "go", "version"],
-        ),
-        None => ("go", vec!["version"]),
-    };
-    let has_go = Command::new(program)
-        .args(&args)
-        .output()
-        .is_ok_and(|out| out.status.success());
-    if !has_go {
-        eprintln!("not run here: no go in the sandbox");
+    let Some(sandbox) = devflow_engine::sandbox::for_test() else {
         return;
-    }
+    };
     let stage = match &sandbox.image {
         Some(image) => format!("{GO}    sandbox: docker\n    image: '{image}'\n"),
         None => format!("{GO}    sandbox: bwrap\n"),

@@ -165,14 +165,9 @@ fn fake_claude(bin: &std::path::Path, turns: &[Turn]) -> std::path::PathBuf {
 /// names.
 #[cfg(unix)]
 fn sandboxed(more: &str) -> Option<String> {
-    let image = std::env::var("DEVFLOW_SANDBOX_IMAGE").unwrap_or_default();
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    if let Err(why) =
-        devflow_engine::sandbox::found(config::SandboxChoice::Auto, Some(&image), &path)
-    {
-        eprintln!("not run here: {why}");
-        return None;
-    }
+    let image = devflow_engine::sandbox::for_test()?
+        .image
+        .unwrap_or_default();
     Some(format!(
         "version: 1\nstages:\n  attack:\n    run: sensitive\n    model: large\n    test: 'sh \"$DEVFLOW_EXPLOIT\"'\n    image: '{image}'\n{more}"
     ))

@@ -473,14 +473,10 @@ fn a_surface_runs_again_what_the_same_paths_left_open_at_an_earlier_head() {
 /// back confirmed by the sandbox with no exploit written by the attacker.
 #[test]
 fn in_the_sandbox_an_exploit_kept_red_comes_back_confirmed_with_nothing_written() {
-    let image = std::env::var("DEVFLOW_SANDBOX_IMAGE").unwrap_or_default();
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    if let Err(why) =
-        devflow_engine::sandbox::found(config::SandboxChoice::Auto, Some(&image), &path)
-    {
-        eprintln!("not run here: {why}");
+    let Some(sandbox) = devflow_engine::sandbox::for_test() else {
         return;
-    }
+    };
+    let image = sandbox.image.unwrap_or_default();
     let project = project();
     let card = "card_1";
     // Filed tried before: red, but its run's name was not read then.

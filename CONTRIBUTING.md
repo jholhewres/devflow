@@ -15,11 +15,18 @@ make check     # rustfmt --check, clippy with warnings as errors, the tests
 make fmt       # after any Rust edit
 ```
 
+Tests that run exploits in a sandbox return early where there is none.
+`make check` ends with `cargo xtask sandbox-check`, which names them and
+says why; bwrap, or docker with `DEVFLOW_SANDBOX_IMAGE` naming an image
+with `sh` and `go`, runs them.
+
 CI runs three jobs: `make lint` and `make test` on Linux and on macOS, and
 `manifests`, which checks that every manifest agrees with `VERSION`
 (`cargo xtask version-sync --check`), that the plugin's files are the
 flow's (`cargo xtask plugin-sync --check`) and that `install.sh` parses
-(`sh -n`). Run those too and what passes locally passes there.
+(`sh -n`). On Linux the tests run with docker images pinned by digest,
+after `cargo xtask sandbox-check --require` fails the job if any of them
+would return early. Run those too and what passes locally passes there.
 
 ## Rules that have teeth
 

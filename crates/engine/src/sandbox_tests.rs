@@ -1,17 +1,28 @@
 use super::*;
 
-/// The sandbox this machine has: bwrap, else docker with the image
-/// `DEVFLOW_SANDBOX_IMAGE` names, already pulled.
-fn here() -> Option<Sandbox> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let image = std::env::var("DEVFLOW_SANDBOX_IMAGE").ok();
-    match found(SandboxChoice::Auto, image.as_deref(), &path) {
-        Ok(sandbox) => Some(sandbox),
-        Err(why) => {
-            eprintln!("not run here: {why}");
-            None
-        }
-    }
+/// What `for_test` does on a thread named as the test `name`: `Err` when it
+/// refused it.
+fn for_test_named(name: &str) -> std::thread::Result<Option<Sandbox>> {
+    std::thread::Builder::new()
+        .name(name.to_owned())
+        .spawn(for_test)
+        .expect("thread")
+        .join()
+}
+
+/// A test that returns early where no sandbox is, unnamed among `TESTS`,
+/// is refused whatever this machine has: `cargo xtask sandbox-check` would
+/// not say it did not run.
+#[test]
+fn a_test_not_named_among_those_that_need_a_sandbox_is_refused() {
+    assert!(
+        for_test_named("sandbox::tests::a_test_nobody_named").is_err(),
+        "refused"
+    );
+    assert!(
+        for_test_named(TESTS[0].test).is_ok(),
+        "a test named there is given the sandbox found here, or none"
+    );
 }
 
 fn git(repo: &Path, args: &[&str]) {
@@ -191,7 +202,7 @@ fn an_exploit_is_placed_only_inside_its_worktree() {
 #[cfg(unix)]
 #[test]
 fn an_exploit_runs_red_or_green_in_a_throwaway_worktree_and_reaches_no_network() {
-    let Some(sandbox) = here() else {
+    let Some(sandbox) = for_test() else {
         return;
     };
     let (dir, root) = repo();

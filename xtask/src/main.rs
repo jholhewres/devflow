@@ -1,6 +1,7 @@
 //! `cargo xtask version-sync`: every manifest carries the version in
 //! `VERSION`; `cargo xtask plugin-sync`: the plugin's files are the flow's;
-//! `cargo xtask attack-bench`: what the attack finds of seeded holes.
+//! `cargo xtask attack-bench`: what the attack finds of seeded holes;
+//! `cargo xtask sandbox-check`: which tests return early without a sandbox.
 //!
 //! Without flags it rewrites them; with `--check` it writes nothing and fails
 //! when one disagrees, or, given `--tag`, when the release tag does. The
@@ -14,13 +15,14 @@ use serde_json::Value;
 
 mod bench;
 mod plugin;
+mod sandbox;
 mod sync;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some((task, rest)) = args.split_first() else {
         eprintln!(
-            "usage: cargo xtask version-sync [--check [--tag vX.Y.Z]] | plugin-sync [--check] | attack-bench [--list | --reference | --compare A B | --dry-run]"
+            "usage: cargo xtask version-sync [--check [--tag vX.Y.Z]] | plugin-sync [--check] | attack-bench [--list | --reference | --compare A B | --dry-run] | sandbox-check [--require]"
         );
         return ExitCode::from(2);
     };
@@ -30,6 +32,9 @@ fn main() -> ExitCode {
     }
     if task == "plugin-sync" {
         return plugin_sync(&root, rest.iter().any(|arg| arg == "--check"));
+    }
+    if task == "sandbox-check" {
+        return sandbox_check(rest.iter().any(|arg| arg == "--require"));
     }
     if task != "version-sync" {
         eprintln!("xtask: no task `{task}`");
@@ -90,6 +95,20 @@ fn plugin_sync(root: &Path, check: bool) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Says which tests that need a sandbox return early here; fails only when
+/// `require`d and any would.
+fn sandbox_check(require: bool) -> ExitCode {
+    let here = sandbox::here();
+    for line in sandbox::said(&here) {
+        println!("{line}");
+    }
+    if sandbox::passes(&here, require) {
+        return ExitCode::SUCCESS;
+    }
+    eprintln!("sandbox-check: --require asks that every test that needs a sandbox runs here");
+    ExitCode::FAILURE
 }
 
 /// A JSON file's text as a value, named in the error.

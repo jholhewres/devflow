@@ -3,7 +3,6 @@ use std::process::Command;
 use std::time::Duration;
 
 use super::*;
-use crate::config::SandboxChoice;
 use crate::sandbox::{Kind, Limits, Outcome, Ran, Sandbox};
 
 fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
@@ -852,25 +851,9 @@ fn the_pytest_canary_fails_and_passes_as_pytest_says() {
 #[cfg(unix)]
 #[test]
 fn the_canary_proves_a_real_sandbox() {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let image = std::env::var("DEVFLOW_SANDBOX_IMAGE").ok();
-    let sandbox = match crate::sandbox::found(SandboxChoice::Auto, image.as_deref(), &path) {
-        Ok(sandbox) => sandbox,
-        Err(why) => {
-            eprintln!("not run here: {why}");
-            return;
-        }
-    };
-    let has_go = match (sandbox.kind, &sandbox.image) {
-        (Kind::Docker, Some(image)) => here(
-            "docker",
-            &["run", "--rm", "--network", "none", image, "go", "version"],
-        ),
-        _ => here("go", &["version"]),
-    };
-    if !has_go {
+    let Some(sandbox) = crate::sandbox::for_test() else {
         return;
-    }
+    };
     let (dir, root, head) = repo(&[
         ("go.mod", "module example.test/app\n\ngo 1.21\n"),
         ("app.go", "package main\n\nfunc main() {}\n"),

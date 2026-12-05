@@ -105,20 +105,10 @@ fn never_asked(question: &Value) -> Value {
     panic!("asked again: {question}")
 }
 
-/// The image a docker sandbox runs the exploit in where bwrap cannot:
-/// `DEVFLOW_SANDBOX_IMAGE`, as the engine's sandbox tests take it.
+/// The image a docker sandbox runs the exploit in where bwrap cannot, as
+/// the engine's sandbox tests take it.
 fn image() -> String {
-    std::env::var("DEVFLOW_SANDBOX_IMAGE").unwrap_or_default()
-}
-
-fn sandbox_here() -> Result<(), String> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    devflow_engine::sandbox::found(
-        devflow_engine::config::SandboxChoice::Auto,
-        Some(&image()),
-        &path,
-    )
-    .map(|_| ())
+    std::env::var(devflow_engine::sandbox::TEST_IMAGE).unwrap_or_default()
 }
 
 #[cfg(unix)]
@@ -168,8 +158,7 @@ fn a_new_project_is_attacked_after_one_question_and_no_terminal_command() {
     let report: Value =
         serde_json::from_str(&std::fs::read_to_string(vault.join("attack.json")).unwrap()).unwrap();
     let h1 = &report["hypotheses"][0];
-    if let Err(why) = sandbox_here() {
-        eprintln!("the sandbox part is not run here: {why}");
+    if devflow_engine::sandbox::for_test().is_none() {
         assert_eq!(h1["ran"]["result"], "not_run", "{h1}");
         return;
     }
