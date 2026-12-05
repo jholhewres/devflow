@@ -600,6 +600,11 @@ fn the_bypass_turn_spends_within_the_runs_budget_and_a_spent_month_refuses_it() 
     let answer = Turn::Answers(json!([]));
     let spent = proved(&answer, &yaml, Some(5.0));
     assert!(spent.calls.is_empty(), "{:?}", spent.calls);
+    assert!(
+        spent.report["profile"].get("bypass_ms").is_none(),
+        "no turn taken, none timed: {:#}",
+        spent.report["profile"]
+    );
     let hole = &spent.report["hypotheses"][0];
     assert!(devflow_engine::attack::unproven(hole).is_none(), "{hole:#}");
     let said = &hole["proof"]["bypass"];
@@ -632,6 +637,11 @@ fn the_bypass_turn_spends_within_the_runs_budget_and_a_spent_month_refuses_it() 
     let said = &ran.report["hypotheses"][0]["proof"]["bypass"];
     assert_eq!(said["result"], "held", "{said:#}");
     assert_eq!(said["tried"], 0, "{said:#}");
+    assert!(
+        ran.report["profile"]["bypass_ms"].is_u64(),
+        "{:#}",
+        ran.report["profile"]
+    );
 }
 
 /// The stage with no sandbox: the session runs each exploit.

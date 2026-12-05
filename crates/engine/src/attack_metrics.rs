@@ -4,6 +4,7 @@
 //! missed and the run mode they suggest. The month's budget is read from the
 //! same ledger, so a run past it is refused before it starts.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
@@ -118,14 +119,14 @@ fn holes_of(report: &Value) -> Vec<Value> {
         .filter(|one| one["status"] == "confirmed")
         .take(MOST_HOLES)
         .map(|one| {
-            let stamped = |value: &Value| {
+            let a_stamp = |value: &Value| {
                 value
                     .as_str()
                     .filter(|at| crate::runs::seconds_of(at).is_some())
                     .map(str::to_owned)
             };
-            let confirmed_at = stamped(&one["verified"]["when"])
-                .or_else(|| stamped(&one["ran"]["when"]))
+            let confirmed_at = a_stamp(&one["verified"]["when"])
+                .or_else(|| a_stamp(&one["ran"]["when"]))
                 .unwrap_or_else(|| run.to_owned());
             let severity = one["severity"]
                 .as_str()
@@ -134,21 +135,29 @@ fn holes_of(report: &Value) -> Vec<Value> {
                 "key": hole_key(one), "class": crate::attack_report::family_of(one),
                 "cause": cause(one), "severity": severity, "confirmed_at": confirmed_at,
             });
-            if let Some(at) = shut_at(&one["proof"]).and_then(|at| stamped(&json!(at))) {
+            if let Some(at) = shut_at(&one["proof"]).and_then(|at| a_stamp(&json!(at))) {
                 hole["proven_at"] = json!(at);
+            }
+            // Its item never proves it: it starts no time open.
+            if crate::attack::outside_diff(one) {
+                hole["outside_diff"] = json!(true);
             }
             hole
         })
         .collect()
 }
 
-/// When a proof showed its hole shut: red at its base (or proven at HEAD
-/// only, on the stack) and green at HEAD.
-fn shut_at(proof: &Value) -> Option<&str> {
+/// When a proof that shows its hole shut (red at its base, or proven at
+/// HEAD only on the stack, and green at HEAD) first showed it: the time an
+/// earlier proof kept (`shut_at`) when in a run's shape, else its own.
+pub(crate) fn shut_at(proof: &Value) -> Option<&str> {
     let base = proof["base"]["result"].as_str().unwrap_or_default();
     let shut = (base == "red" || (base == "skipped" && proof["stack"] == true))
         && proof["head"]["result"] == "green";
-    proof["ran_at"].as_str().filter(|_| shut)
+    let first = proof["shut_at"]
+        .as_str()
+        .filter(|at| crate::runs::is_run(at));
+    first.or_else(|| proof["ran_at"].as_str()).filter(|_| shut)
 }
 
 /// The key of each hypothesis a control was said to stop, once each: one
@@ -286,71 +295,116 @@ pub fn project(runs: &[Value], run_on: AttackRun) -> Value {
     said
 }
 
-/// The causes devflow names that holes of two runs or more were confirmed
-/// with, each with in how many runs: the most first. Two holes of one cause
-/// in one run (a variant beside its hole) are one run of it.
-fn causes_again(runs: &[Value]) -> Vec<(&'static str, usize)> {
-    let mut seen: Vec<(&'static str, usize)> = Vec::new();
-    for one in stamped(runs) {
-        let mut causes: Vec<&'static str> = one["metrics"]["holes"]
+/// One run of the ledger, as the project's numbers read it: when it ran
+/// (its second, then its name), the work it was of and its numbers.
+struct Line<'a> {
+    at: (u64, &'a str),
+    work: &'a str,
+    metrics: &'a Value,
+}
+
+impl<'a> Line<'a> {
+    /// Its holes, no more than a run keeps.
+    fn holes(&self) -> impl Iterator<Item = &'a Value> {
+        self.metrics["holes"]
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(|hole| crate::attack_report::cause_of(hole["cause"].as_str()?))
-            .collect();
-        causes.sort_unstable();
-        causes.dedup();
-        for cause in causes {
-            match seen.iter_mut().find(|(had, _)| *had == cause) {
-                Some((_, times)) => *times += 1,
-                None => seen.push((cause, 1)),
+            .take(MOST_HOLES)
+    }
+
+    /// The keys a control refuted in it, no more than a run keeps.
+    fn refuted(&self) -> impl Iterator<Item = &'a str> {
+        self.metrics["refuted_keys"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(MOST_REFUTED)
+            .filter_map(Value::as_str)
+    }
+}
+
+/// The ledger's lines that are runs, named by a run's stamp, in the order
+/// of their stamps whatever the ledger's. A run's work is its item, or its
+/// surface at whatever head it ran ([`crate::surface::of`]).
+fn run_lines(runs: &[Value]) -> Vec<Line<'_>> {
+    let mut lines: Vec<Line<'_>> = runs
+        .iter()
+        .filter_map(|one| {
+            let run = one["run"].as_str().filter(|run| crate::runs::is_run(run))?;
+            let item = one["item"].as_str().unwrap_or_default();
+            let work = match crate::surface::of(item) {
+                Some(_) => item.rsplit_once('-').map_or(item, |(work, _)| work),
+                None => item,
+            };
+            Some(Line {
+                at: (crate::runs::seconds_of(run)?, run),
+                work,
+                metrics: &one["metrics"],
+            })
+        })
+        .collect();
+    lines.sort_by(|one, other| one.at.cmp(&other.at));
+    lines
+}
+
+/// The causes devflow names that holes of two runs or more were confirmed
+/// with, each with in how many runs: the most first. Two holes of one cause
+/// in one run (a variant beside its hole) are one run of it, and a hole its
+/// work already had, run again while it stays open, is not its cause
+/// coming back.
+fn causes_again(runs: &[Value]) -> Vec<(&'static str, usize)> {
+    let mut had: BTreeSet<(&str, &str)> = BTreeSet::new();
+    let mut seen: BTreeMap<&'static str, usize> = BTreeMap::new();
+    for line in run_lines(runs) {
+        let mut causes: BTreeSet<&'static str> = BTreeSet::new();
+        for hole in line.holes() {
+            let (Some(key), Some(cause)) = (
+                hole["key"].as_str(),
+                hole["cause"]
+                    .as_str()
+                    .and_then(crate::attack_report::cause_of),
+            ) else {
+                continue;
+            };
+            if had.insert((line.work, key)) {
+                causes.insert(cause);
             }
         }
+        for cause in causes {
+            *seen.entry(cause).or_default() += 1;
+        }
     }
-    seen.retain(|(_, times)| *times >= 2);
-    seen.sort_by(|one, other| other.1.cmp(&one.1).then(one.0.cmp(other.0)));
-    seen
+    let mut again: Vec<(&'static str, usize)> =
+        seen.into_iter().filter(|(_, times)| *times >= 2).collect();
+    again.sort_by(|one, other| other.1.cmp(&one.1).then(one.0.cmp(other.0)));
+    again
 }
 
 /// How many holes a control was said to stop in one run and a later run
-/// confirmed at the same place (by their key): a green run alone, never
-/// shown wrong, is not counted. Runs are ordered by their stamps, whatever
-/// the ledger's order.
+/// of the same work confirmed at the same place (by their key): a green
+/// run alone, never shown wrong, is not counted, nor is another work's
+/// hole there, another hypothesis. Runs are ordered by their stamps.
 fn refuted_wrongly(runs: &[Value]) -> usize {
-    let when = |one: &Value| {
-        let run = one["run"].as_str()?;
-        Some((crate::runs::seconds_of(run)?, run.to_owned()))
-    };
-    let keys = |one: &Value, list: &str, of: &dyn Fn(&Value) -> Option<String>| -> Vec<String> {
-        one["metrics"][list]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(of)
-            .collect()
-    };
-    let mut refuted: Vec<((u64, String), String)> = Vec::new();
-    let mut confirmed: Vec<((u64, String), String)> = Vec::new();
-    for one in runs {
-        let Some(at) = when(one) else {
-            continue;
-        };
-        for key in keys(one, "refuted_keys", &|key| key.as_str().map(str::to_owned)) {
-            refuted.push((at.clone(), key));
-        }
-        for key in keys(one, "holes", &|hole| {
-            hole["key"].as_str().map(str::to_owned)
-        }) {
-            confirmed.push((at.clone(), key));
+    let lines = run_lines(runs);
+    // The last run each hole of a work was confirmed in.
+    let mut last: BTreeMap<(&str, &str), (u64, &str)> = BTreeMap::new();
+    for line in &lines {
+        for key in line.holes().filter_map(|hole| hole["key"].as_str()) {
+            last.insert((line.work, key), line.at);
         }
     }
-    let mut wrongly: Vec<&str> = refuted
-        .iter()
-        .filter(|(at, key)| confirmed.iter().any(|(later, of)| of == key && later > at))
-        .map(|(_, key)| key.as_str())
-        .collect();
-    wrongly.sort_unstable();
-    wrongly.dedup();
+    let mut wrongly: BTreeSet<(&str, &str)> = BTreeSet::new();
+    for line in &lines {
+        for key in line.refuted() {
+            if last
+                .get(&(line.work, key))
+                .is_some_and(|confirmed| *confirmed > line.at)
+            {
+                wrongly.insert((line.work, key));
+            }
+        }
+    }
     wrongly.len()
 }
 
@@ -365,62 +419,45 @@ fn advice(again: &[(&str, usize)]) -> Vec<String> {
         .collect()
 }
 
-/// The ledger's lines that are runs: named by a run's stamp.
-fn stamped(runs: &[Value]) -> impl Iterator<Item = &Value> {
-    runs.iter()
-        .filter(|one| one["run"].as_str().is_some_and(crate::runs::is_run))
-}
-
-/// Each hole of the ledger's runs, by its key, with the second a run says
-/// it was confirmed and, when a proof showed it shut, the second of that
-/// proof. A time in any other shape is not one.
-fn holes_in(runs: &[Value]) -> Vec<(&str, Option<u64>, Option<u64>)> {
-    let second = |value: &Value| value.as_str().and_then(crate::runs::seconds_of);
-    stamped(runs)
-        .flat_map(|one| one["metrics"]["holes"].as_array().into_iter().flatten())
-        .filter_map(|hole| {
-            let key = hole["key"].as_str()?;
-            Some((
-                key,
-                second(&hole["confirmed_at"]),
-                second(&hole["proven_at"]),
-            ))
-        })
-        .collect()
-}
-
-/// How long a hole stays open: from the first time its key was confirmed
-/// to the first proof after it, a key confirmed again after a proof open
-/// anew. The median and the worst, in milliseconds, over the holes that
-/// have both, and how many; `null` when none has.
+/// How long a hole stays open, within its work: from the first time its
+/// key was confirmed to the first proof after it, a key confirmed again
+/// after a proof open anew. A variant outside the diff, which its item
+/// never proves, starts no time. The median and the worst, in
+/// milliseconds, over the holes that have both, and how many; `null` when
+/// none has. A time in any other shape is not one.
 fn time_to_proof(runs: &[Value]) -> Value {
-    let holes = holes_in(runs);
-    let mut keys: Vec<&str> = holes.iter().map(|(key, _, _)| *key).collect();
-    keys.sort_unstable();
-    keys.dedup();
-    let mut open: Vec<u64> = Vec::new();
-    for key in keys {
-        // Its proofs and confirmations in time, a proof first on a tie: a
-        // way past a fix that its proof confirmed is open from that proof.
-        let mut events: Vec<(u64, bool)> = holes
-            .iter()
-            .filter(|(of, _, _)| *of == key)
-            .flat_map(|(_, confirmed, proven)| {
-                [confirmed.map(|at| (at, true)), proven.map(|at| (at, false))]
-            })
-            .flatten()
-            .collect();
-        events.sort_unstable();
-        let mut since: Option<u64> = None;
-        for (at, confirmation) in events {
-            match (confirmation, since) {
-                (true, None) => since = Some(at),
-                (false, Some(from)) => {
-                    open.push(at.saturating_sub(from).saturating_mul(1_000));
-                    since = None;
-                }
-                _ => {}
+    let second = |value: &Value| value.as_str().and_then(crate::runs::seconds_of);
+    // Each hole's confirmations and proofs, by its work and key, in time, a
+    // proof first on a tie: a way past a fix that its proof confirmed is
+    // open from that proof.
+    let mut events: Vec<((&str, &str), u64, bool)> = Vec::new();
+    for line in run_lines(runs) {
+        for hole in line.holes().filter(|hole| hole["outside_diff"] != true) {
+            let Some(key) = hole["key"].as_str() else {
+                continue;
+            };
+            if let Some(at) = second(&hole["confirmed_at"]) {
+                events.push(((line.work, key), at, true));
             }
+            if let Some(at) = second(&hole["proven_at"]) {
+                events.push(((line.work, key), at, false));
+            }
+        }
+    }
+    events.sort_unstable();
+    let mut open: Vec<u64> = Vec::new();
+    let mut since: Option<((&str, &str), u64)> = None;
+    for (hole, at, confirmation) in events {
+        if since.is_some_and(|(of, _)| of != hole) {
+            since = None;
+        }
+        match (confirmation, since) {
+            (true, None) => since = Some((hole, at)),
+            (false, Some((_, from))) => {
+                open.push(at.saturating_sub(from).saturating_mul(1_000));
+                since = None;
+            }
+            _ => {}
         }
     }
     if open.is_empty() {

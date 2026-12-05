@@ -600,7 +600,8 @@ attackers' turns; `profile` says where the whole run's time went:
 `run_again_ms` the runs again (beside those turns), `proof_ms` the proofs
 of what they wrote, `feedback_ms` their second turns and the runs of what
 those rewrote, `timing_ms` the runs past the first of a proof by time,
-`bypass_ms` the turns that try to get past a fix, and `total_ms` (the
+`bypass_ms` the turns that tried to get past a fix (only once one was
+asked), and `total_ms` (the
 ledger's `wall_ms`); the markdown says it in one line. `devflow status --attack` adds
 them up: runs, cost, what was confirmed, what the review's security reader
 missed (a variant outside the diff is not counted as missed), and the run
@@ -615,14 +616,19 @@ derives, a chain being its own hole, so the attacker's words never make two
 holes of one or one of two; a variant or a bypass is its own hole and keeps
 its hole's cause. From those, `devflow status --attack` says how long a hole
 stays open (`time_to_proof_ms`: the median and the worst, from its first
-confirmation to the proof that shut it, and how many holes were shut), which
-causes come back (`causes_again`: each cause confirmed in two runs or more,
-with in how many, a variant outside the diff counting as its run's), how
-many places a control was said to stop were confirmed by a later run
-(`refuted_wrongly`; one a green run alone refuted is not counted), and
-`advice` to write a cause that comes back into the security reader's
-overlay. A session's or a sandbox's run of an exploit says when it was
-recorded (`verified.when`, `ran.when`).
+confirmation to the first proof that shut it, within its work, and how many
+holes were shut; a variant outside the diff, which its item never proves,
+starts no time), which causes come back (`causes_again`: each cause
+confirmed in two runs or more, with in how many, a variant outside the diff
+counting as its run's, and a hole its work already had, run again while it
+stays open, not counting again), how many places a control was said to stop
+were confirmed by a later run of the same work (`refuted_wrongly`; one a
+green run alone refuted is not counted), and `advice` to write a cause that
+comes back into the security reader's overlay. A work is an item, or a
+surface whatever its head. A session's or a sandbox's run of an exploit
+says when it was recorded (`verified.when`, `ran.when`; the first, while
+its result stands), and a proof made again keeps when its hole was first
+shown shut (`proof.shut_at`).
 
 ## Reports and issue drafts
 

@@ -434,6 +434,194 @@ fn a_bypass_confirmed_by_its_holes_proof_is_open_from_that_proof() {
     );
 }
 
+/// How long a hole stays open is counted within its work: an item's own
+/// runs, a surface's at any head. A hole of another item at the same file
+/// and family, never proven, starts no other's time; nor does a variant
+/// outside the diff, which its item never proves.
+#[test]
+fn a_holes_time_open_is_counted_within_its_work() {
+    let surface = |head: &str| format!("surface-aaaaaaaaaaaa-{head}");
+    let runs = vec![
+        line(
+            "card_1",
+            "20261101T000000Z",
+            json!([{ "key": "k1", "confirmed_at": "20261101T000000Z" }]),
+            json!([]),
+        ),
+        line(
+            "card_2",
+            "20261105T000000Z",
+            json!([{ "key": "k1", "confirmed_at": "20261105T000000Z",
+                     "proven_at": "20261105T010000Z" }]),
+            json!([]),
+        ),
+        line(
+            "card_4",
+            "20261101T000000Z",
+            json!([{ "key": "k2", "confirmed_at": "20261101T000000Z", "outside_diff": true }]),
+            json!([]),
+        ),
+        line(
+            "card_4",
+            "20261102T000000Z",
+            json!([{ "key": "k2", "confirmed_at": "20261102T000000Z",
+                     "proven_at": "20261102T020000Z" }]),
+            json!([]),
+        ),
+        line(
+            &surface("111111111111"),
+            "20261101T000000Z",
+            json!([{ "key": "k3", "confirmed_at": "20261101T000000Z" }]),
+            json!([]),
+        ),
+        line(
+            &surface("222222222222"),
+            "20261101T060000Z",
+            json!([{ "key": "k3", "confirmed_at": "20261101T060000Z",
+                     "proven_at": "20261101T080000Z" }]),
+            json!([]),
+        ),
+    ];
+    let said = project(&runs, AttackRun::Sensitive);
+    assert_eq!(
+        said["time_to_proof_ms"],
+        json!({ "median": 7_200_000, "worst": 28_800_000, "holes": 3 }),
+        "{said:#}"
+    );
+    let variant = json!({ "run": "20261101T000000Z", "hypotheses": [
+        { "status": "confirmed", "class": "authz", "file": "src/b.ts", "variant_of": "h1",
+          "outside_diff": true },
+        { "status": "confirmed", "class": "authz", "file": "src/a.ts" },
+    ] });
+    let holes = of_report(&variant)["holes"].clone();
+    assert_eq!(
+        (
+            holes[0]["outside_diff"].clone(),
+            holes[1].get("outside_diff")
+        ),
+        (json!(true), None),
+        "{holes:#}"
+    );
+}
+
+/// A place a control was said to stop is refuted wrongly only when a later
+/// run of its own work confirms it: a hole of another item at the same
+/// file and family is another hypothesis. A surface's runs at any head are
+/// one work.
+#[test]
+fn a_place_a_control_refuted_is_refuted_wrongly_only_when_its_own_work_confirms_it() {
+    let hole = |key: &str| json!({ "key": key, "confirmed_at": "20261102T000000Z" });
+    let surface = |head: &str| format!("surface-aaaaaaaaaaaa-{head}");
+    let runs = vec![
+        line("card_1", "20261101T000000Z", json!([]), json!(["k1"])),
+        line("card_2", "20261102T000000Z", json!([hole("k1")]), json!([])),
+        line(
+            &surface("111111111111"),
+            "20261101T000000Z",
+            json!([]),
+            json!(["k2"]),
+        ),
+        line(
+            &surface("222222222222"),
+            "20261102T000000Z",
+            json!([hole("k2")]),
+            json!([]),
+        ),
+    ];
+    let said = project(&runs, AttackRun::Sensitive);
+    assert_eq!(said["refuted_wrongly"], 1, "{said:#}");
+}
+
+/// A hole confirmed again in a later run of its own work, run again while
+/// it stays open, is no cause coming back: a cause comes back with a hole
+/// its work had not had, or with another work's. The ledger's order is not
+/// the runs': their stamps are.
+#[test]
+fn a_hole_confirmed_again_in_a_later_run_of_its_work_is_no_cause_coming_back() {
+    let hole = |key: &str, cause: &str| json!({ "key": key, "cause": cause, "confirmed_at": "20261101T000000Z" });
+    let surface = |head: &str| format!("surface-aaaaaaaaaaaa-{head}");
+    let mut runs = vec![
+        line(
+            "card_1",
+            "20261101T000000Z",
+            json!([hole("k1", "hand-kept-blocklist")]),
+            json!([]),
+        ),
+        line(
+            "card_1",
+            "20261102T000000Z",
+            json!([hole("k1", "hand-kept-blocklist")]),
+            json!([]),
+        ),
+        line(
+            &surface("111111111111"),
+            "20261101T000000Z",
+            json!([hole("k2", "unescaped-output")]),
+            json!([]),
+        ),
+        line(
+            &surface("222222222222"),
+            "20261102T000000Z",
+            json!([hole("k2", "unescaped-output")]),
+            json!([]),
+        ),
+    ];
+    let said = project(&runs, AttackRun::Sensitive);
+    assert_eq!(said["causes_again"], json!([]), "{said:#}");
+    runs.insert(
+        0,
+        line(
+            "card_1",
+            "20261103T000000Z",
+            json!([hole("k9", "hand-kept-blocklist")]),
+            json!([]),
+        ),
+    );
+    let said = project(&runs, AttackRun::Sensitive);
+    assert_eq!(
+        said["causes_again"],
+        json!([{ "cause": "hand-kept-blocklist", "times": 2 }]),
+        "{said:#}"
+    );
+}
+
+/// A hole proven again after the proof that shut it keeps when it was
+/// first shut: a proof's `shut_at`, carried while each proof shows the
+/// hole shut, is its proven time, one in another shape its own run's; a
+/// proof that shows the hole open proves nothing.
+#[test]
+fn a_hole_proven_again_keeps_when_it_was_first_shut() {
+    let proof = |head: &str, shut_at: Value| {
+        json!({ "base": { "result": "red" }, "head": { "result": head },
+                "ran_at": "20261103T000000Z", "shut_at": shut_at })
+    };
+    let hole = |proof: Value| {
+        json!({ "id": "h1", "status": "confirmed", "class": "authz", "file": "src/a.ts",
+                "verified": { "when": "20261101T000000Z" }, "proof": proof })
+    };
+    let report = json!({ "run": "20261101T000000Z", "hypotheses": [
+        hole(proof("green", json!("20261102T000000Z"))),
+        hole(proof("red", json!("20261102T000000Z"))),
+        hole(proof("green", json!("not a time"))),
+    ] });
+    let holes = of_report(&report)["holes"].clone();
+    let proven: Vec<Value> = holes
+        .as_array()
+        .expect("holes")
+        .iter()
+        .map(|one| one["proven_at"].clone())
+        .collect();
+    assert_eq!(
+        proven,
+        [
+            json!("20261102T000000Z"),
+            Value::Null,
+            json!("20261103T000000Z")
+        ],
+        "{holes:#}"
+    );
+}
+
 /// Abuse case: the ledger is read, never trusted for words. A cause devflow
 /// does not name, a time in another shape or a proof before its hole, and
 /// words where a key goes, reach none of the project's numbers: only
@@ -461,7 +649,7 @@ fn nothing_a_ledger_line_says_reaches_the_projects_numbers_but_devflows_words() 
             json!([said]),
         ),
         line(
-            "card_2",
+            "card_1",
             "20261102T100000Z",
             json!([{ "key": said, "cause": said, "confirmed_at": "20261102T100000Z" }]),
             json!("not a list"),

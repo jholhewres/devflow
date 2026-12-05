@@ -2796,9 +2796,15 @@ pub fn verified_on(report: &mut Value, verified: &[Value]) -> Result<(), String>
             }
         }
         hypothesis["status"] = json!(result);
-        // When it was recorded, as a run's name says its time.
+        // When it was recorded, as a run's name says its time: first, while
+        // its result stands.
+        let when = hypothesis["verified"]["when"]
+            .as_str()
+            .filter(|_| hypothesis["verified"]["result"] == result)
+            .filter(|when| crate::runs::is_run(when))
+            .map_or_else(|| crate::runs::stamp(SystemTime::now()), str::to_owned);
         let mut ran = json!({ "result": result, "evidence": evidence, "by": "session",
-                              "when": crate::runs::stamp(SystemTime::now()) });
+                              "when": when });
         // The test it ran: the one said, else the exploit's own.
         for key in ["test", "path"] {
             if let Some(named) = hypothesis["exploit"][key]
@@ -5059,16 +5065,13 @@ fn proved(
             run(&base, "base")
         };
         let (at_head, why_head, printed_head) = run(given.head, "head");
-        // A bypass turn already taken at this HEAD stands: it is not asked again.
-        let earlier = one["proof"]["bypass"].clone();
+        let earlier = one["proof"].take();
         one["proof"] = json!({
             "base": { "commit": base, "result": at_base, "reason": why_base },
             "head": { "commit": given.head, "result": at_head, "reason": why_head },
             "ran_at": stamp, "by": found.kind.word(), "stack": on_stack,
         });
-        if earlier["head"] == given.head {
-            one["proof"]["bypass"] = earlier;
-        }
+        proof_again(&earlier, &mut one["proof"], given.head);
         shut.push(Shut {
             id: id.clone(),
             code: code.clone(),
@@ -5116,10 +5119,12 @@ fn proved(
             at_head: &at_head,
         };
         let turn_at = std::time::Instant::now();
-        bypassed(given, bypassing, &mut report, ledger, &ran)?;
-        // The turns to get past a fix, added up over the run's proofs.
-        let before = report["profile"]["bypass_ms"].as_u64().unwrap_or_default();
-        report["profile"]["bypass_ms"] = json!(before.saturating_add(millis(turn_at)));
+        // The turns to get past a fix, added up over the run's proofs: only
+        // one the attacker was asked counts.
+        if bypassed(given, bypassing, &mut report, ledger, &ran)? {
+            let before = report["profile"]["bypass_ms"].as_u64().unwrap_or_default();
+            report["profile"]["bypass_ms"] = json!(before.saturating_add(millis(turn_at)));
+        }
         settled(&mut report, &given.config.review.block_on);
     }
     write(given.folder, REPORT, &pretty(&report))?;
@@ -5392,18 +5397,19 @@ fn bypass_added(report: &mut Value, attacker: &Attacker, more: Value) {
 /// attacker is shown the fix and the holes and asked to get past it, held
 /// to what the run and the month have left; each bypass it writes runs at
 /// HEAD, and a red one is appended to the hypotheses, confirmed, its exploit
-/// kept. Each hole's proof says what came of it.
+/// kept. Each hole's proof says what came of it. Whether the attacker was
+/// asked.
 fn bypassed(
     given: &Proving,
     bypassing: &Bypassing,
     report: &mut Value,
     ledger: Option<(&Path, &str)>,
     runs: &BypassRuns,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let config = given.config;
     let due = bypass_due(report, &config.review.block_on, given.head);
     if due.is_empty() || crate::call::cancelled() {
-        return Ok(());
+        return Ok(false);
     }
     let stamp = crate::runs::stamp(given.at);
     let said_of = |report: &mut Value,
@@ -5433,7 +5439,7 @@ fn bypassed(
         Ok(spent) => spent,
         Err(why) => {
             said_of(report, &none, Some(&why), false);
-            return Ok(());
+            return Ok(false);
         }
     };
     let run_spent: f64 = report["attackers"]
@@ -5445,7 +5451,7 @@ fn bypassed(
     let cap = bypass_cap(budget, run_spent, month_spent);
     if cap == Some(0) {
         said_of(report, &none, Some(NOTHING_LEFT_TO_BYPASS), false);
-        return Ok(());
+        return Ok(false);
     }
     let attacker = attackers_of(config).remove(0);
     let persona =
@@ -5453,7 +5459,7 @@ fn bypassed(
             Ok(persona) => persona.text,
             Err(why) => {
                 said_of(report, &none, Some(&why), false);
-                return Ok(());
+                return Ok(false);
             }
         };
     // What each hole is shown as: what it is, and its exploit's code.
@@ -5495,7 +5501,7 @@ fn bypassed(
         Ok(read) => read.diff,
         Err(why) => {
             said_of(report, &none, Some(&why.to_string()), false);
-            return Ok(());
+            return Ok(false);
         }
     };
     let asking = Asking {
@@ -5521,7 +5527,7 @@ fn bypassed(
         let why = text(&ran, "reason");
         bypass_added(report, &attacker, ran);
         said_of(report, &none, Some(&why), true);
-        return Ok(());
+        return Ok(true);
     };
     let (taken, dropped) = bypass_taken(&holes, &answer, &printed);
     // Counted before the bypasses run and are renumbered.
@@ -5581,7 +5587,21 @@ fn bypassed(
         (tried, confirmed, errors, dropped)
     };
     said_of(report, &ran, None, true);
-    Ok(())
+    Ok(true)
+}
+
+/// What a proof made again at `head` keeps of the one it replaces: the
+/// bypass turn taken at that HEAD, which is not asked again, and when its
+/// hole was first shown shut (`shut_at`), while this proof shows it shut
+/// too.
+fn proof_again(earlier: &Value, proof: &mut Value, head: &str) {
+    if earlier["bypass"]["head"] == head {
+        proof["bypass"] = earlier["bypass"].clone();
+    }
+    let first = crate::attack_metrics::shut_at(earlier).map(str::to_owned);
+    if let Some(first) = first.filter(|_| crate::attack_metrics::shut_at(proof).is_some()) {
+        proof["shut_at"] = json!(first);
+    }
 }
 
 /// A bypass that ran red at `head`: confirmed there by the sandbox `by`, its
