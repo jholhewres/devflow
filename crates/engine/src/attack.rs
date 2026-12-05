@@ -108,6 +108,10 @@ pub struct Given<'a> {
     /// Where the month's ledger is kept: the runs' home unless said, so an
     /// attack whose runs are kept apart still counts against the project's.
     pub ledger: Option<&'a Path>,
+    /// Where the item's earlier attacks are read from when its runs' home is
+    /// in the checkout, which counts for nothing ([`earlier_report`]): their
+    /// copy outside it ([`crate::lineage`]). The runs' home without one.
+    pub lineage: Option<&'a Runs>,
 }
 
 /// How long one exploit test may run in the sandbox.
@@ -4073,7 +4077,8 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
     let spent = month_left(ledger, budget, given.at)?;
     // What an earlier attack of the item refuted with no new code in its
     // path since, and what it did not run, before this run is made.
-    let earlier = earlier_report(given.runs, given.card.id);
+    let lineage = given.lineage.unwrap_or(given.runs);
+    let earlier = earlier_report(lineage, given.card.id);
     let changed = changed_since_earlier(given.root, earlier.as_ref(), given.git.head);
     let mut refuted = still_refuted(
         earlier.as_ref(),
@@ -4087,7 +4092,7 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
     // What earlier attacks left open, run again before the attacker up to
     // the cap, the rest carried to the next run.
     let (mut again, carried) = run_or_carry(open_before(
-        given.runs,
+        lineage,
         given.card.id,
         given.root,
         given.git.head,

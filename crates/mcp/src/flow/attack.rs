@@ -33,6 +33,26 @@ fn with_files(folder: &std::path::Path, report: &Value, mut answer: Value) -> Va
     answer
 }
 
+/// The item's run kept again in its lineage outside the checkout, as it
+/// stands, so the item's next attack reads it; why not, on the answer, when
+/// it could not be.
+fn kept_in_lineage(
+    lineage: &Result<devflow_engine::runs::Runs, String>,
+    item: &str,
+    folder: &std::path::Path,
+    answer: &mut Value,
+) {
+    let kept = lineage
+        .as_ref()
+        .map_err(String::clone)
+        .and_then(|lineage| devflow_engine::lineage::kept(&lineage.home, item, folder));
+    if let Err(why) = kept {
+        answer["lineage"] = json!(format!(
+            "not kept for the item's next attack, which will not read this run: {why}"
+        ));
+    }
+}
+
 pub fn attack(server: &Server, params: Value) -> Result<Value, String> {
     let project = server.project();
     // What only the person gives is asked of them, never read from `params`.
@@ -161,6 +181,7 @@ pub fn on_range(
         flow: None,
         stack: None,
         ledger: Some(&ledger),
+        lineage: None,
     });
     drop(detached);
     let done = done?;
@@ -382,6 +403,8 @@ pub fn on_item(
     let id = item_of(params).ok_or("the attack is asked with its `item`")?;
     let item = item_here(project, &id)?;
     let runs = project.runs();
+    // Refused before anything is written when it resolves in the checkout.
+    let lineage = project.lineage();
     let verified = verified_of(params)?;
     let proving = proving_of(params)?;
     if proving {
@@ -432,6 +455,7 @@ pub fn on_item(
         signed(project, &item.id, &attack::comment(&done));
         let mut answer = with_files(&folder, &done.report, attack::summary(&done));
         answer["proofs"] = proofs(&done.report);
+        kept_in_lineage(&lineage, &item.id, &folder, &mut answer);
         return Ok(answer);
     }
     if let Some(run) = super::text(params, "run") {
@@ -453,7 +477,9 @@ pub fn on_item(
             report,
         };
         signed(project, &item.id, &attack::comment(&done));
-        return Ok(with_files(&folder, &done.report, attack::summary(&done)));
+        let mut answer = with_files(&folder, &done.report, attack::summary(&done));
+        kept_in_lineage(&lineage, &item.id, &folder, &mut answer);
+        return Ok(answer);
     }
     if !verified.is_empty() {
         return Err("`verified` goes with the attack's `run`".to_owned());
@@ -526,11 +552,13 @@ pub fn on_item(
         flow: flowed.as_ref(),
         stack: stack.as_ref(),
         ledger: None,
+        lineage: lineage.as_ref().ok(),
     })?;
     drop(stack);
     signed(project, &item.id, &attack::comment(&done));
     let folder = std::path::PathBuf::from(&done.folder);
     let mut answer = with_files(&folder, &done.report, attack::summary(&done));
+    kept_in_lineage(&lineage, &item.id, &folder, &mut answer);
     if let Some(why) = not_in_force {
         answer["stack"] = json!(why);
     }

@@ -2607,6 +2607,7 @@ fn fed_back_with(hypotheses: &mut Vec<Value>, second: Option<&str>, yaml: &str) 
         flow: None,
         stack: None,
         ledger: None,
+        lineage: None,
     };
     let declared = attackers_of(&config);
     let who = who_of(declared[0].0, declared[0].1.as_deref());

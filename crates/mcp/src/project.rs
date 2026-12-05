@@ -92,6 +92,13 @@ impl Project {
             .join(format!("{}-{hash}", self.name()))
     }
 
+    /// Where a work item's attacks are kept again outside the checkout, so
+    /// its next attack reads them: refused when the cache resolves inside it.
+    pub fn lineage(&self) -> Result<Runs, String> {
+        let home = devflow_engine::lineage::home(&self.cache(), &self.root)?;
+        Ok(devflow_engine::lineage::runs(home, &self.root))
+    }
+
     /// Where reviews without a work item are kept.
     pub fn reviews(&self, checkout: &Path) -> Runs {
         Runs {

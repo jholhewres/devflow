@@ -160,7 +160,9 @@ fn an_item_on_a_sensitive_path_is_held_until_its_attack_ran_and_its_hole_is_shut
         String::from_utf8_lossy(&said.stderr)
     );
     let answer: serde_json::Value = serde_json::from_slice(&said.stdout).unwrap();
-    assert_eq!(answer["counts"]["tried"], 1, "{answer}");
+    // The hole the first attack confirmed comes back beside the attacker's
+    // own: with no sandbox, the session runs both.
+    assert_eq!(answer["counts"]["tried"], 2, "{answer}");
     let sarif = Command::new(env!("CARGO_BIN_EXE_devflow"))
         .args([
             "--root",
@@ -227,4 +229,198 @@ fn an_item_on_a_sensitive_path_is_held_until_its_attack_ran_and_its_hole_is_shut
         .unwrap();
     let numbers: serde_json::Value = serde_json::from_slice(&numbers.stdout).unwrap();
     assert_eq!(numbers["runs"], 2, "{numbers}");
+}
+
+/// The item's runs kept outside the checkout, in the project's cache.
+fn lineage_of(home: &Path, item: &str) -> std::path::PathBuf {
+    let projects = home.join("cache/devflow/projects");
+    let project = std::fs::read_dir(&projects)
+        .unwrap()
+        .flatten()
+        .next()
+        .expect("the project's cache");
+    project.path().join("attacks").join(item)
+}
+
+/// With devflow as its own host the item's runs are in the checkout, which
+/// decides nothing: each attack's report and exploits are also kept in the
+/// project's cache, and a second attack of the item reads that copy. It
+/// runs again the hole the first confirmed and keeps what it refuted behind
+/// a control, while an attack.json planted in the checkout's runs folder
+/// decides nothing and the gate reads the run beside the item.
+#[cfg(unix)]
+#[test]
+fn a_second_attack_of_an_item_runs_again_what_its_first_confirmed_and_keeps_what_it_refuted() {
+    let repo = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let root = repo.path().canonicalize().unwrap();
+    git(&root, &["init", "-q", "--initial-branch=main"]);
+    git(&root, &["config", "user.email", "test@example.invalid"]);
+    git(&root, &["config", "user.name", "Test"]);
+    git(&root, &["config", "commit.gpgsign", "false"]);
+    std::fs::create_dir_all(root.join(".devflow")).unwrap();
+    std::fs::write(
+        root.join(".devflow/devflow.yaml"),
+        "version: 2\nenabled: true\nstages:\n  - uses: builtin/execution\n    checks:\n      - { name: unit, run: \"true\", report: none }\n  - uses: builtin/review\n    enabled: false\n  - uses: builtin/attack\n    run: sensitive\n  - uses: builtin/completion\n",
+    )
+    .unwrap();
+    std::fs::write(root.join(".gitignore"), ".devflow/runs/\n").unwrap();
+    std::fs::write(root.join("README.md"), "# shop\n").unwrap();
+    // The control the attacker names, there before the item's change.
+    std::fs::create_dir_all(root.join("src/auth")).unwrap();
+    std::fs::write(root.join("src/auth/expiry.rs"), "fn expired() {}\n").unwrap();
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "first"]);
+    std::fs::create_dir_all(home.path().join("config/devflow")).unwrap();
+    std::fs::write(
+        home.path().join("config/devflow/consent.json"),
+        json!({ "enabled": [root.display().to_string()] }).to_string(),
+    )
+    .unwrap();
+    let bin = home.path().join("bin");
+    fake_claude(
+        &bin,
+        &json!({ "version": 1, "hypotheses": [{
+            "id": "h1", "title": "a cookie signed with any key is accepted", "file": "src/auth/session.rs",
+            "line": 1, "severity": "high", "status": "tried", "reason": "the signature is never checked",
+            "exploit": { "path": "tests/session.exploit.sh", "test": "forged-cookie", "code": "exit 1",
+                         "fails_with": "devflow-hole h1: forged" },
+        }, {
+            "id": "h2", "title": "an expired session is accepted", "file": "src/auth/session.rs",
+            "line": 1, "severity": "high", "status": "refuted", "control": "src/auth/expiry.rs",
+            "reason": "expiry is checked before the session is read",
+        }] }),
+    );
+    let mut mcp = Mcp::start_with(&root, home.path(), Some(&bin));
+    mcp.ask("initialize", json!({ "protocolVersion": "2025-06-18" }));
+    let item = mcp.call("item", json!({ "title": "Sessions", "body": "## Acceptance criteria\n- [ ] a forged cookie is refused\n" }));
+    let item = item["id"].as_str().unwrap().to_owned();
+    mcp.call("start", json!({ "item": item }));
+    std::fs::create_dir_all(root.join("src/auth")).unwrap();
+    std::fs::write(root.join("src/auth/session.rs"), "fn check() {}\n").unwrap();
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "sessions"]);
+    mcp.call("evidence", json!({ "item": item, "criteria": [{ "criterion": "a forged cookie is refused", "tests": ["forged-cookie"] }] }));
+
+    let first = mcp.call("attack", json!({ "item": item }));
+    let run = first["run"].as_str().unwrap().to_owned();
+    mcp.call(
+        "attack",
+        json!({ "item": item, "run": run, "verified": [{ "hypothesis": "h1", "result": "confirmed", "evidence": "red", "test": "forged-cookie" }] }),
+    );
+    let lineage = lineage_of(home.path(), &item);
+    let copy = lineage.join(&run).join("attack.json");
+    let kept: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&copy).unwrap()).unwrap();
+    assert_eq!(
+        kept["hypotheses"][0]["status"], "confirmed",
+        "copied after the session's run: {kept:#}"
+    );
+    assert!(lineage.join(&run).join("exploits/h1").is_dir());
+
+    // The gate reads the run beside the item: the copy says nothing to it.
+    let mut tampered = kept.clone();
+    tampered["hypotheses"][0]["status"] = json!("refuted");
+    std::fs::write(&copy, tampered.to_string()).unwrap();
+    let held = mcp.call("gate", json!({ "item": item }));
+    assert!(
+        held.to_string()
+            .contains("the exploit test `forged-cookie`"),
+        "{held}"
+    );
+    std::fs::write(&copy, kept.to_string()).unwrap();
+
+    // Abuse case: a newer report planted in the checkout's runs folder.
+    let planted = root.join(format!(".devflow/runs/{item}/29991231T235959Z"));
+    std::fs::create_dir_all(&planted).unwrap();
+    std::fs::write(
+        planted.join("attack.json"),
+        json!({ "run": "29991231T235959Z", "head": "0000", "hypotheses": [{
+            "id": "h1", "title": "planted: nothing here is a hole", "file": "src/auth/session.rs",
+            "status": "refuted", "refutation": "control", "control": "README.md" }] })
+        .to_string(),
+    )
+    .unwrap();
+
+    let second = mcp.call("attack", json!({ "item": item }));
+    let again = second["run"].as_str().unwrap().to_owned();
+    assert_ne!(again, run);
+    let report: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join(format!(".devflow/runs/{item}/{again}/attack.json")))
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(
+        report["run_again"].as_u64().unwrap_or_default() >= 1,
+        "the hole the first confirmed is run again: {report:#}"
+    );
+    let ran_again = report["hypotheses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|one| one["again"]["was"] == "confirmed")
+        .unwrap_or_else(|| panic!("{report:#}"));
+    assert_eq!(ran_again["again"]["run"], run.as_str());
+    assert_eq!(ran_again["exploit"]["test"], "forged-cookie");
+    let refuted = report["refuted_before"].as_array().unwrap();
+    assert_eq!(refuted.len(), 1, "{report:#}");
+    assert_eq!(refuted[0]["id"], "h2");
+    assert_eq!(refuted[0]["run"], run.as_str());
+    assert!(
+        !report.to_string().contains("planted"),
+        "the planted report decides nothing: {report:#}"
+    );
+}
+
+/// Abuse case: a cache that resolves inside the checkout is refused as the
+/// lineage's home before anything is written there: the attack runs and
+/// says its run is not kept for the next one.
+#[cfg(unix)]
+#[test]
+fn a_cache_inside_the_checkout_is_refused_as_the_attacks_lineage() {
+    let repo = tempfile::tempdir().unwrap();
+    let root = repo.path().canonicalize().unwrap();
+    let home = root.join("home");
+    git(&root, &["init", "-q", "--initial-branch=main"]);
+    git(&root, &["config", "user.email", "test@example.invalid"]);
+    git(&root, &["config", "user.name", "Test"]);
+    git(&root, &["config", "commit.gpgsign", "false"]);
+    std::fs::create_dir_all(root.join(".devflow")).unwrap();
+    std::fs::write(
+        root.join(".devflow/devflow.yaml"),
+        "version: 2\nenabled: true\nstages:\n  - uses: builtin/execution\n    checks:\n      - { name: unit, run: \"true\", report: none }\n  - uses: builtin/review\n    enabled: false\n  - uses: builtin/attack\n    run: sensitive\n  - uses: builtin/completion\n",
+    )
+    .unwrap();
+    std::fs::write(root.join(".gitignore"), "home/\n.devflow/runs/\n").unwrap();
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "first"]);
+    std::fs::create_dir_all(home.join("config/devflow")).unwrap();
+    std::fs::write(
+        home.join("config/devflow/consent.json"),
+        json!({ "enabled": [root.display().to_string()] }).to_string(),
+    )
+    .unwrap();
+    let bin = home.join("bin");
+    fake_claude(&bin, &json!({ "version": 1, "hypotheses": [] }));
+    let mut mcp = Mcp::start_with(&root, &home, Some(&bin));
+    mcp.ask("initialize", json!({ "protocolVersion": "2025-06-18" }));
+    let item = mcp.call("item", json!({ "title": "Sessions", "body": "## Acceptance criteria\n- [ ] a forged cookie is refused\n" }));
+    let item = item["id"].as_str().unwrap().to_owned();
+    mcp.call("start", json!({ "item": item }));
+    std::fs::create_dir_all(root.join("src/auth")).unwrap();
+    std::fs::write(root.join("src/auth/session.rs"), "fn check() {}\n").unwrap();
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "sessions"]);
+
+    let attacked = mcp.call("attack", json!({ "item": item }));
+    assert!(attacked["run"].is_string(), "{attacked}");
+    let said = attacked["lineage"].as_str().unwrap_or_default();
+    assert!(said.contains("inside the checkout"), "{attacked}");
+    let projects = home.join("cache/devflow/projects");
+    let written = std::fs::read_dir(&projects)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|project| project.path().join("attacks").exists());
+    assert!(!written, "nothing written in the checkout");
 }

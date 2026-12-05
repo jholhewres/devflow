@@ -1,0 +1,179 @@
+use std::time::{Duration, SystemTime};
+
+use serde_json::{json, Value};
+
+use super::*;
+use crate::attack::{earlier_report, open_before, still_refuted, Since, REPORT};
+
+const FORGED: &str = "echo 'devflow-hole h1: a forged cookie is accepted'; exit 1\n";
+
+fn at(seconds: u64) -> SystemTime {
+    SystemTime::UNIX_EPOCH + Duration::from_secs(1_791_000_000 + seconds)
+}
+
+/// A run of `card_1` in the checkout's runs folder, as devflow as its own
+/// host keeps it: a hole confirmed with its exploit beside the report, and
+/// one refuted behind a control.
+fn run_in_checkout(checkout: &Path, seconds: u64) -> (Runs, PathBuf) {
+    let runs = Runs {
+        dialect: &crate::Dialect::DEVFLOW,
+        home: checkout.join(".devflow/runs"),
+        checkout: checkout.to_path_buf(),
+    };
+    let run = runs.fresh("card_1", at(seconds)).expect("run");
+    let report = json!({ "head": "h3ad", "hypotheses": [
+        { "id": "h1", "title": "a forged cookie is accepted", "class": "auth",
+          "file": "src/auth/session.rs", "line": 3, "severity": "high", "status": "confirmed",
+          "exploit": { "path": "tests/forged.sh", "test": "forged-cookie",
+                       "saved": "exploits/h1/forged.sh" } },
+        { "id": "h2", "title": "an expired session is accepted", "class": "auth",
+          "file": "src/auth/session.rs", "line": 9, "severity": "high", "status": "refuted",
+          "refutation": "control", "control": "src/auth/expiry.rs",
+          "reason": "expiry is checked before the session is read" },
+    ] });
+    std::fs::write(run.join(REPORT), report.to_string()).expect("report");
+    std::fs::create_dir_all(run.join("exploits/h1")).expect("exploits");
+    std::fs::write(run.join("exploits/h1/forged.sh"), FORGED).expect("exploit");
+    (runs, run)
+}
+
+/// Abuse case: an attack.json planted in the checkout's runs folder decides
+/// nothing, there or as the copy is made: only the copy outside the
+/// checkout is read back, and it holds what the run held, exploit and all.
+#[test]
+fn an_items_attack_is_read_back_from_its_copy_outside_the_checkout_only() {
+    let dir = tempfile::tempdir().expect("dir");
+    let checkout = dir.path().join("repo");
+    std::fs::create_dir_all(&checkout).expect("repo");
+    let (in_checkout, run) = run_in_checkout(&checkout, 0);
+    assert!(
+        earlier_report(&in_checkout, "card_1").is_none(),
+        "the checkout's own run decides nothing"
+    );
+    assert!(open_before(&in_checkout, "card_1", &checkout, "h3ad").is_empty());
+
+    let home = home(&dir.path().join("cache"), &checkout).expect("outside");
+    let lineage = runs(home.clone(), &checkout);
+    assert!(
+        earlier_report(&lineage, "card_1").is_none(),
+        "nothing kept yet"
+    );
+    let copy = kept(&home, "card_1", &run).expect("kept");
+    assert_eq!(
+        copy,
+        home.join("card_1").join(run.file_name().expect("name"))
+    );
+
+    let earlier = earlier_report(&lineage, "card_1").expect("the copy is read");
+    assert_eq!(earlier["hypotheses"][1]["id"], "h2");
+    let refuted = still_refuted(Some(&earlier), Since::Earlier(&[]));
+    assert_eq!(refuted.len(), 1, "{refuted:?}");
+    assert_eq!(refuted[0]["id"], "h2");
+    let again = open_before(&lineage, "card_1", &checkout, "h3ad");
+    assert_eq!(again.len(), 1, "{again:?}");
+    assert_eq!(again[0]["again"]["was"], "confirmed");
+    assert_eq!(again[0]["exploit"]["code"], FORGED, "its exploit read back");
+
+    // A report planted in the checkout's runs folder later still decides
+    // nothing: the copy is what is read.
+    let planted = in_checkout.fresh("card_1", at(60)).expect("planted");
+    std::fs::write(
+        planted.join(REPORT),
+        json!({ "hypotheses": [{ "id": "h1", "title": "planted", "file": "src/a.rs",
+            "status": "refuted", "refutation": "control", "control": "src/b.rs" }] })
+        .to_string(),
+    )
+    .expect("planted");
+    let earlier = earlier_report(&lineage, "card_1").expect("the copy");
+    assert_eq!(
+        earlier["hypotheses"][0]["title"],
+        "a forged cookie is accepted"
+    );
+}
+
+/// A run's report rewritten (the session's runs, a proof) is copied again
+/// over the first copy, so the next attack reads the run as it stands.
+#[test]
+fn a_run_kept_again_after_its_report_is_rewritten_reads_as_it_stands() {
+    let dir = tempfile::tempdir().expect("dir");
+    let checkout = dir.path().join("repo");
+    std::fs::create_dir_all(&checkout).expect("repo");
+    let (_, run) = run_in_checkout(&checkout, 0);
+    let home = home(&dir.path().join("cache"), &checkout).expect("outside");
+    kept(&home, "card_1", &run).expect("kept");
+    let mut report: Value =
+        serde_json::from_str(&std::fs::read_to_string(run.join(REPORT)).expect("read"))
+            .expect("json");
+    report["hypotheses"][0]["proof"] = json!({ "head": { "result": "green" } });
+    std::fs::create_dir_all(run.join("exploits/h3")).expect("bypass");
+    std::fs::write(run.join("exploits/h3/upper.sh"), "exit 1\n").expect("bypass");
+    std::fs::write(run.join(REPORT), report.to_string()).expect("rewritten");
+    let copy = kept(&home, "card_1", &run).expect("kept again");
+    let read: Value =
+        serde_json::from_str(&std::fs::read_to_string(copy.join(REPORT)).expect("copy"))
+            .expect("json");
+    assert_eq!(read["hypotheses"][0]["proof"]["head"]["result"], "green");
+    assert!(copy.join("exploits/h3/upper.sh").is_file());
+}
+
+/// Abuse case: a cache folder that resolves inside the checkout is refused
+/// before anything is written, through a link too.
+#[test]
+fn a_lineage_inside_the_checkout_is_refused_before_anything_is_written() {
+    let dir = tempfile::tempdir().expect("dir");
+    let checkout = dir.path().join("repo");
+    std::fs::create_dir_all(&checkout).expect("repo");
+    let refused = home(&checkout.join(".devflow/runs"), &checkout).expect_err("inside");
+    assert!(refused.contains("inside the checkout"), "{refused}");
+    assert!(
+        !checkout.join(".devflow").exists(),
+        "nothing made in the checkout"
+    );
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&checkout, dir.path().join("linked")).expect("link");
+        assert!(home(&dir.path().join("linked"), &checkout).is_err());
+        assert!(!checkout.join(LINEAGE).exists(), "nothing made through it");
+    }
+}
+
+/// Abuse case: the copy takes only what a run holds as files of its own,
+/// within their ceilings: a link out of the run is not followed, a file
+/// past an exploit's size is left behind, a folder that is not a run or
+/// an id that is not one is refused, and only the newest runs are kept.
+#[test]
+fn the_copy_holds_only_a_runs_own_files_within_their_ceilings() {
+    let dir = tempfile::tempdir().expect("dir");
+    let checkout = dir.path().join("repo");
+    std::fs::create_dir_all(&checkout).expect("repo");
+    let (_, run) = run_in_checkout(&checkout, 0);
+    std::fs::write(dir.path().join("secret"), "token").expect("secret");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(dir.path().join("secret"), run.join("exploits/h1/linked.sh"))
+        .expect("link");
+    std::fs::write(
+        run.join("exploits/h1/huge.sh"),
+        "x".repeat(crate::attack::MOST_CODE + 1),
+    )
+    .expect("huge");
+    let home = home(&dir.path().join("cache"), &checkout).expect("outside");
+    let copy = kept(&home, "card_1", &run).expect("kept");
+    assert!(copy.join("exploits/h1/forged.sh").is_file());
+    assert!(!copy.join("exploits/h1/linked.sh").exists(), "no link");
+    assert!(
+        !copy.join("exploits/h1/huge.sh").exists(),
+        "past the ceiling"
+    );
+
+    assert!(kept(&home, "../card_1", &run).is_err(), "not an id");
+    assert!(kept(&home, "card_1", &checkout).is_err(), "not a run");
+
+    for seconds in 1..=(MOST_RUNS as u64 + 2) {
+        let (_, later) = run_in_checkout(&checkout, seconds * 60);
+        kept(&home, "card_1", &later).expect("kept");
+    }
+    let held = std::fs::read_dir(home.join("card_1"))
+        .expect("runs")
+        .count();
+    assert_eq!(held, MOST_RUNS, "only the newest runs");
+}

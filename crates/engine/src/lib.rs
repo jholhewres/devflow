@@ -47,6 +47,8 @@ pub mod git;
 pub mod home;
 pub mod jev;
 pub mod layers;
+#[doc(hidden)]
+pub mod lineage;
 pub mod locate;
 #[doc(hidden)]
 pub mod models;

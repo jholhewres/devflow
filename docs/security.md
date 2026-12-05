@@ -881,6 +881,17 @@ only as the same hole (below); anything else said there leaves it carried. A hol
 brought back by an older run that confirmed it, unless a run newer still
 showed it again. A hole once confirmed is run again, carried with why, or
 shown shut by a green run: it never leaves the lineage.
+Earlier attacks are read only from outside the checkout: a report the
+repository carries never decides what is refuted. With devflow as its own
+host an item's runs are in the checkout (`.devflow/runs/`), so each
+attack's report and exploits are also kept in devflow's cache for the
+project, under `attacks/<item>/<run>/`, again after the session's runs
+(`verified`) and each proof, and the item's next attack reads only that
+copy; the gate still reads the run beside the item. An item keeps its
+sixteen newest runs there, and a link or a file past an exploit's size is
+not copied. A cache that would resolve inside the checkout is refused
+before anything is made there: the attack runs, and its answer says
+(`lineage`) that its run is not kept for the next one.
 What the newest earlier attack refuted with a control named (or read in
 the code), and what it carried as refuted, is
 read against the files whose code changed since its head, work not

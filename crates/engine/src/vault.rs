@@ -21,12 +21,17 @@ pub fn home(cache: &Path, checkout: &Path) -> Result<PathBuf, String> {
 /// `folder`, made when missing, as it resolves; refused when that is inside
 /// the checkout: an exploit is never kept in the repository.
 pub fn outside(folder: &Path, checkout: &Path) -> Result<PathBuf, String> {
+    outside_as(folder, checkout, "the vault")
+}
+
+/// [`outside`], the folder told as `what` when it is refused.
+pub(crate) fn outside_as(folder: &Path, checkout: &Path, what: &str) -> Result<PathBuf, String> {
     let tree = checkout
         .canonicalize()
         .unwrap_or_else(|_| checkout.to_path_buf());
     let inside = |real: &Path| {
         Err(format!(
-            "the vault {} is inside the checkout: an exploit is never kept in the repository; set XDG_CACHE_HOME outside it",
+            "{what} {} is inside the checkout: an exploit is never kept in the repository; set XDG_CACHE_HOME outside it",
             real.display()
         ))
     };

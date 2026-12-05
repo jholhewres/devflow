@@ -214,6 +214,7 @@ fn the_attack_keeps_each_hypothesis_and_its_exploits_out_of_the_checkout() {
         flow: None,
         stack: None,
         ledger: None,
+        lineage: None,
     })
     .expect("attacked");
     let report = &done.report;
@@ -529,6 +530,7 @@ fn attacked_with(hypotheses: Value, yaml: &str) -> Value {
         flow: None,
         stack: None,
         ledger: None,
+        lineage: None,
     })
     .expect("attacked");
     assert_eq!(
@@ -916,6 +918,7 @@ fn a_run_past_the_months_budget_is_refused_before_it_starts() {
         flow: None,
         stack: None,
         ledger: None,
+        lineage: None,
     })
     .expect_err("past the month's budget");
     assert!(refused.contains("month budget"), "{refused}");
@@ -975,6 +978,7 @@ fn the_months_budget_never_counts_what_it_cannot_read_as_nothing() {
             flow: None,
             stack: None,
             ledger: None,
+            lineage: None,
         })
     };
     let capped = parsed("version: 1\nstages:\n  attack:\n    run: sensitive\n    budget: { run_usd: 3, month_usd: 40 }\n");
@@ -1100,6 +1104,7 @@ fn the_attack_reads_the_threat_model_and_keeps_what_it_refuted_refuted() {
             flow: None,
             stack: None,
             ledger: None,
+            lineage: None,
         })
     };
     let done = attack_at(0).expect("attacked");
@@ -1223,6 +1228,7 @@ fn a_regression_class_goes_to_every_attack_and_a_proposed_case_waits_for_a_perso
         flow: None,
         stack: None,
         ledger: None,
+        lineage: None,
     })
     .expect("attacked");
     let prompt = std::fs::read_to_string(bin.join("prompt.txt")).expect("prompt");
@@ -1317,6 +1323,7 @@ fn a_scanner_finding_is_called_reachable_or_not_and_the_reachable_stand_apart() 
         flow: None,
         stack: None,
         ledger: None,
+        lineage: None,
     })
     .expect("attacked");
     let prompt = std::fs::read_to_string(bin.join("prompt.txt")).expect("prompt");
@@ -1403,6 +1410,7 @@ fn the_attacks_packet_reads_criteria_under_the_projects_headings() {
         flow: None,
         stack: None,
         ledger: None,
+        lineage: None,
     })
     .expect("attacked");
     let packet = std::fs::read_to_string(std::path::Path::new(&done.folder).join(attack::PACKET))
@@ -1505,6 +1513,7 @@ fn declared_attackers_are_consolidated_and_a_failed_one_is_not_replaced() {
         flow: None,
         stack: None,
         ledger: None,
+        lineage: None,
     })
     .expect("attacked");
     let hypotheses = done.report["hypotheses"].as_array().expect("hypotheses");
@@ -1635,6 +1644,7 @@ fn an_attack_on_a_flow_reads_both_sides_and_names_each_sides_fix() {
         flow: Some(&flowed),
         stack: None,
         ledger: None,
+        lineage: None,
     })
     .expect("attacked");
     let prompt = std::fs::read_to_string(bin.join("prompt.txt")).expect("prompt");

@@ -276,6 +276,7 @@ fn an_exploit_that_wants_a_target_runs_against_the_stack() {
         flow: None,
         stack: Some(&up),
         ledger: None,
+        lineage: None,
     })
     .expect("attacked");
     let one = &done.report["hypotheses"][0];
