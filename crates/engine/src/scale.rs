@@ -254,10 +254,11 @@ pub const SINKS: &[(&str, &[&str])] = &[
 
 /// The kinds told by a word of a name rather than a call: `cookie` in
 /// `getCookie` or `$_COOKIE`, never in `tokenizer`. These words are common,
-/// so they are read only in code: a string or a comment that says them is
-/// prose, and a log line about a token reaches nothing. `session` is left
-/// out: a database's, a model's or an agent's session outnumber a login's,
-/// whose cookie still says `cookie`.
+/// so they are read only in code: a comment, or a string with a space in
+/// it, that says them is prose, and a log line about a token reaches
+/// nothing; a string with none is a key, as a header's name is. `session`
+/// is left out: a database's, a model's or an agent's session outnumber a
+/// login's, whose cookie still says `cookie`.
 pub const SINK_WORDS: &[(&str, &[&str])] = &[
     (
         "crypto",
@@ -382,24 +383,32 @@ fn sink_kind(line: &str) -> Option<&'static str> {
         .map(|(kind, _)| *kind)
 }
 
-/// A line's code up to a comment that ends it: as written, and with each
-/// string's text blanked, for the words only code may say.
+/// A line's code up to a comment that ends it: as written, and with the
+/// text of each string that holds a space blanked, for the words only code
+/// may say. A string with no space is a key (`"Authorization"`,
+/// `"API_TOKEN"`) and stays; one left open at the line's end is prose.
 fn code_of(line: &str) -> (String, String) {
     let chars: Vec<char> = line.chars().collect();
     let (mut code, mut bare) = (String::new(), String::new());
-    let mut quote: Option<char> = None;
+    // The open string's quote and its text so far.
+    let mut open: Option<(char, String)> = None;
     let mut escaped = false;
     for (at, &ch) in chars.iter().enumerate() {
-        if let Some(open) = quote {
+        if let Some((quote, text)) = &mut open {
             code.push(ch);
-            bare.push(' ');
             if escaped {
                 escaped = false;
             } else if ch == '\\' {
                 escaped = true;
-            } else if ch == open {
-                quote = None;
+            } else if ch == *quote {
+                if !text.chars().any(char::is_whitespace) {
+                    bare.push_str(text);
+                }
+                bare.push(' ');
+                open = None;
+                continue;
             }
+            text.push(ch);
             continue;
         }
         let rest: String = chars[at..].iter().take(4).collect();
@@ -412,7 +421,7 @@ fn code_of(line: &str) -> (String, String) {
             break;
         }
         if matches!(ch, '"' | '\'' | '`') {
-            quote = Some(ch);
+            open = Some((ch, String::new()));
             bare.push(' ');
         } else {
             bare.push(ch);

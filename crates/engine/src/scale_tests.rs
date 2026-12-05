@@ -247,6 +247,26 @@ fn a_cookie_read_or_a_password_compared_reaches_auth_and_prose_about_a_token_doe
 }
 
 #[test]
+fn a_header_or_a_variable_named_in_a_string_reaches_auth_and_a_sentence_in_one_does_not() {
+    for line in [
+        "+\tgiven := r.Header.Get(\"Authorization\")",
+        "+\tkey := os.Getenv(\"API_TOKEN\")",
+        "+    csrf = request.headers['X-CSRF-Token']",
+    ] {
+        let diff = hunk("handlers/user.go", &[line]);
+        assert_eq!(sink_in(&diff).map(|sink| sink.kind), Some("auth"), "{line}");
+    }
+    for line in [
+        "+\tlog.Printf(\"no Authorization header on %s\", name)",
+        "+\tname := r.Header.Get(\"X-Request-Id\")",
+        "+\tmsg := \"tokens left: \" + left",
+    ] {
+        let diff = hunk("handlers/user.go", &[line]);
+        assert_eq!(sink_in(&diff), None, "{line}");
+    }
+}
+
+#[test]
 fn a_line_that_looks_like_a_header_does_not_move_the_reported_file() {
     // Added lines that read `++ b/docs/notes.md` and `-- a/x` look like a
     // header pair; inside the hunk they are lines of the same Go file.

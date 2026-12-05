@@ -35,10 +35,11 @@ an attacker sends and what happens.
   kind, the file and the line, never the code. It is a heuristic and says
   so: call and module names (`exec.Command`, `subprocess.`, `innerHTML`)
   found where a name starts and ends, and the credential and cipher words
-  only as words of a name in code (`getCookie`, not `tokenizer`, nor a
-  string or a comment). Removed lines, context lines, comment lines and
-  lines of a `.md`, `.txt` or `.rst` file never count.
-  `review.scale.sinks: false` goes back to names and size alone.
+  only as words of a name in code (`getCookie` or `"Authorization"`, not
+  `tokenizer`, nor a sentence in a string or a comment). Removed lines,
+  context lines, comment lines and lines of a `.md`, `.txt` or `.rst` file
+  never count. `review.scale.sinks: false` goes back to names and size
+  alone.
 - **What it may do:** read files. It changes nothing and runs nothing (see
   "What a headless reader may do").
 - **What holds the item:** a finding whose severity is in `review.block_on`
