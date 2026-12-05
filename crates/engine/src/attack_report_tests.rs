@@ -530,6 +530,7 @@ fn a_red_run_not_as_its_exploit_said_is_told_without_the_exploits_words() {
         env_error: None,
         as_said: Some(false),
         duration_ms: 1,
+        printed: crate::sandbox::Printed::default(),
     };
     let ended = crate::attack::ended_of(&another_way);
     assert_eq!(ended.result, "not_run", "{}", ended.why);

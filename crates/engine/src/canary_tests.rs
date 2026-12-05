@@ -239,6 +239,7 @@ fn ran_of(outcome: Outcome, exit: Option<i32>, said: &str, test: &str) -> Ran {
         env_error,
         as_said,
         duration_ms: 1,
+        printed: crate::sandbox::Printed::of(said),
     }
 }
 

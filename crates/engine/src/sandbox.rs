@@ -136,6 +136,50 @@ pub struct Ran {
     /// another way.
     pub as_said: Option<bool>,
     pub duration_ms: u64,
+    /// All it printed, for words looked for after the run: the words an
+    /// attacker writes once it was shown the end of this run must not be
+    /// any it printed, above that end too.
+    pub printed: Printed,
+}
+
+/// The most of what a run printed kept to look words up in, in bytes.
+const MOST_PRINTED: usize = 1 << 20;
+
+/// All a run printed, as words are looked up in it once it ended: each
+/// distinct line once, lowercased, up to [`MOST_PRINTED`] bytes. Past that
+/// it is `cut`, and any words may be in what was not kept.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Printed {
+    lines: std::collections::BTreeSet<String>,
+    cut: bool,
+}
+
+impl Printed {
+    /// What `said` printed, kept to look words up in.
+    pub fn of(said: &str) -> Printed {
+        let mut printed = Printed::default();
+        let mut size = 0;
+        for line in said.lines() {
+            let line = line.trim().to_lowercase();
+            if line.is_empty() || printed.lines.contains(&line) {
+                continue;
+            }
+            size += line.len();
+            if size > MOST_PRINTED {
+                printed.cut = true;
+                break;
+            }
+            printed.lines.insert(line);
+        }
+        printed
+    }
+
+    /// Whether the run may have printed `words`: within one of its lines,
+    /// in any case; any words at all when what it printed was cut.
+    pub fn holds(&self, words: &str) -> bool {
+        let words = words.trim().to_lowercase();
+        self.cut || self.lines.iter().any(|line| line.contains(&words))
+    }
 }
 
 /// The sandbox `choice` asks for, found on `path`, or why there is none.
@@ -1164,6 +1208,7 @@ pub fn run_saying(
         env_error: None,
         as_said: None,
         duration_ms: began.elapsed().as_millis() as u64,
+        printed: Printed::default(),
     };
     let mut child = match child.spawn() {
         Ok(child) => child,
@@ -1215,6 +1260,7 @@ pub fn run_saying(
         env_error,
         as_said,
         duration_ms: began.elapsed().as_millis() as u64,
+        printed: Printed::of(&said),
     }
 }
 

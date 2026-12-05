@@ -287,10 +287,13 @@ reads no status from it. The attacker answers each one way of three:
   there. The new exploit is read as the first was (its path inside the
   repository, its `fails_with`), takes its place and runs again. The
   attacker has now seen a run, so its words are held to more: it keeps the
-  first's, or says a marker of its own with the code changed. Words the
-  first run already printed, none at all, or new words on the same code are
-  refused, since they would make the failure already seen the proof. The
-  hypothesis says `round: 2` and keeps the first try under `tries`: how its
+  first's, when its new code's own assertion says them, or says a marker of
+  its own with the code changed. Words the first run already printed (all
+  of it, not only the end shown), words another run shown in the same turn
+  printed, none at all, or new words on the same code are refused, since
+  they would make a failure already seen the proof. A variant keeps its
+  hole's words by the same rule. The hypothesis says `round: 2` and keeps
+  the first try under `tries`: how its
   run ended, and its code in the run's `exploits/<id>.try-1/`. The next
   attack runs again the one that stands.
 - **name the control that stops it**, for an exploit whose run ended green:

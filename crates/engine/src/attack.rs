@@ -58,7 +58,7 @@ devflow's causes: hand-kept-blocklist (a list kept by hand: of addresses, elemen
 pub const ASK_AGAIN: &str = "## Answer once more\n\
 devflow ran your exploits in its sandbox. Answer for the hypotheses listed above, and no other.\n\
 Under \"What the sandbox showed\", the runs confirmed none of those listed. For each of them, answer one of:\n\
-1. Rewrite its exploit, when its run shows the test was wrong and the hole may still be there (it failed before its assertion, never printed its `fails_with`, did not build, matched no test of the runner, or passed for a reason that is not a control): the same `id`, `status` `tried`, the whole new `exploit`, and in `reason` what the new test shows. Its `fails_with` is its first's, or a marker of your own that no run above printed, with the code changed: words a run above printed, or none, are not taken. It is run once more, and you are not asked again.\n\
+1. Rewrite its exploit, when its run shows the test was wrong and the hole may still be there (it failed before its assertion, never printed its `fails_with`, did not build, matched no test of the runner, or passed for a reason that is not a control): the same `id`, `status` `tried`, the whole new `exploit`, and in `reason` what the new test shows. Its `fails_with` is its first's, said by its own assertion in its code, or a marker of your own that no run above printed, above the end shown too, with the code changed: words a run above printed, or none, are not taken. It is run once more, and you are not asked again.\n\
 2. Name the control that stops it, when its run passed and the code shows the hole is not there: the same `id`, `status` `refuted`, in `control` the file of the control that stops it, and why in `reason`. Only a run refutes: a control named for a run that did not pass is not taken, and a refutation that names no control changes nothing.\n\
 3. Leave it, when neither can be said: the same `id`, `status` `not_run`, and why in `reason`.\n\
 Under \"Confirmed by the sandbox\", each hole listed is there: its exploit failed as it said. For each, look for the same cause at the same kind of place elsewhere in the repository, outside the diff: grep for the same call, the same list, the same pattern. For each variant you find, write a new hypothesis with its exploit, as in the first round: `variant_of` the id of the hole listed, an `id` of your own, its own `title`, `class`, `file` and `line` at HEAD, its `severity`, the same `cause`, `status` `tried`, and its `exploit`, whose `fails_with` is a marker of its own. At most 10 variants are taken in a run; one with no exploit, of a hole not listed as confirmed, at a place a hypothesis already holds, or whose exploit is its hole's own is not taken. It runs in the sandbox like any exploit, and you are not asked again. Finding none is an answer: say nothing of it.\n\
@@ -1545,6 +1545,7 @@ fn proven(
     stamp: &str,
     hypotheses: &mut [Value],
     warm: &mut Option<sandbox::Tree>,
+    printed: &mut PrintedBy,
 ) -> u64 {
     let tried: Vec<usize> = (0..hypotheses.len())
         .filter(|at| {
@@ -1603,11 +1604,19 @@ fn proven(
                 json!({ "result": "not_run", "reason": "its call was cancelled" });
             continue;
         }
-        timing += runner.run(&mut hypotheses[at]);
+        let (took, said) = runner.run(&mut hypotheses[at]);
+        timing += took;
+        if let Some(id) = hypotheses[at]["id"].as_str() {
+            printed.insert(id.to_owned(), said);
+        }
         crate::call::progress("an exploit ran in the sandbox");
     }
     timing
 }
+
+/// All each exploit's run printed this attack, by its hypothesis's id: what
+/// an attacker shown the end of a run may not take as words of its own.
+type PrintedBy = std::collections::BTreeMap<String, sandbox::Printed>;
 
 /// The command that runs one exploit, the sandbox it runs in, and the one
 /// an exploit of the stack runs in: on the stack's internal network, where
@@ -1650,8 +1659,9 @@ struct Exploits<'a> {
 
 impl Exploits<'_> {
     /// One hypothesis's exploit run, and what it showed kept on it; the
-    /// time its runs past the first took, for a proof by time.
-    fn run(&self, one: &mut Value) -> u64 {
+    /// time its runs past the first took, for a proof by time, and all its
+    /// last run printed.
+    fn run(&self, one: &mut Value) -> (u64, sandbox::Printed) {
         let id = plain_id(one["id"].as_str().unwrap_or("h"));
         let said = |key: &str| one["exploit"][key].as_str().unwrap_or_default().to_owned();
         let (exploit_at, test, code) = (said("path"), said("test"), said("code"));
@@ -1662,13 +1672,13 @@ impl Exploits<'_> {
             Ok(tree) => tree,
             Err(why) => {
                 one["ran"] = json!({ "result": "not_run", "reason": why });
-                return 0;
+                return (0, sandbox::Printed::default());
             }
         };
         tree.warm = self.warm.clone();
         if let Err(why) = sandbox::place(&tree.at, &exploit_at, &code) {
             one["ran"] = json!({ "result": "not_run", "reason": why });
-            return 0;
+            return (0, sandbox::Printed::default());
         }
         let on_stack = on_stack(given.stack.map(|stack| stack.targets.as_slice()), one);
         let sandbox = if on_stack { &self.stacked } else { &self.found };
@@ -1723,7 +1733,7 @@ impl Exploits<'_> {
                 one["verified"]["stack"] = json!(true);
             }
         }
-        took.iter().skip(1).sum()
+        (took.iter().skip(1).sum(), ran.printed)
     }
 }
 
@@ -2625,9 +2635,32 @@ impl ReviewAgent for Capped {
     }
 }
 
+/// What an attacker's headless turn is run with: the checkout it reads,
+/// how its CLI is reached, how long it may take, and how what it says is
+/// redacted. An attack's turns and a proof's bypass turn share it.
+#[derive(Clone, Copy)]
+struct Asking<'a> {
+    root: &'a Path,
+    reach: Reach<'a>,
+    budget: Duration,
+    redact: &'a (dyn Fn(&str) -> String + Sync),
+}
+
+impl<'a> Given<'a> {
+    /// What this attack's turns are run with.
+    fn asking(&self) -> Asking<'a> {
+        Asking {
+            root: self.root,
+            reach: self.reach,
+            budget: self.budget,
+            redact: self.redact,
+        }
+    }
+}
+
 /// The attacker's one headless turn, held to the run's budget.
 fn turn(
-    given: &Given,
+    given: &Asking,
     agent: Agent,
     model: Option<&str>,
     prompt: &str,
@@ -3104,7 +3137,7 @@ fn who_of(agent: Agent, model: Option<&str>) -> String {
 /// it. A turn that refused or failed is final: nothing is asked in its
 /// place.
 fn turn_read(
-    given: &Given,
+    given: &Asking,
     path: &Path,
     raw: &str,
     outcome: Option<Result<crate::agents::Reviewed, String>>,
@@ -3183,7 +3216,7 @@ fn answers_of(
             "cap_hit": false, "turns": 1,
         });
         let raw = format!("raw-attack-{}.txt", answers.attackers.len() + 1);
-        let (how, answer) = turn_read(given, path, &raw, outcome, share, &read_answer)?;
+        let (how, answer) = turn_read(&given.asking(), path, &raw, outcome, share, &read_answer)?;
         for (key, value) in how.as_object().into_iter().flatten() {
             ran[key.as_str()] = value.clone();
         }
@@ -3429,13 +3462,22 @@ struct Taken {
 /// `shown`: only those are answered, and nothing of one changes but its
 /// exploit, or its control and why. A new hypothesis is taken only as a
 /// variant of a hole it had `confirmed` ([`variant_read`]).
-fn second_answer_taken(shown: &[Value], confirmed: &[Value], answer: &Value) -> Taken {
+fn second_answer_taken(
+    shown: &[Value],
+    confirmed: &[Value],
+    answer: &Value,
+    printed: &[(String, sandbox::Printed)],
+) -> Taken {
+    let seen = Seen {
+        runs: shown.iter().chain(confirmed).collect(),
+        printed,
+    };
     let mut taken = Taken::default();
     let mut answered: Vec<String> = Vec::new();
     let list = answer["hypotheses"].as_array().cloned().unwrap_or_default();
     for (at, one) in list.iter().take(MOST_HYPOTHESES).enumerate() {
         if !text(one, "variant_of").is_empty() {
-            match variant_read(confirmed, one, at) {
+            match variant_read(confirmed, one, at, &seen) {
                 Ok(variant) => taken.variants.push(variant),
                 Err(why) => taken.dropped.push(why),
             }
@@ -3455,7 +3497,7 @@ fn second_answer_taken(shown: &[Value], confirmed: &[Value], answer: &Value) -> 
             continue;
         }
         answered.push(id.clone());
-        match said_again(first, one, at) {
+        match said_again(first, one, at, &seen) {
             Ok(Some(again)) => taken.said.push((id, again)),
             Ok(None) => {}
             Err(why) => taken.dropped.push(format!("{id}: {why}")),
@@ -3473,7 +3515,7 @@ const ONLY_A_RUN_REFUTES: &str = "names a control for an exploit whose run did n
 /// and words are held to the same rules, with only its status, reason,
 /// control and exploit its own to say. A control is named only for an
 /// exploit the sandbox ran green: the answer itself refutes nothing.
-fn said_again(first: &Value, one: &Value, at: usize) -> Result<Option<Again>, String> {
+fn said_again(first: &Value, one: &Value, at: usize, seen: &Seen) -> Result<Option<Again>, String> {
     if one["status"] == "not_run" {
         return Ok(None);
     }
@@ -3490,7 +3532,7 @@ fn said_again(first: &Value, one: &Value, at: usize) -> Result<Option<Again>, St
         // The very exploit it was shown is nothing to run again.
         Some("tried") if kept["exploit"] == first["exploit"] => None,
         Some("tried") => {
-            words_of_its_own(first, &kept["exploit"])?;
+            words_of_its_own(first, &kept["exploit"], seen)?;
             Some(Again::Rewritten {
                 exploit: kept["exploit"].clone(),
                 reason,
@@ -3514,7 +3556,7 @@ fn said_again(first: &Value, one: &Value, at: usize) -> Result<Option<Again>, St
 /// and its exploit's path in the repository, its words held as a rewritten
 /// exploit's are ([`words_of_its_own`]), since its attacker saw its hole's
 /// run. It keeps its hole's cause and names it in `variant_of`; or why not.
-fn variant_read(confirmed: &[Value], one: &Value, at: usize) -> Result<Value, String> {
+fn variant_read(confirmed: &[Value], one: &Value, at: usize, seen: &Seen) -> Result<Value, String> {
     let of = plain_id(&text(one, "variant_of"));
     let Some(hole) = confirmed.iter().find(|hole| hole["id"] == of.as_str()) else {
         return Err(format!(
@@ -3533,7 +3575,7 @@ fn variant_read(confirmed: &[Value], one: &Value, at: usize) -> Result<Value, St
             "`hypotheses.{at}`'s exploit is its parent's, {of}'s own: it shows that hole, not one elsewhere"
         ));
     }
-    words_of_its_own(hole, &kept["exploit"])
+    words_of_its_own(hole, &kept["exploit"], seen)
         .map_err(|why| format!("`hypotheses.{at}`, a variant of {of}: {why}"))?;
     if hole["cause"].is_string() {
         kept["cause"] = hole["cause"].clone();
@@ -3603,24 +3645,56 @@ pub fn outside_diff(hypothesis: &Value) -> bool {
     hypothesis["outside_diff"] == true
 }
 
+/// What an attacker was shown in the prompt it answers: the runs listed in
+/// it, and all each of them printed, above the end it was shown too.
+struct Seen<'a> {
+    runs: Vec<&'a Value>,
+    /// All each run printed, by its hypothesis's id.
+    printed: &'a [(String, sandbox::Printed)],
+}
+
 /// Whether a rewritten `exploit`'s `fails_with` can still tell its own
 /// assertion from any other failure, or why not. Its attacker has now seen
 /// what the `first` run printed, so the words are held to more than a
 /// first exploit's: it says some, since its test's name alone would confirm
 /// it on the failure already seen; new ones are not in what that run
 /// printed; and they change only with the code, which else runs as it did.
-fn words_of_its_own(first: &Value, exploit: &Value) -> Result<(), String> {
+fn words_of_its_own(first: &Value, exploit: &Value, seen: &Seen) -> Result<(), String> {
     let words = text(exploit, "fails_with");
     if words.is_empty() {
         return Err("its rewritten exploit says no `fails_with` that tells its assertion from another failure: its test's name alone proves nothing once a run was seen".to_owned());
     }
+    // Its first's words are its own assertion's marker only where its code
+    // says them: else only the code under test could print them.
     if words == text(&first["exploit"], "fails_with") {
-        return Ok(());
+        return match text(exploit, "code").contains(&words) {
+            true => Ok(()),
+            false => Err("its rewritten exploit keeps its first's `fails_with`, and its code never says them: only what the code under test prints could, which marks no hole".to_owned()),
+        };
     }
-    let seen = words.to_lowercase();
-    let printed = |key: &str| text(&first["ran"], key).to_lowercase().contains(&seen);
-    if printed("tail") || printed("env_error") {
+    let first_id = text(first, "id");
+    let printed_by = |one: &Value| {
+        let id = text(one, "id");
+        let lowered = words.to_lowercase();
+        let in_its_json = ["tail", "env_error"]
+            .iter()
+            .any(|key| text(&one["ran"], key).to_lowercase().contains(&lowered));
+        in_its_json
+            || seen
+                .printed
+                .iter()
+                .any(|(of, printed)| *of == id && printed.holds(&words))
+    };
+    if printed_by(first) {
         return Err("its rewritten exploit's `fails_with` is words its first run already printed: they mark that run's failure, not the hole".to_owned());
+    }
+    let another = seen.runs.iter().any(|one| printed_by(one))
+        || seen
+            .printed
+            .iter()
+            .any(|(of, printed)| *of != first_id && printed.holds(&words));
+    if another {
+        return Err("its rewritten exploit's `fails_with` is words another run shown in this turn printed: they mark that run's failure, not the hole".to_owned());
     }
     if exploit["code"] == first["exploit"]["code"] {
         return Err("its rewritten exploit changes its words and not its code: the same test proves no more than its first run did".to_owned());
@@ -3714,6 +3788,9 @@ struct SecondTurn {
     shown: Vec<Value>,
     /// The holes of its own the sandbox confirmed, to hunt elsewhere.
     confirmed: Vec<Value>,
+    /// All the runs of `shown` and `confirmed` printed, by id: none of it
+    /// is words of its own for what it writes in this turn.
+    printed: Vec<(String, sandbox::Printed)>,
     prompt: String,
     /// What its first turn left of its share, in cents.
     cap: Option<u64>,
@@ -3732,6 +3809,7 @@ fn second_turns(
     wrote: &[(String, Vec<Value>)],
     hypotheses: &[Value],
     attackers: &mut [Value],
+    printed: &PrintedBy,
 ) -> Vec<SecondTurn> {
     let Ok(persona) = turns.persona else {
         return Vec::new();
@@ -3762,11 +3840,20 @@ fn second_turns(
             attackers[at]["feedback"] = json!({ "result": "not_run", "reason": NOTHING_LEFT });
             continue;
         }
+        let printed = shown
+            .iter()
+            .chain(&confirmed)
+            .filter_map(|one| {
+                let id = one["id"].as_str()?;
+                Some((id.to_owned(), printed.get(id)?.clone()))
+            })
+            .collect();
         asked.push(SecondTurn {
             at,
             prompt: prompt_again(persona, turns.packet, agent.word(), &shown, &confirmed),
             shown,
             confirmed,
+            printed,
             cap,
         });
     }
@@ -3813,17 +3900,17 @@ fn fed_back(
     wrote: &[(String, Vec<Value>)],
     hypotheses: &mut Vec<Value>,
     attackers: &mut [Value],
-    warm: &mut Option<sandbox::Tree>,
+    (warm, printed): (&mut Option<sandbox::Tree>, &PrintedBy),
 ) -> Result<(Value, u64), String> {
     let asked = if given.config.stages.attack.feeds_back() && !crate::call::cancelled() {
-        second_turns(turns, wrote, hypotheses, attackers)
+        second_turns(turns, wrote, hypotheses, attackers, printed)
     } else {
         Vec::new()
     };
     let one = |second: &SecondTurn| {
         let (agent, model) = &turns.declared[second.at];
         turn(
-            given,
+            &given.asking(),
             *agent,
             model.as_deref(),
             &second.prompt,
@@ -3844,8 +3931,14 @@ fn fed_back(
     let (mut hunted, mut found) = (0, Vec::new());
     for (second, outcome) in asked.iter().zip(outcomes) {
         let raw = format!("raw-attack-{}-again.txt", second.at + 1);
-        let (mut ran, answer) =
-            turn_read(given, turns.path, &raw, outcome, second.cap, &read_again)?;
+        let (mut ran, answer) = turn_read(
+            &given.asking(),
+            turns.path,
+            &raw,
+            outcome,
+            second.cap,
+            &read_again,
+        )?;
         shown += second.shown.len();
         hunted += second.confirmed.len();
         ran["asked"] = json!(second.shown.len());
@@ -3853,7 +3946,8 @@ fn fed_back(
             ran["hunted"] = json!(second.confirmed.len());
         }
         if let Some(answer) = answer {
-            let mut taken = second_answer_taken(&second.shown, &second.confirmed, &answer);
+            let mut taken =
+                second_answer_taken(&second.shown, &second.confirmed, &answer, &second.printed);
             let (ids, named) = second_answer_kept(hypotheses, &taken, &at_head);
             rewrote.extend(ids);
             controls += named;
@@ -3894,7 +3988,7 @@ fn fed_back(
         .iter()
         .map(|at| std::mem::take(&mut hypotheses[*at]))
         .collect();
-    let timing = proven(given, turns.stamp, &mut again, warm);
+    let timing = proven(given, turns.stamp, &mut again, warm, &mut PrintedBy::new());
     for (at, one) in places.into_iter().zip(again) {
         hypotheses[at] = one;
     }
@@ -4017,7 +4111,7 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
     let one = |(agent, model): &(Agent, Option<String>)| {
         let persona = persona.clone()?;
         turn(
-            given,
+            &given.asking(),
             *agent,
             model.as_deref(),
             &prompt_with(
@@ -4041,7 +4135,7 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
     let (outcomes, attackers_ms, rerun) = std::thread::scope(|scope| {
         let rerun = scope.spawn(|| {
             let at = std::time::Instant::now();
-            let timing = proven(given, &stamp, &mut again, &mut warm);
+            let timing = proven(given, &stamp, &mut again, &mut warm, &mut PrintedBy::new());
             (millis(at), timing)
         });
         let at = std::time::Instant::now();
@@ -4080,7 +4174,8 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
         crate::git::has_file_at(given.root, given.git.head, file)
     });
     let proved_at = std::time::Instant::now();
-    let proof_timing_ms = proven(given, &stamp, &mut hypotheses, &mut warm);
+    let mut printed = PrintedBy::new();
+    let proof_timing_ms = proven(given, &stamp, &mut hypotheses, &mut warm, &mut printed);
     let proof_ms = millis(proved_at);
     // Each attacker answers once more to what the sandbox showed of its
     // exploits, and what it rewrote runs again.
@@ -4101,7 +4196,7 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
         &wrote,
         &mut hypotheses,
         &mut answers.attackers,
-        &mut warm,
+        (&mut warm, &printed),
     )?;
     let feedback_ms = millis(fed_back_at);
     let run_again = again.len();
