@@ -477,15 +477,18 @@ keeps none, and so does one a step of which left the run (refuted before,
 or taken in by a hole run again); each says why in `chain_dropped`, in
 devflow's words. Only a first answer names a chain: a variant of the
 second turn, a bypass, or a chain run again in a later run (its steps
-were that run's ids) carries none.
+were that run's ids) carries none; one run again is still a chain, said
+by `again.was_chain`.
 
 A chain is confirmed only by its own exploit's run, never by its steps':
 steps confirmed leave it as it ran, and a chain whose own exploit ran red
 as it said stays confirmed though its steps were refuted since. Its
-severity holds the item as any hypothesis's does. Another attacker's hole
-at its place, or a hole run again there, never takes it in, and two
-attackers' chains at one place are one, the one that stands naming its
-own steps. attack.json keeps `chain` on the hypothesis; attack-report.json
+severity holds the item as any hypothesis's does. A chain and a hole are
+never one hole, however near: another attacker's hole at its place, a
+hole run again or carried there never takes it in, nor does it take in
+any of them or a variant there, and a chain run again beside its last
+step stays apart at its own severity. Two attackers' chains at one place
+are one, the one that stands naming its own steps. attack.json keeps `chain` on the hypothesis; attack-report.json
 gives each hypothesis its `chain` and `chain_dropped` and lists `chains`
 (each one's id, severity and status, and each step's id, class, file and
 line), and the markdown gives each one line under "Chains".

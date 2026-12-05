@@ -786,10 +786,14 @@ pub fn open_before(runs: &crate::runs::Runs, card: &str, root: &Path, head: &str
             // older one kept its exploit. One of a hole already kept is
             // taken in, so what each took in is never lost: the one it is
             // by its title or exploit first, else one at its place that
-            // leaves no confirmed exploit unrun ([`held_apart`]).
+            // leaves no confirmed exploit unrun ([`held_apart`]). A chain
+            // and a hole are never one ([`same_hole`]).
             let at = again
                 .iter()
-                .position(|had| same_hypothesis(had, &found) || same_exploit(had, &found))
+                .position(|had| {
+                    chained(had) == chained(&found)
+                        && (same_hypothesis(had, &found) || same_exploit(had, &found))
+                })
                 .or_else(|| {
                     again
                         .iter()
@@ -994,7 +998,8 @@ fn not_named(not_run: &[Value], named: &[&Value], item: &str) -> Vec<Value> {
 
 /// Each carried hole an attacker's exploit confirmed again taken in by its
 /// hypothesis, which now shows it, with `again` naming the run that showed
-/// it; the rest stay carried, whatever else was said at their place.
+/// it; the rest stay carried, whatever else was said at their place. A chain
+/// takes in no hole, and a hole no chain ([`same_hole`]).
 fn carried_taken_in(hypotheses: &mut [Value], carried: Vec<Value>) -> Vec<Value> {
     let mut kept = Vec::new();
     for one in carried {
@@ -1118,9 +1123,11 @@ fn merge_into(kept: &mut Value, gone: &Value) {
 /// one family of class at one place (five lines apart at most, as
 /// attackers' are merged: `tls` and `ssl` are one, `crypto` and `tls` on
 /// one line), or one exploit, by its path and test or by its code. Attackers
-/// of different runs name one hole their own way.
+/// of different runs name one hole their own way. A chain and a hole are
+/// never one ([`chained`]): a chain at its last step's place is the path.
 fn same_hole(one: &Value, other: &Value) -> bool {
-    same_hypothesis(one, other) || same_place(one, other) || same_exploit(one, other)
+    chained(one) == chained(other)
+        && (same_hypothesis(one, other) || same_place(one, other) || same_exploit(one, other))
 }
 
 /// The code of a hypothesis's exploit, when it carries it.
@@ -1233,6 +1240,10 @@ fn left_open(one: &Value, run_folder: &Path, label: &str, run: &str) -> Option<V
         "again": { "item": label, "run": run, "id": one["id"], "was": one["status"] },
         "last_ran": run,
     });
+    // A chain comes back a chain, without the ids of the run that kept it.
+    if chained(one) {
+        found["again"]["was_chain"] = json!(true);
+    }
     for key in ["near", "cause", "root", "impact", "fix", "class_said"] {
         if one[key].is_string() {
             found[key] = one[key].clone();
@@ -1578,7 +1589,8 @@ fn chain_of(
     let Some(steps) = chain.as_array() else {
         return Some(Err(CHAIN_DROPPED[0]));
     };
-    if steps.len() > MOST_STEPS {
+    // A step named twice is one step: the count is of those it names.
+    if steps.len() > MOST_HYPOTHESES {
         return Some(Err(CHAIN_DROPPED[1]));
     }
     let mut named: Vec<String> = Vec::new();
@@ -1597,10 +1609,10 @@ fn chain_of(
             named.push(id.clone());
         }
     }
-    Some(if named.len() < 2 {
-        Err(CHAIN_DROPPED[1])
-    } else {
+    Some(if (2..=MOST_STEPS).contains(&named.len()) {
         Ok(named)
+    } else {
+        Err(CHAIN_DROPPED[1])
     })
 }
 
@@ -2961,9 +2973,10 @@ pub fn consolidated(found: Vec<(String, Vec<Value>)>) -> Vec<Value> {
 }
 
 /// Whether a hypothesis is a chain: holes that together reach what none
-/// does alone, confirmed only by its own exploit.
+/// does alone, confirmed only by its own exploit. One run again keeps no
+/// steps, whose ids were its run's, but is still a chain (`was_chain`).
 fn chained(one: &Value) -> bool {
-    one["chain"].is_array()
+    one["chain"].is_array() || one["again"]["was_chain"] == true
 }
 
 /// [`consolidated`] before it numbers them: each keeps the id its attacker
@@ -3374,6 +3387,7 @@ fn timing_taken_in(hypotheses: &mut [Value], again: Vec<Value>) -> Vec<Value> {
                     own["status"] == "confirmed"
                         && !outside_diff(own)
                         && own["exploit"]["timing"] != true
+                        && chained(own) == chained(&one)
                         && same_hypothesis(own, &one)
                 })
             })
@@ -3633,7 +3647,8 @@ fn hypotheses_of(
     // exploit to show it, as does one proven only by time that the attacker
     // writes again by count ([`timing_taken_in`]). Another variant beside
     // it, with its own exploit, is run ([`variant_apart`]), and so is a
-    // chain: only its own exploit's run confirms it.
+    // chain: only its own exploit's run confirms it. A chain run again takes
+    // in no hole at its place, nor a hole a chain ([`same_hole`]).
     retained(&mut hypotheses, &mut places, |one| {
         match again.iter_mut().find(|had| {
             had["status"] == "confirmed"
@@ -3958,7 +3973,8 @@ const MOST_VARIANTS: usize = 10;
 /// The variants taken into the run's `hypotheses`, numbered after them,
 /// each saying whether its file is outside the diff (`files`): one there
 /// is followed up and never holds the item ([`outside_diff`]). One whose
-/// file is not at HEAD, one at a place a hypothesis of the run holds, and
+/// file is not at HEAD, one at a place a hypothesis of the run holds (a
+/// chain holds none: [`same_hole`]), and
 /// those past [`MOST_VARIANTS`] in the run are dropped. The ids taken, and
 /// why each dropped one was.
 fn variants_in(

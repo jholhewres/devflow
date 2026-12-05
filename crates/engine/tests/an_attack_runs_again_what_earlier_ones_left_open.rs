@@ -1717,3 +1717,64 @@ fn two_holes_carried_past_the_cap_keep_their_place_draft_sarif_and_family() {
     );
     assert_eq!(pool["variants"], json!(["carried-1", "carried-2"]));
 }
+
+/// A chain an earlier run confirmed comes back to be run again as a chain,
+/// apart from its last step at its very place: it keeps its own severity,
+/// and its run confirmed again holds the item at it.
+#[test]
+fn a_chain_run_again_beside_its_last_step_keeps_its_own_severity() {
+    let project = project();
+    let card = "card_1";
+    let hole = |title: &str, class: &str, severity: &str, test: &str| {
+        json!({ "title": title, "class": class, "file": SESSION, "line": 1,
+            "severity": severity, "status": "confirmed", "reason": "red as it said",
+            "exploit": { "path": format!("tests/{test}.sh"), "test": test } })
+    };
+    let mut path = hole(
+        "the two together reach the keys",
+        "authz",
+        "critical",
+        "path",
+    );
+    path["chain"] = json!(["h1", "h2"]);
+    project.earlier(
+        card,
+        &project.first,
+        &[
+            (
+                hole("the query is built from text", "sqli", "low", "first"),
+                "echo 'FAIL first'; exit 1",
+            ),
+            (
+                hole("the role is not checked", "authz", "low", "second"),
+                "echo 'FAIL second'; exit 1",
+            ),
+            (path, "echo 'FAIL path'; exit 1"),
+        ],
+    );
+    let yaml = "version: 1\nstages:\n  attack: { run: sensitive, test: 'sh \"$DEVFLOW_EXPLOIT\"', sandbox: off }\n";
+    let (report, _) = project.attack(card, &project.first, &project.second, yaml, json!([]));
+    let list = report["hypotheses"].as_array().expect("hypotheses");
+    let chain = list
+        .iter()
+        .find(|one| one["severity"] == "critical")
+        .unwrap_or_else(|| panic!("the chain stands apart: {list:#?}"));
+    assert_eq!(list.len(), 3, "{list:#?}");
+    assert_eq!(chain["again"]["was_chain"], true, "{chain:#}");
+    assert!(chain.get("chain").is_none(), "{chain:#}");
+    assert!(chain["merged"].is_null(), "{chain:#}");
+    let folder = project
+        .runs()
+        .home
+        .join(card)
+        .join(report["run"].as_str().expect("run"));
+    let config = config::parse(yaml).expect("config");
+    let verified = attack::verified(
+        &folder,
+        &config,
+        &[json!({ "hypothesis": chain["id"], "result": "confirmed",
+                  "evidence": "red in the session's run" })],
+    )
+    .expect("verified");
+    assert_eq!(verified["verdict"], "request_changes", "{verified:#}");
+}
