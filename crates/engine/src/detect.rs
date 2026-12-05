@@ -234,6 +234,15 @@ impl Files<'_> {
         std::fs::read_to_string(path).ok()
     }
 
+    /// Whether `name` is a file inside the root, whatever its size: a
+    /// lockfile over the read ceiling is still there.
+    fn has(&self, name: &str) -> bool {
+        crate::fsguard::resolve(self.root, name)
+            .ok()
+            .and_then(|path| std::fs::metadata(path).ok())
+            .is_some_and(|meta| meta.is_file())
+    }
+
     fn any(&self, names: &[&str]) -> Option<String> {
         names
             .iter()
@@ -870,7 +879,7 @@ pub fn scanners(root: &Path, path: &std::ffi::OsStr) -> Vec<Scanner> {
 fn scanners_of(files: &Files, path: &std::ffi::OsStr) -> Vec<Scanner> {
     SCANNERS
         .iter()
-        .filter(|known| known.wants.is_none_or(|file| files.read(file).is_some()))
+        .filter(|known| known.wants.is_none_or(|file| files.has(file)))
         .filter(|known| crate::env::found_on(path, known.program.as_ref()).is_some())
         .map(|known| Scanner {
             finds: known.finds,

@@ -499,7 +499,7 @@ fn offered(root: &std::path::Path, bin: &tempfile::TempDir) -> Vec<String> {
 }
 
 /// One not installed is not offered, nor one the project does not call
-/// for: npm audit reads a package-lock.json.
+/// for: npm audit reads a package-lock.json, of any size.
 #[test]
 fn a_scanner_not_on_the_path_is_not_offered() {
     let dir = project(&[("package-lock.json", "{}\n"), ("package.json", "{}\n")]);
@@ -516,6 +516,19 @@ fn a_scanner_not_on_the_path_is_not_offered() {
     );
     let npm = bin(&["npm"]);
     assert_eq!(offered(dir.path(), &npm), ["npm-audit"]);
+    let big = format!(
+        "{{\"lockfileVersion\": 3, \"pad\": \"{}\"}}\n",
+        "x".repeat(2 * 1024 * 1024)
+    );
+    let locked = project(&[
+        ("package-lock.json", big.as_str()),
+        ("package.json", "{}\n"),
+    ]);
+    assert_eq!(
+        offered(locked.path(), &npm),
+        ["npm-audit"],
+        "a package-lock.json over 1 MiB is still there"
+    );
     let unlocked = project(&[("package.json", "{}\n")]);
     assert_eq!(
         offered(unlocked.path(), &npm),
