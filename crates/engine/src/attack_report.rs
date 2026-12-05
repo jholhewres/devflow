@@ -855,6 +855,41 @@ fn agent_of(found_by: &Value) -> Value {
     name_of(&json!(said.split('/').next().unwrap_or_default()))
 }
 
+/// Each attacker as a report shows it: its agent and its lens, by their
+/// words, and how many hypotheses it found (`null` when its turn gave no
+/// answer). Never its model or anything it said.
+fn attackers_shown(report: &Value) -> Vec<Value> {
+    let lenses: Vec<&str> = crate::config::Lens::ALL
+        .iter()
+        .map(|lens| lens.word())
+        .collect();
+    report["attackers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|one| {
+            json!({
+                "agent": name_of(&one["agent"]), "lens": one_of(&one["lens"], &lenses),
+                "found": one["found"].as_u64(),
+            })
+        })
+        .collect()
+}
+
+/// Each attacker as one phrase of the markdown's line: its agent, its lens,
+/// and what it found.
+fn attacker_said(one: &Value) -> String {
+    let lens = match one["lens"].as_str() {
+        Some(lens) => format!(" through the {lens} lens"),
+        None => String::new(),
+    };
+    let found = match one["found"].as_u64() {
+        Some(found) => format!("found {found}"),
+        None => "gave no answer".to_owned(),
+    };
+    format!("{}{lens} {found}", cell(&one["agent"]))
+}
+
 /// What a hypothesis took in, as a report shows each, said once: one an
 /// earlier run kept by its id and run there, its item and how it had ended;
 /// an attacker's own by the id its attacker gave it (`said_as`), who that
@@ -1303,6 +1338,7 @@ pub fn json_of(report: &Value, known: &Known) -> Value {
         "mode": report["mode"], "verdict": report["verdict"], "counts": report["counts"],
         "metrics": report["metrics"], "profile": report["profile"],
         "run_cap_hit": run_cap_hit(report),
+        "attackers": attackers_shown(report),
         "env_warning": crate::attack::env_warning(report),
         "run_again": report["run_again"].as_u64(),
         "run_again_cap": report["run_again_cap"].as_u64(),
@@ -1704,6 +1740,11 @@ pub fn markdown(report: &Value, known: &Known) -> String {
             secs("proof_ms"),
             secs("timing_ms"),
         ));
+    }
+    let attackers = attackers_shown(report);
+    if !attackers.is_empty() {
+        let said: Vec<String> = attackers.iter().map(attacker_said).collect();
+        out.push_str(&format!("Attackers: {}.\n", said.join("; ")));
     }
     if run_cap_hit(report) {
         out.push_str(

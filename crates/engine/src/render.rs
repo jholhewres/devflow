@@ -419,6 +419,9 @@ fn attack_fields(out: &mut String, attack: &Attack) {
             if let Some(model) = &attacker.model {
                 let _ = writeln!(out, "        model: {}", scalar(model));
             }
+            if let Some(lens) = attacker.lens {
+                let _ = writeln!(out, "        lens: {}", lens.word());
+            }
         }
     }
     if !attack.regression.is_empty() {

@@ -155,6 +155,12 @@ words!(
     /// review, or only for a release, asked by name.
     AttackRun { Off = "off", Sensitive = "sensitive", PerItem = "per-item", Release = "release" }
 );
+words!(
+    /// Where an attacker starts reading: who may do what, what reaches a
+    /// sink, what a model reads and what its output reaches, what the change
+    /// brings in and builds with, or the steps the code expects in order.
+    Lens { Access = "access", Injection = "injection", Model = "model", Supply = "supply", Logic = "logic" }
+);
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Config {
@@ -416,6 +422,9 @@ pub struct Attacker {
     pub agent: Agent,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// Where its turn starts reading; it still reports whatever it finds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lens: Option<Lens>,
 }
 
 /// The most attackers one attack declares.
@@ -1659,11 +1668,17 @@ pub(crate) fn attack_in(fields: &mut Fields) -> Result<Attack, Invalid> {
                 }
             };
             let chosen = self::model(said.get("model"))?;
+            let lens = match said.get("lens") {
+                Some((node, path)) => Some(word(node, &path, Lens::of, Lens::ALL, Lens::word)?),
+                None => None,
+            };
             said.done()?;
             let attacker = Attacker {
                 agent,
                 model: chosen,
+                lens,
             };
+            // The same agent and model through another lens is another attacker.
             if !attackers.contains(&attacker) {
                 attackers.push(attacker);
             }

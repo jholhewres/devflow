@@ -1452,3 +1452,36 @@ fn a_variant_is_listed_under_its_hole_in_devflows_words() {
         );
     }
 }
+
+/// Each attacker is shown by its agent and its lens, both devflow's words,
+/// beside how many hypotheses it found: a lens devflow does not name, its
+/// model and anything it said are not shown.
+#[test]
+fn the_report_shows_each_attackers_lens_beside_what_it_found() {
+    let mut said = report();
+    said["attackers"] = json!([
+        { "agent": "claude", "model": "large", "lens": "access", "found": 3, "reason": SAID[1] },
+        { "agent": "codex", "model": null, "lens": null, "found": 1 },
+        { "agent": "claude", "lens": SAID[9], "found": 2 },
+        { "agent": "gemini", "lens": "logic", "result": "not_run", "reason": SAID[0] },
+    ]);
+    let json = json_of(&said, &none());
+    assert_eq!(
+        json["attackers"],
+        json!([
+            { "agent": "claude", "lens": "access", "found": 3 },
+            { "agent": "codex", "lens": null, "found": 1 },
+            { "agent": "claude", "lens": null, "found": 2 },
+            { "agent": "gemini", "lens": "logic", "found": null },
+        ])
+    );
+    let markdown = markdown(&said, &none());
+    assert!(
+        markdown.contains("Attackers: claude through the access lens found 3; codex found 1; claude found 2; gemini through the logic lens gave no answer.\n"),
+        "{markdown}"
+    );
+    for leak in LEAKS {
+        assert!(!json.to_string().contains(leak), "{leak}");
+        assert!(!markdown.contains(leak), "{leak}");
+    }
+}

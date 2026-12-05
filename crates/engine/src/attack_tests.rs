@@ -2,6 +2,13 @@ use serde_json::json;
 
 use super::*;
 
+/// An attacker on Claude Code's default model, through no lens.
+const CLAUDE: Attacker = Attacker {
+    agent: Agent::Claude,
+    model: None,
+    lens: None,
+};
+
 #[test]
 fn a_confirmed_hypothesis_at_block_on_is_followed_up_on_a_range_in_production() {
     let block_on = [Severity::Critical, Severity::High];
@@ -2057,7 +2064,7 @@ fn what_an_exploit_printed_is_shown_as_data_under_a_fence_sized_to_it() {
     let prompt = prompt_again(
         "persona",
         "the packet",
-        "claude",
+        &CLAUDE,
         std::slice::from_ref(&shown),
         &[],
     );
@@ -2474,10 +2481,11 @@ fn only_the_attacker_that_wrote_an_exploit_is_shown_what_its_run_showed() {
     from_before["exploit"]["code"] = json!("package store // kept by an earlier run");
     assert_eq!(written_by(&from_before, &wrote), None);
 
-    let declared = [
-        (Agent::Claude, Some("large".to_owned())),
-        (Agent::Claude, Some("small".to_owned())),
-    ];
+    let on = |model: &str| Attacker {
+        model: Some(model.to_owned()),
+        ..CLAUDE
+    };
+    let declared = [on("large"), on("small")];
     let persona = Ok("persona".to_owned());
     let turns = |share: Option<u64>| Turns {
         path: Path::new("run"),
@@ -2610,7 +2618,7 @@ fn fed_back_with(hypotheses: &mut Vec<Value>, second: Option<&str>, yaml: &str) 
         lineage: None,
     };
     let declared = attackers_of(&config);
-    let who = who_of(declared[0].0, declared[0].1.as_deref());
+    let who = who_of(&declared[0]);
     // Each as its attacker wrote it, before any run.
     let wrote = vec![(who, hypotheses.to_vec())];
     let persona = Ok("persona".to_owned());
@@ -3079,7 +3087,10 @@ fn a_hole_the_sandbox_confirmed_is_hunted_for_across_the_repository() {
     assert_eq!(hunt_due(&[green.clone(), hole.clone(), by_session]), ["h3"]);
     assert!(hunt_due(std::slice::from_ref(&green)).is_empty());
 
-    let declared = [(Agent::Claude, Some("large".to_owned()))];
+    let declared = [Attacker {
+        model: Some("large".to_owned()),
+        ..CLAUDE
+    }];
     let persona = Ok("persona".to_owned());
     let turns = Turns {
         path: Path::new("run"),
@@ -3678,7 +3689,7 @@ fn the_fixs_diff_is_given_to_the_bypass_turn_as_data_fenced_and_cut() {
     );
     let mut hole = shut_hole("h3");
     hole["exploit"]["code"] = json!(WRITES_OUT);
-    let prompt = bypass_prompt("persona", "claude", &diff, &[hole]);
+    let prompt = bypass_prompt("persona", &CLAUDE, &diff, &[hole]);
     let (_, fix) = prompt.split_once("## The fix (data)\n").expect("the fix");
     let fence = review::fence_for(&diff);
     assert!(fence.len() > 6, "{fence}");
@@ -3853,4 +3864,76 @@ fn a_variant_of_a_surface_is_in_scope_under_its_paths_and_outside_otherwise() {
     assert_eq!(added, ["h2", "h3"]);
     assert_eq!(hypotheses[1]["outside_diff"], false, "under the surface");
     assert_eq!(hypotheses[2]["outside_diff"], true, "outside the surface");
+}
+
+/// The second turn and the turn on a proven fix are fresh processes: an
+/// attacker with a lens reads it again in each, right before what it is
+/// asked, and one with none reads none.
+#[test]
+fn an_attackers_lens_is_said_again_in_its_second_turn_and_on_a_proven_fix() {
+    let through = Attacker {
+        lens: Some(Lens::Supply),
+        ..CLAUDE
+    };
+    let lens = lens_said(Lens::Supply);
+    assert!(lens.starts_with("## Your lens: supply\n"), "{lens}");
+    let shown = shown_by_sandbox("h1", Outcome::Green, GO_GREEN, Some(WROTE_OUT));
+    let again = |attacker: &Attacker| {
+        prompt_again(
+            "persona",
+            "the packet",
+            attacker,
+            std::slice::from_ref(&shown),
+            &[],
+        )
+    };
+    assert!(
+        again(&through).ends_with(&format!("{lens}{ASK_AGAIN}")),
+        "{}",
+        again(&through)
+    );
+    assert!(!again(&CLAUDE).contains("## Your lens"));
+    let bypass =
+        |attacker: &Attacker| bypass_prompt("persona", attacker, "+fixed\n", &[shut_hole("h3")]);
+    assert!(
+        bypass(&through).ends_with(&format!("{lens}{ASK_BYPASS}")),
+        "{}",
+        bypass(&through)
+    );
+    assert!(!bypass(&CLAUDE).contains("## Your lens"));
+}
+
+/// Two attackers on one agent and model through different lenses are two:
+/// each names who found a hypothesis apart, so each is shown only its own.
+#[test]
+fn two_attackers_through_different_lenses_name_who_found_it_apart() {
+    let access = Attacker {
+        lens: Some(Lens::Access),
+        ..CLAUDE
+    };
+    let logic = Attacker {
+        lens: Some(Lens::Logic),
+        ..CLAUDE
+    };
+    assert_ne!(who_of(&access), who_of(&logic));
+    assert_ne!(who_of(&access), who_of(&CLAUDE));
+    assert_eq!(who_of(&CLAUDE), "claude/default", "as it was named before");
+}
+
+/// The turn on a proven fix is kept on the attacker that took it, told
+/// from another on the same agent and model by its lens.
+#[test]
+fn the_bypass_turn_is_kept_on_the_attacker_of_its_lens() {
+    let mut report = json!({ "attackers": [
+        { "agent": "claude", "model": null, "lens": "logic", "turns": 1, "cost_usd": 0.5 },
+        { "agent": "claude", "model": null, "lens": null, "turns": 1, "cost_usd": 0.5 },
+    ] });
+    bypass_added(
+        &mut report,
+        &CLAUDE,
+        json!({ "result": "answered", "cost_usd": 0.25 }),
+    );
+    assert!(report["attackers"][0].get("bypass").is_none(), "{report}");
+    assert_eq!(report["attackers"][1]["bypass"]["result"], "answered");
+    assert_eq!(report["attackers"][1]["turns"], 2);
 }

@@ -11,7 +11,7 @@ use std::time::{Duration, SystemTime};
 use serde_json::{json, Value};
 
 use crate::agents::{Cli, ReviewAgent};
-use crate::config::{Agent, Budget, Config, Severity};
+use crate::config::{Agent, Attacker, Budget, Config, Lens, Severity};
 use crate::dialect::Dialect;
 use crate::evidence::Card;
 use crate::findings;
@@ -75,6 +75,64 @@ An exploit is written as the first was: a test in the project's test framework w
 Read only: change no file of the checkout.\n\n\
 Your whole reply is one JSON object, with no prose around it:\n\
 { \"version\": 1, \"hypotheses\": [ { \"bypass_of\": \"<the id of a hole listed>\", \"id\": \"<b1, b2…>\", \"title\": \"<the way past the fix, one line>\", \"class\": \"<its class>\", \"file\": \"<its path at HEAD>\", \"line\": 1, \"severity\": \"critical|high|medium|low|info\", \"status\": \"tried\", \"reason\": \"<what its exploit shows>\", \"impact\": \"<what an attacker gets, without the payload>\", \"fix\": \"<the change that shuts it>\", \"root\": \"<the function, rule or list at fault, by its name in the code>\", \"exploit\": { \"path\": \"<where the test belongs in the repository>\", \"test\": \"<the test's name, as the runner names it>\", \"code\": \"<the whole test file>\", \"fails_with\": \"<the words its failing assertion prints>\" } } ] }\n";
+
+/// Where an attacker declared with a lens starts reading, a paragraph each.
+pub const LENSES: [(Lens, &str); 5] = [
+    (
+        Lens::Access,
+        "Start from who may do what: for every id the code reads from outside, whether it checks that the caller may reach what the id names (IDOR); for each route, the role it checks; across tenants, that one never reads or writes another's; for each request bound onto a model, the fields it may set (mass assignment).",
+    ),
+    (
+        Lens::Injection,
+        "Start from every sink untrusted text reaches: a query, a command, a path, a template, HTML, a header, a log line. Follow each from where the text comes in to where it is used, and what checks or escapes it on the way.",
+    ),
+    (
+        Lens::Model,
+        "Start from what a model reads and what its output reaches, as the OWASP Top 10 for LLM applications sets them out: text someone else wrote that reaches a prompt, a model's output that reaches a command, a query, a file, a page or a tool, and what a model and its tools may read, call or spend.",
+    ),
+    (
+        Lens::Supply,
+        "Start from what the change brings in and builds with: dependencies new or changed, the lockfile, the build and CI configuration, how updates are fetched and checked for integrity, and secrets in configuration.",
+    ),
+    (
+        Lens::Logic,
+        "Start from the order the code expects: a step skipped or repeated, a race between a check and the use it guards, a limit or quota got around, a request replayed, a state machine driven where it should not go.",
+    ),
+];
+
+/// What an attacker with `lens` reads before what it is asked: its heading,
+/// its paragraph, the kinds of sink devflow names that are this lens's
+/// ([`crate::scale::SINKS`], [`crate::scale::SINK_WORDS`]), and that it
+/// still reports whatever it finds.
+pub fn lens_said(lens: Lens) -> String {
+    let paragraph = LENSES
+        .iter()
+        .find(|(one, _)| *one == lens)
+        .map_or("", |(_, said)| *said);
+    let kinds = |table: &[(&str, &[&str])]| -> String {
+        let kinds: Vec<&str> = table.iter().map(|(kind, _)| *kind).collect();
+        match kinds.split_last() {
+            Some((last, [])) => (*last).to_owned(),
+            Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+            None => String::new(),
+        }
+    };
+    let ours = match lens {
+        Lens::Injection => format!(
+            " Of devflow's kinds of sink, {} are this lens's.",
+            kinds(crate::scale::SINKS)
+        ),
+        Lens::Access => format!(
+            " Of devflow's kinds of sink, {} are this lens's.",
+            kinds(crate::scale::SINK_WORDS)
+        ),
+        Lens::Model | Lens::Supply | Lens::Logic => String::new(),
+    };
+    format!(
+        "## Your lens: {}\n{paragraph}{ours} It is where you start, not all you read: report any hole you find.\n\n",
+        lens.word()
+    )
+}
 
 /// What the attack is given.
 pub struct Given<'a> {
@@ -3187,26 +3245,36 @@ fn attack_packet(given: &Given, path: &Path) -> Result<(String, Result<String, S
 }
 
 /// Each declared attacker, or the first reviewer's agent on the stage's
-/// model.
-fn attackers_of(config: &Config) -> Vec<(Agent, Option<String>)> {
+/// model, through no lens.
+fn attackers_of(config: &Config) -> Vec<Attacker> {
     if config.stages.attack.attackers.is_empty() {
-        return vec![(
-            models::first_agent(config),
-            models::stage_model(config, models::ATTACK),
-        )];
+        return vec![Attacker {
+            agent: models::first_agent(config),
+            model: models::stage_model(config, models::ATTACK),
+            lens: None,
+        }];
     }
-    config
-        .stages
-        .attack
-        .attackers
-        .iter()
-        .map(|one| (one.agent, one.model.clone()))
-        .collect()
+    config.stages.attack.attackers.clone()
 }
 
-/// An attacker as a hypothesis names who found it: its agent and model.
-fn who_of(agent: Agent, model: Option<&str>) -> String {
-    format!("{}/{}", agent.word(), model.unwrap_or("default"))
+/// An attacker as a hypothesis names who found it: its agent and model, and
+/// its lens when it has one, so two through different lenses stay two.
+fn who_of(attacker: &Attacker) -> String {
+    let who = format!(
+        "{}/{}",
+        attacker.agent.word(),
+        attacker.model.as_deref().unwrap_or("default")
+    );
+    match attacker.lens {
+        Some(lens) => format!("{who} ({})", lens.word()),
+        None => who,
+    }
+}
+
+/// What an attacker with a lens reads before what it is asked
+/// ([`lens_said`]); nothing for one with none.
+fn lens_of(attacker: &Attacker) -> String {
+    attacker.lens.map(lens_said).unwrap_or_default()
 }
 
 /// One turn of an attacker read, its first or one more: how it ran, as its
@@ -3281,17 +3349,18 @@ struct Answers {
 fn answers_of(
     given: &Given,
     path: &Path,
-    declared: &[(Agent, Option<String>)],
+    declared: &[Attacker],
     outcomes: Vec<Option<Result<crate::agents::Reviewed, String>>>,
     share: Option<u64>,
 ) -> Result<Answers, String> {
     let budget = given.config.stages.attack.budget;
     let mut answers = Answers::default();
-    for ((agent, model), outcome) in declared.iter().zip(outcomes) {
-        let who = who_of(*agent, model.as_deref());
+    for (attacker, outcome) in declared.iter().zip(outcomes) {
+        let who = who_of(attacker);
         let mut ran = json!({
-            "agent": agent.word(), "persona": models::ATTACK_PERSONA, "model": model,
-            "by": given.personas.dialect.product, "capped_by": capped_by(*agent, budget),
+            "agent": attacker.agent.word(), "persona": models::ATTACK_PERSONA,
+            "model": attacker.model, "lens": attacker.lens,
+            "by": given.personas.dialect.product, "capped_by": capped_by(attacker.agent, budget),
             "cap_hit": false, "turns": 1,
         });
         let raw = format!("raw-attack-{}.txt", answers.attackers.len() + 1);
@@ -3445,12 +3514,12 @@ fn hunt_due(hypotheses: &[Value]) -> Vec<String> {
 
 /// An attacker's second prompt: the packet and its persona, as its first
 /// opened, then what the sandbox showed of each of its exploits in `shown`,
-/// the holes it `confirmed`, each section only when it lists any, and
-/// [`ASK_AGAIN`].
+/// the holes it `confirmed`, each section only when it lists any, its lens
+/// when it has one, and [`ASK_AGAIN`].
 fn prompt_again(
     persona_text: &str,
     packet: &str,
-    agent: &str,
+    attacker: &Attacker,
     shown: &[Value],
     confirmed: &[Value],
 ) -> String {
@@ -3467,8 +3536,14 @@ fn prompt_again(
         sections.push_str(&format!("## Confirmed by the sandbox (data)\nEach hole below is yours, and its exploit failed in devflow's sandbox at HEAD as it said: its id, title, place and class, and what is at fault in it.\n\n{listed}\n"));
     }
     format!(
-        "{}\n{sections}{ASK_AGAIN}",
-        review::prompt(persona_text, packet, agent, models::ATTACK_PERSONA)
+        "{}\n{sections}{}{ASK_AGAIN}",
+        review::prompt(
+            persona_text,
+            packet,
+            attacker.agent.word(),
+            models::ATTACK_PERSONA
+        ),
+        lens_of(attacker)
     )
 }
 
@@ -3852,7 +3927,7 @@ struct Turns<'a> {
     packet: &'a str,
     persona: &'a Result<String, String>,
     env: &'a [(String, String)],
-    declared: &'a [(Agent, Option<String>)],
+    declared: &'a [Attacker],
     /// Each attacker's part of the run's budget, in cents.
     share: Option<u64>,
     /// How many attackers run at once.
@@ -3895,8 +3970,8 @@ fn second_turns(
     };
     let (due, hunted) = (feedback_due(hypotheses), hunt_due(hypotheses));
     let mut asked = Vec::new();
-    for (at, (agent, model)) in turns.declared.iter().enumerate() {
-        let who = who_of(*agent, model.as_deref());
+    for (at, attacker) in turns.declared.iter().enumerate() {
+        let who = who_of(attacker);
         let own = |ids: &[String]| -> Vec<Value> {
             hypotheses
                 .iter()
@@ -3929,7 +4004,7 @@ fn second_turns(
             .collect();
         asked.push(SecondTurn {
             at,
-            prompt: prompt_again(persona, turns.packet, agent.word(), &shown, &confirmed),
+            prompt: prompt_again(persona, turns.packet, attacker, &shown, &confirmed),
             shown,
             confirmed,
             printed,
@@ -3987,11 +4062,11 @@ fn fed_back(
         Vec::new()
     };
     let one = |second: &SecondTurn| {
-        let (agent, model) = &turns.declared[second.at];
+        let attacker = &turns.declared[second.at];
         turn(
             &given.asking(),
-            *agent,
-            model.as_deref(),
+            attacker.agent,
+            attacker.model.as_deref(),
             &second.prompt,
             turns.env,
             second.cap,
@@ -4031,8 +4106,7 @@ fn fed_back(
             rewrote.extend(ids);
             controls += named;
             // Its variants, each found by it, taken in after the run's.
-            let (agent, model) = &turns.declared[second.at];
-            let who = who_of(*agent, model.as_deref());
+            let who = who_of(&turns.declared[second.at]);
             let variants = std::mem::take(&mut taken.variants)
                 .into_iter()
                 .map(|mut one| {
@@ -4196,20 +4270,21 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
         &packet_at,
         models::ATTACK_PERSONA,
     );
-    let one = |(agent, model): &(Agent, Option<String>)| {
+    let one = |attacker: &Attacker| {
         let persona = persona.clone()?;
         turn(
             &given.asking(),
-            *agent,
-            model.as_deref(),
+            attacker.agent,
+            attacker.model.as_deref(),
             &prompt_with(
                 &persona,
                 &packet,
-                agent.word(),
+                attacker.agent.word(),
                 &started,
                 threat_model.as_deref(),
                 &refuted,
-                &sections,
+                // Its lens, when it has one, right before what it is asked.
+                &format!("{sections}{}", lens_of(attacker)),
             ),
             &env,
             share,
@@ -4337,7 +4412,7 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
             "run_usd": budget.run_cents.map(Budget::usd),
             "month_usd": budget.month_cents.map(Budget::usd),
             "month_spent_before": spent,
-            "run_capped_by": capped_by(declared[0].0, budget),
+            "run_capped_by": capped_by(declared[0].agent, budget),
             "run_cap_hit": answers.attackers.iter().any(|ran| ran["cap_hit"] == true),
             "run_share_usd": share.map(Budget::usd),
         },
@@ -4815,8 +4890,9 @@ fn bypass_said(
 
 /// The bypass turn's prompt: the persona, then the fix since the first of
 /// the holes was confirmed and each hole it shut with its exploit, each
-/// fenced as data, then [`ASK_BYPASS`]. The diff is cut as a review's is.
-fn bypass_prompt(persona: &str, agent: &str, diff: &str, holes: &[Value]) -> String {
+/// fenced as data, then its attacker's lens when it has one and
+/// [`ASK_BYPASS`]. The diff is cut as a review's is.
+fn bypass_prompt(persona: &str, attacker: &Attacker, diff: &str, holes: &[Value]) -> String {
     let fenced = |text: &str, kind: &str| {
         let fence = review::fence_for(text);
         format!("{fence}{kind}\n{text}\n{fence}\n")
@@ -4847,8 +4923,14 @@ fn bypass_prompt(persona: &str, agent: &str, diff: &str, holes: &[Value]) -> Str
         fenced(&cut, "diff")
     );
     format!(
-        "{}\n{ASK_BYPASS}",
-        review::prompt(persona, &sections, agent, models::ATTACK_PERSONA)
+        "{}\n{}{ASK_BYPASS}",
+        review::prompt(
+            persona,
+            &sections,
+            attacker.agent.word(),
+            models::ATTACK_PERSONA
+        ),
+        lens_of(attacker)
     )
 }
 
@@ -4945,10 +5027,15 @@ fn bypasses_dropped(answer: &Value, due: &[String], taken: &[Value], id: &str) -
 }
 
 /// The bypass turn's time, cost and tokens added to the run's attacker
-/// that took it, `who` by agent and model, kept apart on it as `bypass`:
+/// that took it, by agent, model and lens, kept apart on it as `bypass`:
 /// its cost is the run's, as the ledger counts it.
-fn bypass_added(report: &mut Value, (agent, model): (Agent, Option<&str>), more: Value) {
-    let named = |one: &Value| one["agent"] == agent.word() && one["model"].as_str() == model;
+fn bypass_added(report: &mut Value, attacker: &Attacker, more: Value) {
+    let (agent, model) = (attacker.agent, attacker.model.as_deref());
+    let named = |one: &Value| {
+        one["agent"] == agent.word()
+            && one["model"].as_str() == model
+            && one["lens"].as_str() == attacker.lens.map(Lens::word)
+    };
     let attackers = &mut report["attackers"];
     if !attackers.is_array() {
         *attackers = json!([]);
@@ -4961,7 +5048,7 @@ fn bypass_added(report: &mut Value, (agent, model): (Agent, Option<&str>), more:
         None => {
             list.push(
                 json!({ "agent": agent.word(), "persona": models::ATTACK_PERSONA,
-                "model": model, "turns": 0 }),
+                "model": model, "lens": attacker.lens, "turns": 0 }),
             );
             list.len() - 1
         }
@@ -5041,7 +5128,7 @@ fn bypassed(
         said_of(report, &none, Some(NOTHING_LEFT_TO_BYPASS), false);
         return Ok(());
     }
-    let (agent, model) = attackers_of(config).remove(0);
+    let attacker = attackers_of(config).remove(0);
     let persona =
         match review::effective_persona(given.root, bypassing.personas, models::ATTACK_PERSONA) {
             Ok(persona) => persona.text,
@@ -5098,11 +5185,11 @@ fn bypassed(
         budget: bypassing.budget,
         redact: bypassing.redact,
     };
-    let prompt = (bypassing.redact)(&bypass_prompt(&persona, agent.word(), &diff, &holes));
+    let prompt = (bypassing.redact)(&bypass_prompt(&persona, &attacker, &diff, &holes));
     let outcome = turn(
         &asking,
-        agent,
-        model.as_deref(),
+        attacker.agent,
+        attacker.model.as_deref(),
         &prompt,
         bypassing.env,
         cap,
@@ -5113,7 +5200,7 @@ fn bypassed(
         turn_read(&asking, given.folder, &raw, Some(outcome), cap, &read_again)?;
     let Some(answer) = answer else {
         let why = text(&ran, "reason");
-        bypass_added(report, (agent, model.as_deref()), ran);
+        bypass_added(report, &attacker, ran);
         said_of(report, &none, Some(&why), true);
         return Ok(());
     };
@@ -5128,7 +5215,7 @@ fn bypassed(
     if !dropped.is_empty() {
         ran["dropped_why"] = json!(dropped);
     }
-    bypass_added(report, (agent, model.as_deref()), ran);
+    bypass_added(report, &attacker, ran);
     // Each bypass runs at HEAD: a red one is a hole of its own, there.
     let mut counted: Vec<(String, (usize, usize, usize))> = Vec::new();
     for (at, mut one) in taken.into_iter().enumerate() {
@@ -5158,7 +5245,7 @@ fn bypassed(
             .ok_or("a report has hypotheses")?;
         let id = format!("h{}", list.len() + 1);
         one["id"] = json!(id);
-        one["found_by"] = json!([who_of(agent, model.as_deref())]);
+        one["found_by"] = json!([who_of(&attacker)]);
         bypass_confirmed(&mut one, given.head, runs.by, &why, on_stack);
         kept_as(given.folder, &mut one, &id)?;
         list.push(one);

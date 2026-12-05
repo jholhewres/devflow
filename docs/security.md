@@ -764,6 +764,31 @@ no other agent or model in its place. Each attacker's cost and time are kept
 on the report, its second turn's among them. The second turns run as the
 first did, one after another unless `concurrency` says otherwise.
 
+Each attacker may name a `lens`, where its turn starts reading; it still
+reports any hole it finds:
+
+| Lens | Where it starts |
+|---|---|
+| `access` | who may do what: the owner of every id read from outside, each route's role check, tenants kept apart (IDOR, mass assignment), and the lines devflow reads as auth or crypto |
+| `injection` | every sink untrusted text reaches (a query, a command, a path, a template, HTML, a header, a log), devflow's kinds of sink among them |
+| `model` | what a model reads and what its output reaches (OWASP Top 10 for LLM applications) |
+| `supply` | dependencies new or changed, the lockfile, build and CI configuration, update and integrity checks, secrets in configuration |
+| `logic` | steps skipped or repeated, races between a check and its use, limits and quotas, replay, state machines |
+
+Its words come right before what it is asked, in its first turn, its
+second and its turn on a proven fix, each a process of its own. The same
+agent and model through two lenses are two attackers, each shown only its
+own hypotheses. Any other word is refused, naming those devflow knows.
+`attack.json` keeps each attacker's `lens`, and the reports name it beside
+what that attacker found.
+
+```yaml
+    attackers:
+      - { agent: claude, model: large, lens: access }
+      - { agent: claude, model: large, lens: injection }
+      - { agent: codex }                 # no lens: the whole change, as before
+```
+
 ## What the attack knows of your project
 
 With the attack stage, a project gives the attack its own context in two

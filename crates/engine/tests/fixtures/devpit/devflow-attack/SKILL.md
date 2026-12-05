@@ -45,7 +45,10 @@ devflow pins BASE and HEAD as the review does, gives the attacker the same
 packet plus the review's security findings as hypotheses to start from, runs
 it headless on the first reviewer's CLI (`stages.attack.model`, `large`
 unless said), and keeps `attack.json` in a new run with the exploits beside
-it. The answer names the run, the counts and the `tried` hypotheses.
+it. The answer names the run, the counts and the `tried` hypotheses. An
+attacker declared with a `lens` (`access`, `injection`, `model`, `supply` or
+`logic`) is told where to start in each of its turns, and the report names
+each attacker's lens beside what it found.
 
 Where a sandbox ran the exploits, each attacker then answers once more to
 what it showed of its own: how each run ended and the end of what it

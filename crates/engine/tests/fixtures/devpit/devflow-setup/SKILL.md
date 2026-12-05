@@ -189,8 +189,9 @@ refused, with their places.
 `run` (`off` when the file names no attack stage; `sensitive` when it names
 one with no `run`, and what `devflow setup` writes; `per-item`; `release`),
 `model`, `test` (the command that runs one exploit test), `sandbox` and
-`image`, `regression`, `attackers` and `concurrency`, and `budget`, which only
-the person sets. `review.attack` is its older name: saying both makes the
+`image`, `regression`, `attackers` (each an `agent`, a `model` and a `lens`:
+`access`, `injection`, `model`, `supply` or `logic`, where its turn starts)
+and `concurrency`, and `budget`, which only the person sets. `review.attack` is its older name: saying both makes the
 file invalid. Only an exploit test that ran confirms a hypothesis.
 `security.targets` lists the project's own running instances the attack may
 send requests to (loopback, `localhost`, `host.docker.internal` or a docker

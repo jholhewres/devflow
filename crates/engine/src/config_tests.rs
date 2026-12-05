@@ -508,3 +508,50 @@ fn an_attack_image_is_an_image_name_never_a_flag() {
     assert!(crate::sandbox::image_named("node:22"));
     assert!(!crate::sandbox::image_named("--privileged"));
 }
+
+/// An attacker's lens is one devflow names: any other word is refused at
+/// its place, saying each one devflow names.
+#[test]
+fn an_attackers_lens_devflow_does_not_name_is_refused_saying_those_it_names() {
+    let why = refused(
+        "version: 1\nstages:\n  attack:\n    run: per-item\n    attackers:\n      - { agent: claude, lens: physical }\n",
+    );
+    assert_eq!(why.field, "stages.attack.attackers.0.lens", "{why}");
+    for lens in Lens::ALL {
+        assert!(why.to_string().contains(lens.word()), "{why}");
+    }
+}
+
+/// A lens is kept on its attacker and written back as said, in the file
+/// and in its JSON; the same agent and model through two lenses are two
+/// attackers, and through one lens twice, one.
+#[test]
+fn an_attackers_lens_is_written_back_and_two_lenses_are_two_attackers() {
+    let config = parse(
+        "version: 2\nstages:\n  - uses: builtin/attack\n    run: per-item\n    attackers:\n      - { agent: claude, model: large, lens: access }\n      - { agent: claude, model: large, lens: injection }\n      - { agent: claude, model: large, lens: access }\n      - { agent: codex }\n",
+    )
+    .expect("read");
+    let lenses: Vec<Option<Lens>> = config
+        .stages
+        .attack
+        .attackers
+        .iter()
+        .map(|one| one.lens)
+        .collect();
+    assert_eq!(lenses, [Some(Lens::Access), Some(Lens::Injection), None]);
+    let written = crate::render::render(&config);
+    assert!(written.contains("        lens: access\n"), "{written}");
+    assert_eq!(
+        parse(&written).expect("written").stages.attack,
+        config.stages.attack,
+        "{written}"
+    );
+    let json = config.to_json();
+    let step = json["stages"]
+        .as_array()
+        .and_then(|steps| steps.iter().find(|step| step["uses"] == "builtin/attack"))
+        .expect("the attack's step");
+    assert_eq!(step["attackers"][0]["lens"], "access", "{step}");
+    assert_eq!(step["attackers"][1]["lens"], "injection", "{step}");
+    assert!(step["attackers"][2].get("lens").is_none(), "{step}");
+}

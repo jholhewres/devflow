@@ -58,6 +58,25 @@ devflow config set review.reviewers.devflow-security.model claude-opus-5-5   # o
 devflow status   # each stage's and reviewer's model, and where it came from
 ```
 
+## Attackers
+
+`stages.attack.attackers` declares up to four attackers, each an `agent`, a
+`model` and, when you want one, a `lens`: where its turn starts reading.
+`access` (who may do what, and across tenants), `injection` (what reaches a
+sink), `model` (what a model reads and what its output reaches), `supply`
+(dependencies, build and configuration) or `logic` (steps skipped, repeated
+or raced); any other word is refused, naming those devflow knows. It still
+reports any hole it finds, and the attack's report names each attacker's
+lens beside what it found ([security](security.md)).
+
+```yaml
+stages:
+  - uses: builtin/attack
+    attackers:
+      - { agent: claude, model: large, lens: access }
+      - { agent: codex, lens: injection }
+```
+
 ## Review scale
 
 `review.scale: true` sends a small diff (at most `small_lines` changed lines,
