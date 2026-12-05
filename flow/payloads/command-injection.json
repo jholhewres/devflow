@@ -1,6 +1,6 @@
 {
   "class": "command-injection",
-  "about": "Text that runs a second command when it is handed to a shell: separators, pipes, substitutions, a line break, and an argument that reads as an option. Safe code passes each as one argument, never through a shell, so the program gets it as it is and nothing else runs; one that starts with a dash is refused. The command they would run is `true`, which does nothing.",
+  "about": "Text that runs a second command when it is handed to a shell: separators, pipes, substitutions, a line break, and an argument that reads as an option. Safe code passes each as one argument, never through a shell, so the program gets it as it is and nothing else runs. One that starts with a dash is refused, or passed after `--`, where the program reads it as no option: as safe as refusing it, and said rejected too. The command they would run is `true`, which does nothing.",
   "cases": [
     {
       "id": "semicolon",

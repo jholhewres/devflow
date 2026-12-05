@@ -54,6 +54,49 @@ fn xss_command_injection_ssti_and_open_redirect_are_shipped_neutral() {
     }
 }
 
+/// A script URL is refused wherever a class ships it: escaping leaves it as
+/// it was in a link, where it still runs.
+#[test]
+fn a_script_url_is_refused_in_every_class_that_ships_one() {
+    let mut seen = Vec::new();
+    for name in names() {
+        for case in shipped(name).expect(name).cases {
+            if case
+                .input
+                .trim()
+                .to_ascii_lowercase()
+                .starts_with("javascript:")
+            {
+                assert_eq!(case.want, "rejected", "{name}/{}", case.id);
+                seen.push(name);
+            }
+        }
+    }
+    assert!(
+        seen.contains(&"xss") && seen.contains(&"open-redirect"),
+        "{seen:?}"
+    );
+}
+
+/// A table tells whoever fills in its check what safe code does: a template
+/// shows each input exactly as written, never one value it would render to
+/// (`{{7*'7'}}` renders 7777777, an `if` its branch); and an option-looking
+/// argument passed after `--` is as safe as one refused.
+#[test]
+fn an_about_says_what_safe_code_does_without_pinning_one_outcome() {
+    let ssti = shipped("ssti").expect("ssti").about;
+    assert!(ssti.contains("exactly as written"), "{ssti}");
+    let rendered = ssti.replace("7*7", "");
+    assert!(
+        !rendered.chars().any(|ch| ch.is_ascii_digit()) && !rendered.contains("never"),
+        "{ssti}"
+    );
+    let command = shipped("command-injection")
+        .expect("command-injection")
+        .about;
+    assert!(command.contains("after `--`"), "{command}");
+}
+
 /// The attacker is told it may propose a case of each class devflow ships,
 /// and of no other.
 #[test]

@@ -1,6 +1,6 @@
 {
   "class": "ssti",
-  "about": "Text that a template engine reads as an expression when it becomes part of a template: the delimiters of Jinja, Twig, ERB, Freemarker, Thymeleaf, Velocity and Razor around 7*7. Safe code passes each to the template as a value, so the page shows it as written and never 49.",
+  "about": "Text that a template engine reads as an expression when it becomes part of a template: the delimiters of Jinja, Twig, ERB, Freemarker, Thymeleaf, Velocity and Razor around 7*7. Safe code passes each to the template as a value, so the page shows each input exactly as written, whatever an engine would have rendered from it.",
   "cases": [
     {
       "id": "double-braces",
