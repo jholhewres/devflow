@@ -257,3 +257,32 @@ fn an_exploit_named_beside_its_folder_is_not_copied_again() {
         assert!(!plain_exploit(refused), "{refused}");
     }
 }
+
+/// The lineage keeps a report as large as the attack reads back, and no
+/// larger: one ceiling for both, so a report the next attack would read is
+/// never left out of its copy.
+#[test]
+fn the_lineage_keeps_a_report_up_to_the_ceiling_the_attack_reads_it_within() {
+    let dir = tempfile::tempdir().expect("dir");
+    let checkout = dir.path().join("repo");
+    std::fs::create_dir_all(&checkout).expect("repo");
+    let home = home(&dir.path().join("cache"), &checkout).expect("outside");
+    let lineage = runs(home.clone(), &checkout);
+    let (_, run) = run_in_checkout(&checkout, 0);
+    let ceiling = usize::try_from(crate::attack::MOST_REPORT).expect("ceiling");
+    let report = |size: usize| {
+        let mut said = json!({ "head": "h3ad", "hypotheses": [], "pad": "" }).to_string();
+        let pad = size - said.len();
+        said = json!({ "head": "h3ad", "hypotheses": [], "pad": "x".repeat(pad) }).to_string();
+        assert_eq!(said.len(), size);
+        said
+    };
+    std::fs::write(run.join(REPORT), report(ceiling)).expect("report");
+    kept(&home, "card_1", &run).expect("kept at the ceiling");
+    assert!(earlier_report(&lineage, "card_1").is_some(), "read back");
+    std::fs::write(run.join(REPORT), report(ceiling + 1)).expect("report");
+    assert!(
+        kept_again(&home, "card_1", &run).is_err(),
+        "past the ceiling"
+    );
+}

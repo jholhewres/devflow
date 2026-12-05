@@ -7,6 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::attack::MOST_REPORT;
 use crate::runs::Runs;
 
 /// The lineage's folder in the project's cache.
@@ -19,9 +20,6 @@ const MOST_RUNS: usize = 16;
 /// `exploits/` they may lie: an exploit, its earlier tries and a bypass's.
 const MOST_FILES: usize = 256;
 const MOST_DEPTH: usize = 4;
-
-/// The most a run's report may weigh, as an attack reads it back.
-const MOST_REPORT: u64 = 4 * 1024 * 1024;
 
 /// The lineage under `cache`, made when missing; refused when it resolves
 /// inside the checkout, before anything is made there.
@@ -192,10 +190,9 @@ fn exploits_in(folder: &Path, relative: &str, depth: usize, found: &mut Vec<(Str
 /// The text of `relative` in `folder`, through no link out of it, when it
 /// is within `ceiling` bytes.
 fn text_of(folder: &Path, relative: &str, ceiling: u64) -> Option<String> {
-    let at = crate::fsguard::resolve(folder, relative).ok()?;
-    let file = std::fs::File::open(at).ok()?;
-    let raw = crate::fsguard::read_within(file, ceiling).ok()??;
-    String::from_utf8(raw).ok()
+    crate::review::text_in(folder, relative, ceiling, "run's file")
+        .ok()
+        .flatten()
 }
 
 #[cfg(test)]

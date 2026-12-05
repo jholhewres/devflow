@@ -32,6 +32,9 @@ pub const STATUSES: [&str; 4] = ["tried", "confirmed", "refuted", "not_run"];
 pub const MOST_HYPOTHESES: usize = 50;
 /// The most of one exploit's code kept.
 pub(crate) const MOST_CODE: usize = 64 * 1024;
+/// The most a run's report may weigh, as an earlier attack is read back
+/// and as the lineage copies it.
+pub(crate) const MOST_REPORT: u64 = 4 * 1024 * 1024;
 /// The longest text field kept.
 const MOST_TEXT: usize = 2_000;
 /// The most review findings handed to the attacker as hypotheses.
@@ -777,7 +780,7 @@ pub fn earlier_report(runs: &crate::runs::Runs, card: &str) -> Option<Value> {
     let name = crate::runs::newest_with(&folder, REPORT)?;
     let at = crate::fsguard::resolve(&folder, &format!("{name}/{REPORT}")).ok()?;
     let file = std::fs::File::open(at).ok()?;
-    let raw = crate::fsguard::read_within(file, 4 * 1024 * 1024)
+    let raw = crate::fsguard::read_within(file, MOST_REPORT)
         .ok()
         .flatten()?;
     let mut report: Value = serde_json::from_slice(&raw).ok()?;
@@ -865,7 +868,7 @@ pub fn open_before(runs: &crate::runs::Runs, card: &str, root: &Path, head: &str
                 .ok()
                 .and_then(|file| std::fs::File::open(file).ok())
                 .and_then(|file| {
-                    crate::fsguard::read_within(file, 4 * 1024 * 1024)
+                    crate::fsguard::read_within(file, MOST_REPORT)
                         .ok()
                         .flatten()
                 })
