@@ -721,12 +721,14 @@ Each hypothesis says whether the attempt leaves a record the project could
 see: its attacker answers `record`, `kept` with where it is written
 (`record_at`, the file and line of the log or audit call), `none` or
 `unknown`. Any other word, or none, is `unknown`, and a place is kept only
-for a kept one, as a relative file at HEAD and a line. attack-report.json
+for a kept one, as a relative file at HEAD and a line; a record said kept
+with its place missing, in another shape or not at HEAD is `unknown`, so an
+attacker's word alone keeps no hole off the list. attack-report.json
 gives each hypothesis its `record` and `record_at` and lists under
 `no_record` the confirmed hypotheses and those a control refused that leave
-none (each one's id, status, class, file and line); the markdown gives each
-one line under "Leaves no record", and the SARIF carries `record` and
-`recordAt`. A team sees what it could not have detected beside what it must
+none, or none devflow could place (each one's id, status, class, file,
+line and record); the markdown gives each one line under "Leaves no
+record", and the SARIF carries `record` and `recordAt`. A team sees what it could not have detected beside what it must
 fix.
 
 So no payload, secret, address or exploit code reaches a report or a

@@ -323,6 +323,10 @@ fn records_at_head(hypotheses: &mut [Value], at_head: &dyn Fn(&str) -> bool) {
                 .as_str()
                 .and_then(record_place)
                 .is_some_and(|(file, _)| at_head(&file));
+        // A record said kept where no file at HEAD writes it is not known.
+        if record == "kept" && !placed {
+            one["record"] = json!("unknown");
+        }
         if let (false, Some(fields)) = (placed, one.as_object_mut()) {
             fields.remove("record_at");
         }
@@ -1777,10 +1781,15 @@ fn hypothesis(one: &Value, at: usize) -> Result<Value, String> {
         kept["root"] = json!(root);
     }
     // Whether the attempt leaves a record the project could see, and where
-    // it is written when kept: one in any other shape is not known.
+    // it is written when kept: one in any other shape is not known, nor is
+    // one said kept with no place devflow can read.
     let record = record_of(&one["record"]);
-    kept["record"] = json!(record);
-    if let Some((file, line)) = record_place(&text(one, "record_at")).filter(|_| record == "kept") {
+    let place = record_place(&text(one, "record_at")).filter(|_| record == "kept");
+    kept["record"] = json!(match (record, &place) {
+        ("kept", None) => "unknown",
+        _ => record,
+    });
+    if let Some((file, line)) = place {
         kept["record_at"] = json!(format!("{file}:{line}"));
     }
     // The earlier one it is again, as listed: `<run>/<id>`.

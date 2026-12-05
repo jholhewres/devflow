@@ -155,7 +155,8 @@ fn attacked(root: &std::path::Path) -> Value {
 }
 
 /// attack.json keeps `record` as kept, none or unknown, with the file and
-/// line of where it is written when kept.
+/// line of where it is written when kept: one said kept with no place at
+/// HEAD is not known.
 #[test]
 fn attack_json_keeps_whether_an_attempt_leaves_a_record_and_where() {
     let dir = tempfile::tempdir().expect("dir");
@@ -178,7 +179,7 @@ fn attack_json_keeps_whether_an_attempt_leaves_a_record_and_where() {
             ("h1", json!("none"), Value::Null),
             ("h2", json!("kept"), json!(format!("{AUDIT}:3"))),
             ("h3", json!("none"), Value::Null),
-            ("h4", json!("kept"), Value::Null),
+            ("h4", json!("unknown"), Value::Null),
             ("h5", json!("unknown"), Value::Null),
             ("h6", json!("none"), Value::Null),
             ("h7", json!("none"), Value::Null),
@@ -188,8 +189,9 @@ fn attack_json_keeps_whether_an_attempt_leaves_a_record_and_where() {
 }
 
 /// The markdown and JSON reports list the confirmed and the refuted
-/// hypotheses that leave no record: a hole, and an attempt a control
-/// refused; neither one untried nor one a green run alone refuted.
+/// hypotheses that leave no record, or none devflow could place: a hole,
+/// and an attempt a control refused; neither one untried nor one a green
+/// run alone refuted. Only a record placed at HEAD keeps one off the list.
 #[test]
 fn the_reports_list_the_confirmed_and_refuted_hypotheses_that_leave_no_record() {
     let dir = tempfile::tempdir().expect("dir");
@@ -209,7 +211,7 @@ fn the_reports_list_the_confirmed_and_refuted_hypotheses_that_leave_no_record() 
             (json!("none"), Value::Null),
             (json!("kept"), json!(format!("{AUDIT}:3"))),
             (json!("none"), Value::Null),
-            (json!("kept"), Value::Null),
+            (json!("unknown"), Value::Null),
             (json!("unknown"), Value::Null),
             (json!("none"), Value::Null),
             (json!("none"), Value::Null),
@@ -219,8 +221,14 @@ fn the_reports_list_the_confirmed_and_refuted_hypotheses_that_leave_no_record() 
     assert_eq!(
         shown["no_record"],
         json!([
-            { "id": "h1", "status": "confirmed", "class": "sqli", "file": FILE, "line": 1 },
-            { "id": "h3", "status": "refuted", "class": "authz", "file": FILE, "line": 60 },
+            { "id": "h1", "status": "confirmed", "class": "sqli", "file": FILE, "line": 1,
+              "record": "none" },
+            { "id": "h3", "status": "refuted", "class": "authz", "file": FILE, "line": 60,
+              "record": "none" },
+            { "id": "h4", "status": "confirmed", "class": "xss", "file": FILE, "line": 100,
+              "record": "unknown" },
+            { "id": "h5", "status": "confirmed", "class": "ssrf", "file": FILE, "line": 120,
+              "record": "unknown" },
         ]),
         "{shown:#}"
     );
@@ -234,11 +242,11 @@ fn the_reports_list_the_confirmed_and_refuted_hypotheses_that_leave_no_record() 
         .unwrap_or_default();
     assert!(
         section.contains(&format!(
-            "- h1 sqli at `{FILE}:1`, confirmed.\n- h3 authz at `{FILE}:60`, refuted by a control.\n"
+            "- h1 sqli at `{FILE}:1`, confirmed.\n- h3 authz at `{FILE}:60`, refuted by a control.\n- h4 xss at `{FILE}:100`, confirmed, with no record devflow could place.\n- h5 ssrf at `{FILE}:120`, confirmed, with no record devflow could place.\n"
         )),
         "{markdown}"
     );
-    for not_listed in ["h2", "h4", "h5", "h6", "h7"] {
+    for not_listed in ["h2", "h6", "h7"] {
         assert!(!section.contains(not_listed), "{not_listed}: {section}");
     }
     let sarif = attack_report::sarif(&report, &known);

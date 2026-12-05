@@ -4432,6 +4432,7 @@ fn an_attempt_keeps_whether_it_leaves_a_record_and_where_it_is_written() {
         recorded("h3", json!("unknown"), Value::Null),
         recorded("h4", Value::Null, Value::Null),
         recorded("h5", json!(" Kept "), json!("./src/audit.ts:7")),
+        recorded("h6", json!("kept"), Value::Null),
     ] });
     let read = read_answer(&said.to_string()).expect("read");
     let kept: Vec<(Value, Value)> = read["hypotheses"]
@@ -4448,6 +4449,7 @@ fn an_attempt_keeps_whether_it_leaves_a_record_and_where_it_is_written() {
             (json!("unknown"), Value::Null),
             (json!("unknown"), Value::Null),
             (json!("kept"), json!("src/audit.ts:7")),
+            (json!("unknown"), Value::Null),
         ]
     );
 }
@@ -4504,14 +4506,14 @@ fn a_record_said_in_any_other_shape_is_unknown_and_its_place_is_not_kept() {
     }
     for (one, said) in list[first..]
         .iter()
-        .zip(["kept"; 12].iter().chain(&["none", "unknown"]))
+        .zip(["unknown"; 12].iter().chain(&["none", "unknown"]))
     {
         assert_eq!(one["record"], *said, "{one:#}");
     }
 }
 
 /// Where a record is written is kept only when its file is in the
-/// repository at HEAD: the record stays kept, its place unsaid. Every
+/// repository at HEAD: a record said kept elsewhere is not known. Every
 /// hypothesis says one of kept, none or unknown.
 #[test]
 fn a_record_is_placed_only_in_a_file_at_head() {
@@ -4524,7 +4526,7 @@ fn a_record_is_placed_only_in_a_file_at_head() {
     ];
     records_at_head(&mut hypotheses, &at_head);
     assert_eq!(hypotheses[0]["record_at"], "src/audit.ts:41");
-    assert_eq!(hypotheses[1]["record"], "kept");
+    assert_eq!(hypotheses[1]["record"], "unknown");
     assert!(
         hypotheses[1].get("record_at").is_none(),
         "{:#}",

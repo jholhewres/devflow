@@ -1839,10 +1839,10 @@ fn a_record_is_shown_only_as_devflow_says_it_and_its_place_only_as_a_file_and_li
         records,
         [
             (json!("unknown"), Value::Null),
-            (json!("kept"), Value::Null),
+            (json!("unknown"), Value::Null),
             (json!("kept"), json!("src/fetch.ts:9")),
             (json!("none"), Value::Null),
-            (json!("kept"), Value::Null),
+            (json!("unknown"), Value::Null),
         ],
         "{shown:#}"
     );
