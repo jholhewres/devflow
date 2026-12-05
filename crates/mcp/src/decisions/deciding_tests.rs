@@ -192,6 +192,49 @@ fn a_refusal_is_a_skip_that_says_why_and_is_logged() {
     assert_eq!(log.failed_last("/repo").as_deref(), Some(why.as_str()));
 }
 
+/// Abuse case: an error body that echoes the key and runs long is kept and
+/// said as one short line, the key taken out.
+#[test]
+fn a_refusal_that_echoes_the_key_at_length_is_kept_short_and_without_it() {
+    let (_dir, log) = log();
+    let key = format!("sk-or-v1-{}", "0f".repeat(32));
+    let reply = json!({ "error": { "message": format!(
+        "no user for {key}\n{}", "lorem ipsum ".repeat(2000)
+    ) } })
+    .to_string();
+    let (base, _heard) = provider("401 Unauthorized", Box::leak(reply.into_boxed_str()));
+    let state = json!("x");
+    let questions = json!({ "done": { "type": "noul", "instructions": "?" } });
+    let decided = decide_in(
+        &log,
+        &conf(&base, Some(&key)),
+        &asking(Some("/repo"), &state, &questions),
+        1_000,
+    );
+    let Decided::Skipped(Skip::Failed(why)) = decided else {
+        panic!("not refused: {decided:?}");
+    };
+    let shown: String = why.chars().take(300).collect();
+    assert!(why.starts_with("Decisions refused it (401"), "{shown}");
+    assert!(!why.contains(&key[..20]), "{shown}");
+    assert!(!why.contains('\n'), "{shown}");
+    assert!(why.chars().count() <= MOST_REASON, "{shown}");
+    assert_eq!(log.failed_last("/repo").as_deref(), Some(why.as_str()));
+}
+
+#[test]
+fn a_reason_said_short_hides_the_key_and_any_word_shaped_as_one() {
+    let key = "a-key-of-no-known-shape-12345";
+    let said = short_reason(
+        &format!("refused  {key} and sk-or-v1-{} too", "ab".repeat(20)),
+        Some(key),
+    );
+    assert_eq!(said, "refused [hidden] and [hidden] too");
+    let long = short_reason(&"word ".repeat(500), None);
+    assert_eq!(long.chars().count(), MOST_REASON);
+    assert!(long.ends_with('…'), "{long}");
+}
+
 #[test]
 fn a_long_state_is_cut_after_its_secrets_are_taken_out() {
     let (short, cut) = prepared(&json!("a small state"), &[]);

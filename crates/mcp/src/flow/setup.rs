@@ -121,6 +121,7 @@ pub fn status_of(project: &Project, server: &Server) -> Value {
             let unread = devflow_engine::config::unread(text);
             said["unread"] = json!(unread);
             said["models"] = devflow_engine::models::plan(config, Agent::Claude);
+            said["decisions"] = json!(super::jev::standing(project, config));
             if !config.security.is_empty() {
                 let (in_force, left) = devflow_engine::security::in_force(
                     &config.security.targets,

@@ -168,7 +168,8 @@ pub fn decide_logged(
             latency_ms,
             truncated,
         },
-        Err(why) => Decided::Skipped(Skip::Failed(why)),
+        // The provider's own words: kept and said short, with no key in them.
+        Err(why) => Decided::Skipped(Skip::Failed(short_reason(&why, Some(key)))),
     };
     let (outcome, answers, cost_usd) = match &decided {
         Decided::Answered {
@@ -230,6 +231,40 @@ pub fn prepared(state: &Value, secrets: &[String]) -> (String, bool) {
         return (clean, false);
     }
     (clean.chars().take(MOST_STATE).collect(), true)
+}
+
+/// The most of a failure's reason kept and said: an error body is the
+/// provider's text, and any length.
+pub const MOST_REASON: usize = 160;
+
+/// A failure as devflow keeps and says it: one line of at most
+/// [`MOST_REASON`] characters, with `key` and any word shaped as an
+/// OpenRouter key taken out.
+pub fn short_reason(why: &str, key: Option<&str>) -> String {
+    let key = key.filter(|key| key.len() >= 8);
+    let words: Vec<&str> = why
+        .split_whitespace()
+        .map(|word| {
+            let hidden = key.is_some_and(|key| word.contains(key)) || key_shaped(word);
+            if hidden {
+                "[hidden]"
+            } else {
+                word
+            }
+        })
+        .collect();
+    let line = words.join(" ");
+    if line.chars().count() <= MOST_REASON {
+        return line;
+    }
+    let cut: String = line.chars().take(MOST_REASON - 1).collect();
+    format!("{}…", cut.trim_end())
+}
+
+/// A word that is an OpenRouter key by its shape, whichever key it is.
+fn key_shaped(word: &str) -> bool {
+    word.find("sk-or-")
+        .is_some_and(|at| word[at..].chars().count() >= 20)
 }
 
 /// The questions as the wire names them: assay's `boolean` is `noul` there.

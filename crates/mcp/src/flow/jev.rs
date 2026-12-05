@@ -211,7 +211,9 @@ impl Jev {
     /// or the project's last before it when none was made.
     pub fn state(&self) -> DevflowDecisions {
         let called = self.called.lock().ok().and_then(|called| called.clone());
-        let failed = called.unwrap_or_else(|| self.log.failed_last(&self.project));
+        let failed = called
+            .unwrap_or_else(|| self.log.failed_last(&self.project))
+            .map(|why| deciding::short_reason(&why, self.conf.key.as_deref()));
         rules::decisions_state(
             true,
             self.opted_out(),
@@ -302,6 +304,34 @@ pub fn decisions_of(config: &Config, jev: Option<&Jev>) -> Value {
         Jev::state,
     );
     json!(state)
+}
+
+/// Where Decisions stands for a project from the decision log alone, no
+/// call made: what `status` and `doctor` say.
+pub fn standing(project: &Project, config: &Config) -> DevflowDecisions {
+    let id = project_id(project);
+    let key = key();
+    let opted_out = Settings::of_user().opted_out.contains(&id);
+    // An older devflow kept the provider's words as they came.
+    let failed = Log::of_user()
+        .failed_last(&id)
+        .map(|why| deciding::short_reason(&why, key.as_deref()));
+    rules::decisions_state(
+        config.decisions.use_,
+        opted_out,
+        key.is_some(),
+        failed.as_deref(),
+    )
+}
+
+/// What `doctor` and `status` say of Decisions on for a project whose last
+/// call failed for `why`.
+pub fn cannot_answer(why: &str) -> String {
+    format!(
+        "Decisions is on here but cannot answer: its last call failed, {}. `devflow jev test` \
+         checks it",
+        why.trim_end_matches('.')
+    )
 }
 
 /// An item the person finished: the completion rubric's last word on it,

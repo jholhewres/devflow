@@ -43,6 +43,10 @@ pub fn status(root: &std::path::Path) -> ExitCode {
     if let Some(note) = said["note"].as_str() {
         println!("Note: {note}");
     }
+    if said["decisions"]["state"] == "failing" {
+        let why = said["decisions"]["reason"].as_str().unwrap_or_default();
+        println!("{}", flow::jev::cannot_answer(why));
+    }
     if let Some(rows) = said["models"]["origins"].as_array() {
         println!(
             "Models (preset {}, the session on {}):",

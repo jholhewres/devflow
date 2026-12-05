@@ -171,7 +171,7 @@ pub fn findings(
         said.extend(update_lock(&state.join(crate::update::LOCK)));
     }
     said.extend(project(root, consent));
-    said.extend(decisions());
+    said.extend(decisions(root));
     said
 }
 
@@ -555,7 +555,20 @@ fn sandbox(attack: &devflow_engine::config::Attack, path: &std::ffi::OsStr) -> S
     }
 }
 
-fn decisions() -> Vec<Said> {
+/// Why the last Decisions call of the project at `root` failed, when its
+/// devflow.yaml uses Decisions: read from the log, no call made.
+fn failing(root: &Path) -> Option<String> {
+    let project = Project::at(root);
+    let State::Valid(_, config) = project.read() else {
+        return None;
+    };
+    let standing = crate::flow::jev::standing(&project, &config);
+    (standing.state == devflow_engine::jev::DecisionsState::Failing)
+        .then_some(standing.reason)
+        .flatten()
+}
+
+fn decisions(root: &Path) -> Vec<Said> {
     let settings = Settings::of_user();
     let mut said = Vec::new();
     if let Err(why) = settings.checked() {
@@ -563,13 +576,15 @@ fn decisions() -> Vec<Said> {
             "Decisions settings: {why}: `devflow jev setup`"
         )));
     }
-    match credentials::source() {
-        Some(source) => said.push(ok(format!(
+    match (credentials::source(), failing(root)) {
+        // Not one to fix: every gate runs without Decisions as before.
+        (Some(_), Some(why)) => said.push(maybe(crate::flow::jev::cannot_answer(&why))),
+        (Some(source), None) => said.push(ok(format!(
             "Decisions: {} at {}, key from {source} (`devflow jev test` checks it)",
             settings.model(),
             settings.base()
         ))),
-        None => said.push(maybe(
+        (None, _) => said.push(maybe(
             "Decisions is off: no key (`devflow jev setup` to use Jev)",
         )),
     }
