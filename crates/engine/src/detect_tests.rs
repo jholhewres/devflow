@@ -542,7 +542,7 @@ fn a_scanner_not_on_the_path_is_not_offered() {
 /// cases under bench/ and is no Go project.
 #[test]
 fn govulncheck_is_offered_by_the_projects_own_go_mod_never_by_a_nested_one() {
-    let govulncheck = bin(&["govulncheck"]);
+    let govulncheck = bin(&["govulncheck", "go"]);
     let nested_only = project(&[
         (
             "bench/attack/cases/sqli/go.mod",
@@ -586,6 +586,18 @@ fn govulncheck_is_offered_by_the_projects_own_go_mod_never_by_a_nested_one() {
     );
 }
 
+/// govulncheck builds the project with `go` as it scans: without `go` on
+/// the PATH it is not offered.
+#[test]
+fn govulncheck_is_offered_only_with_go_on_the_path() {
+    let own = project(&[("go.mod", "module example.com/cards\n")]);
+    assert_eq!(offered(own.path(), &bin(&["govulncheck"])), [""; 0]);
+    assert_eq!(
+        offered(own.path(), &bin(&["govulncheck", "go"])),
+        ["govulncheck"]
+    );
+}
+
 /// The variable a `$` in a command starts.
 fn variable_at(after: &str) -> &str {
     let end = after
@@ -599,7 +611,14 @@ fn variable_at(after: &str) -> &str {
 /// machine or this checkout. Only gitleaks stays off the network.
 #[test]
 fn a_scanners_check_reads_its_context_only_from_the_environment() {
-    let bin = bin(&["gitleaks", "osv-scanner", "govulncheck", "npm", "semgrep"]);
+    let bin = bin(&[
+        "gitleaks",
+        "osv-scanner",
+        "govulncheck",
+        "go",
+        "npm",
+        "semgrep",
+    ]);
     let dir = project(&[
         ("go.mod", "module example.com/cards\n"),
         ("package-lock.json", "{}\n"),

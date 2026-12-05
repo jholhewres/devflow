@@ -940,15 +940,16 @@ attack-report.json's `scanner` and the tool's summary say how many
 the PATH as an open decision, with the check it would add: gitleaks for
 secrets, with `--redact` so its report holds none of them, osv-scanner for
 dependencies, govulncheck for a project with a `go.mod` at its root (never
-one nested under it), `npm audit` for a project with a `package-lock.json`
-of any size, and semgrep for code. None is added without your yes (on the
-terminal, its own question; through the tool, a `set` entry naming its
-check, `stages.execution.checks.<name>`), and one not installed is not
-offered. Once devflow.yaml holds a scanner's check, neither the preview nor
-`status` lists it as open. Each writes its report into the report folder
-through a script, as any check does. All but gitleaks reach the network as
-they run: semgrep to fetch its rules, the others to ask a vulnerability
-database (npm audit sends the dependency tree to the npm registry).
+one nested under it) and `go` on the PATH, `npm audit` for a project with a
+`package-lock.json` of any size, and semgrep for code. None is added
+without your yes (on the terminal, its own question; through the tool, a
+`set` entry naming its check, `stages.execution.checks.<name>`), and one
+not installed is not offered. Once devflow.yaml holds a scanner's check,
+neither the preview nor `status` lists it as open. Each writes its report
+into the report folder through a script, as any check does. All but
+gitleaks reach the network as they run: semgrep to fetch its rules, the
+others to ask a vulnerability database (npm audit sends the dependency tree
+to the npm registry).
 
 ## Payload repertoire
 

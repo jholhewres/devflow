@@ -806,6 +806,8 @@ struct Known {
     program: &'static str,
     /// The file at the project's root it reads; `None` for any project.
     wants: Option<&'static str>,
+    /// Another program it runs as it scans, which must be on the `PATH` too.
+    with: Option<&'static str>,
     finds: &'static str,
     network: Option<&'static str>,
     name: &'static str,
@@ -818,6 +820,7 @@ const SCANNERS: [Known; 5] = [
     Known {
         program: "gitleaks",
         wants: None,
+        with: None,
         finds: "secrets",
         network: None,
         name: "gitleaks",
@@ -828,6 +831,7 @@ const SCANNERS: [Known; 5] = [
     Known {
         program: "osv-scanner",
         wants: None,
+        with: None,
         finds: "dependencies",
         network: Some("to ask osv.dev of each dependency"),
         name: "osv-scanner",
@@ -837,6 +841,8 @@ const SCANNERS: [Known; 5] = [
     Known {
         program: "govulncheck",
         wants: Some("go.mod"),
+        // It builds the packages it scans.
+        with: Some("go"),
         finds: "dependencies",
         network: Some("to ask the Go vulnerability database"),
         name: "govulncheck",
@@ -846,6 +852,7 @@ const SCANNERS: [Known; 5] = [
     Known {
         program: "npm",
         wants: Some("package-lock.json"),
+        with: None,
         finds: "dependencies",
         network: Some("to send the dependency tree to the npm registry"),
         name: "npm-audit",
@@ -855,6 +862,7 @@ const SCANNERS: [Known; 5] = [
     Known {
         program: "semgrep",
         wants: None,
+        with: None,
         finds: "code",
         network: Some("to fetch its rules"),
         name: "semgrep",
@@ -880,7 +888,12 @@ fn scanners_of(files: &Files, path: &std::ffi::OsStr) -> Vec<Scanner> {
     SCANNERS
         .iter()
         .filter(|known| known.wants.is_none_or(|file| files.has(file)))
-        .filter(|known| crate::env::found_on(path, known.program.as_ref()).is_some())
+        .filter(|known| {
+            [Some(known.program), known.with]
+                .into_iter()
+                .flatten()
+                .all(|program| crate::env::found_on(path, program.as_ref()).is_some())
+        })
         .map(|known| Scanner {
             finds: known.finds,
             network: known.network,
