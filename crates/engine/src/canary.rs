@@ -297,8 +297,9 @@ fn stopped_on(ran: &Ran) -> Option<String> {
 /// command for anything else.
 fn field(kind: Kind, ran: &Ran) -> &'static str {
     match (&ran.outcome, kind, ran.exit) {
-        (Outcome::Failed(_), ..) => "stages.attack.sandbox",
+        // Before the sandbox: docker that could not start its image failed.
         (_, Kind::Docker, Some(125..=127)) => "stages.attack.image",
+        (Outcome::Failed(_), ..) => "stages.attack.sandbox",
         _ => "stages.attack.test",
     }
 }

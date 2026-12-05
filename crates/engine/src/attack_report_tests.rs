@@ -547,12 +547,14 @@ fn what_to_do_about_a_hypothesis_not_run_fits_why_it_was_not_run() {
             "stages.attack.sandbox",
         ),
         ("spawn failed: no such file", "again"),
+        ("the sandbox could not start its container: docker: Error response from daemon: pull access denied", "Pull stages.attack.image"),
     ] {
         report["hypotheses"][1]["ran"] = json!({ "result": "not_run", "reason": reason });
         let (_, why) = not_run(&report).remove(0);
         let said = to_do(&why);
         assert!(said.contains(fits), "{reason}: {said}");
-        let about_a_sandbox = reason.contains("bwrap") || reason.contains("stack");
+        let about_a_sandbox =
+            reason.contains("bwrap") || reason.contains("stack") || reason.contains("container");
         assert_eq!(said.contains("docker"), about_a_sandbox, "{reason}: {said}");
     }
     report["hypotheses"][1]["status"] = json!("not_run");

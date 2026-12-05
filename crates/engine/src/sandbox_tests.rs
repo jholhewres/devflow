@@ -815,3 +815,64 @@ fn under_bwrap_a_venvs_python_under_the_home_is_shown_but_never_local_whole() {
         );
     }
 }
+
+/// A script written by a child process, so no test that forks meanwhile
+/// holds it open ("text file busy").
+#[cfg(unix)]
+fn script_apart(path: &Path, text: &str) {
+    let done = Command::new("sh")
+        .args([
+            "-c",
+            "printf '%s' \"$1\" > \"$2\" && chmod 755 \"$2\"",
+            "sh",
+            text,
+        ])
+        .arg(path)
+        .status()
+        .expect("sh");
+    assert!(done.success(), "{done}");
+}
+
+/// Docker that could not start its image (its own exit 125, its own
+/// `docker:` line) ran no test: the run could not start, docker's line
+/// saying why, never red. A test of its own that exits 125 is red.
+#[cfg(unix)]
+#[test]
+fn an_image_docker_cannot_start_is_a_run_that_could_not_start() {
+    let dir = tempfile::tempdir().expect("dir");
+    let tree = tree_of(dir.path(), &[]);
+    let run = |name: &str, said: &str| {
+        let program = dir.path().join(name);
+        script_apart(&program, &format!("#!/bin/sh\n{said}\nexit 125\n"));
+        let docker = Sandbox {
+            kind: Kind::Docker,
+            program,
+            image: Some("devflow-none:1".into()),
+            prlimit: None,
+            network: None,
+            env: Vec::new(),
+        };
+        run_saying(
+            &docker,
+            &tree,
+            "sh t.sh",
+            ("t.sh", "t"),
+            None,
+            Limits::default(),
+        )
+    };
+    let unpulled = run(
+        "docker-unpulled",
+        "echo \"Unable to find image 'devflow-none:1' locally\" >&2\necho \"docker: Error response from daemon: pull access denied for devflow-none, repository does not exist or may require 'docker login'.\" >&2\necho \"Run 'docker run --help' for more information\" >&2",
+    );
+    match &unpulled.outcome {
+        Outcome::Failed(why) => {
+            assert!(why.starts_with(COULD_NOT_START), "{why}");
+            assert!(why.contains("pull access denied for devflow-none"), "{why}");
+        }
+        other => panic!("{other:?}: {}", unpulled.tail),
+    }
+    assert_eq!(unpulled.exit, Some(125));
+    let own = run("docker-own", "echo 'FAIL t: devflow-hole h1: its own exit'");
+    assert_eq!(own.outcome, Outcome::Red, "{}", own.tail);
+}

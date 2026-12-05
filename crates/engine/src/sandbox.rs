@@ -111,6 +111,11 @@ pub enum Outcome {
     Failed(String),
 }
 
+/// Why a run ran no test when docker could not start its container: its
+/// own error (exit 125 with its `docker:` line), an image it cannot pull
+/// among them.
+pub const COULD_NOT_START: &str = "the sandbox could not start its container";
+
 /// One run in the sandbox.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ran {
@@ -1247,7 +1252,13 @@ pub fn run_saying(
     let (outcome, exit) = match status {
         None => (Outcome::TimedOut, None),
         Some(status) if status.success() => (Outcome::Green, status.code()),
-        Some(status) => (Outcome::Red, status.code()),
+        Some(status) => match docker_failed(sandbox.kind, status.code(), &said) {
+            Some(line) => (
+                Outcome::Failed(format!("{COULD_NOT_START}: {line}")),
+                status.code(),
+            ),
+            None => (Outcome::Red, status.code()),
+        },
     };
     let green = matches!(outcome, Outcome::Green);
     let (tail, reached, none_ran, env_error, as_said) = judged(&said, exploit.1, green, fails);
@@ -1263,6 +1274,23 @@ pub fn run_saying(
         printed: Printed::of(&said),
     }
 }
+
+/// Docker's own error, when docker could not start the container: its exit
+/// 125 with a line of its own (`docker: Error response from daemon: …`),
+/// which a test that exits 125 never prints. That line, cut short.
+fn docker_failed(kind: Kind, exit: Option<i32>, said: &str) -> Option<String> {
+    if kind != Kind::Docker || exit != Some(125) {
+        return None;
+    }
+    let line = said
+        .lines()
+        .map(str::trim)
+        .find(|line| line.starts_with("docker: "))?;
+    Some(line.chars().take(MOST_DOCKER_LINE).collect())
+}
+
+/// The most of docker's own error a run's why keeps.
+const MOST_DOCKER_LINE: usize = 300;
 
 /// What a run printed, as its report keeps it (its end) and as it is judged
 /// (all of it): whether it names `test`, whether it says no test ran, the

@@ -2527,7 +2527,7 @@ pub fn env_held(report: &Value, block_on: &[crate::config::Severity]) -> Vec<Val
 
 /// Why a hypothesis was not run, in devflow's words ([`not_run`]), each
 /// with what to do so it runs ([`to_do`]).
-const NOT_RUN: [(&str, &str); 8] = [
+const NOT_RUN: [(&str, &str); 9] = [
     (
         "the attack did not try it",
         "Its attacker left it untried: try it in the session.",
@@ -2560,6 +2560,10 @@ const NOT_RUN: [(&str, &str); 8] = [
         "its sandbox run did not finish",
         "Run it again, or in the session.",
     ),
+    (
+        "the sandbox could not start its container",
+        "Pull stages.attack.image where the attack runs, or name an image docker can pull there.",
+    ),
 ];
 
 /// The hypotheses nothing ran, each with its id and why: one the attack did
@@ -2588,6 +2592,9 @@ pub fn not_run(report: &Value) -> Vec<(String, String)> {
                 2
             } else if said.contains("stages.attack.test") {
                 3
+            } else if said.starts_with(crate::sandbox::COULD_NOT_START) {
+                // Before the sandbox: docker's own line names it.
+                8
             } else if said.contains("a stack is reached") {
                 // Before the sandbox: it names docker too.
                 6

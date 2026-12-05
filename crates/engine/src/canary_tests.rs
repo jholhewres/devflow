@@ -335,10 +335,13 @@ fn a_canary_is_read_as_an_exploits_run_is() {
         (
             Wanted::Red,
             Kind::Docker,
-            Outcome::Red,
+            Outcome::Failed(format!(
+                "{}: docker: Error response from daemon: manifest for golang:9 not found",
+                crate::sandbox::COULD_NOT_START
+            )),
             Some(125),
             "Unable to find image 'golang:9' locally\ndocker: Error response from daemon: manifest for golang:9 not found\n\nRun 'docker run --help' for more information\n",
-            "it failed before its assertion",
+            "could not start its container",
             Some("docker: Error response from daemon: manifest for golang:9 not found"),
             "stages.attack.image",
         ),

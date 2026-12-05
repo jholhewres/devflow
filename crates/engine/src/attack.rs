@@ -3880,6 +3880,8 @@ fn feedback_due(hypotheses: &[Value]) -> Vec<String> {
         // Only a sandbox's run says by what it ran.
         .filter(|one| one["ran"]["by"].is_string())
         .filter(|one| matches!(one["ran"]["result"].as_str(), Some("refuted" | "not_run")))
+        // One whose sandbox never started ran nothing to rewrite.
+        .filter(|one| !text(&one["ran"], "reason").starts_with(sandbox::COULD_NOT_START))
         .filter_map(|one| one["id"].as_str().map(str::to_owned))
         .collect()
 }

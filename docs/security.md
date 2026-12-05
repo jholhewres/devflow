@@ -329,7 +329,10 @@ An attacker writes its exploits blind: it runs nothing. So once the sandbox
 ran them, each attacker whose exploit was not confirmed there (it passed,
 it went red another way than it said, or its environment or build stopped
 it), or whose hole the sandbox confirmed (see "Same cause elsewhere"), is
-given one more turn, on the same agent and model: the same packet
+given one more turn, on the same agent and model. A run whose sandbox
+could not start (docker's own error, exit 125, such as an image it cannot
+pull) ran no test: it is not run, "the sandbox could not start its
+container" with docker's line, and earns no turn. The turn gives the same packet
 and persona, then each of those hypotheses with its exploit as written,
 how its run ended in devflow's words, and the end of what the run printed.
 What a run printed is the output of the code under test, so it is given as

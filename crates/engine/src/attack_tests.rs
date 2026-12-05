@@ -2089,6 +2089,29 @@ fn an_exploit_the_sandbox_ran_and_did_not_confirm_is_due_a_second_answer() {
     );
 }
 
+/// A run whose sandbox could not start its image showed nothing of the
+/// exploit: it could not run, with why, and no second turn asks the
+/// attacker to rewrite what never ran.
+#[test]
+fn a_run_whose_sandbox_could_not_start_is_due_no_second_answer() {
+    let docker = "Unable to find image 'devflow-none:1' locally\ndocker: Error response from daemon: pull access denied for devflow-none\n";
+    let unpulled = shown_by_sandbox(
+        "h1",
+        Outcome::Failed(format!(
+            "{}: docker: Error response from daemon: pull access denied for devflow-none",
+            sandbox::COULD_NOT_START
+        )),
+        docker,
+        Some(WROTE_OUT),
+    );
+    assert_eq!(unpulled["ran"]["result"], "not_run", "{unpulled:#}");
+    assert!(
+        text(&unpulled["ran"], "reason").starts_with(sandbox::COULD_NOT_START),
+        "{unpulled:#}"
+    );
+    assert!(feedback_due(&[unpulled]).is_empty(), "no second turn");
+}
+
 /// An attacker's two turns share its part of the run's budget: the second
 /// may spend what the first left, a cent started counted as spent, and
 /// nothing when the first spent it all. A CLI that says no cost is held by
