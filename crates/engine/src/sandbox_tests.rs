@@ -25,6 +25,55 @@ fn a_test_not_named_among_those_that_need_a_sandbox_is_refused() {
     );
 }
 
+/// The words a command runs: its program's own name, then its arguments.
+fn words(command: &Command) -> Vec<String> {
+    let program = Path::new(command.get_program())
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    std::iter::once(program)
+        .chain(
+            command
+                .get_args()
+                .map(|arg| arg.to_string_lossy().into_owned()),
+        )
+        .collect()
+}
+
+/// `go` is asked its version as each sandbox runs it: bwrap runs this
+/// machine's `go version`, docker `go version` inside its image.
+#[test]
+fn go_is_asked_its_version_as_each_sandbox_runs_it() {
+    let bwrap = Sandbox {
+        kind: Kind::Bwrap,
+        program: PathBuf::from("/usr/bin/bwrap"),
+        image: None,
+        prlimit: None,
+        network: None,
+        env: Vec::new(),
+    };
+    assert_eq!(words(&go_version(&bwrap).0), ["go", "version"]);
+    let docker = Sandbox {
+        kind: Kind::Docker,
+        program: PathBuf::from("/usr/bin/docker"),
+        image: Some("golang:alpine".to_owned()),
+        ..bwrap
+    };
+    assert_eq!(
+        words(&go_version(&docker).0),
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "golang:alpine",
+            "go",
+            "version"
+        ]
+    );
+}
+
 fn git(repo: &Path, args: &[&str]) {
     let ok = Command::new("git")
         .args(args)

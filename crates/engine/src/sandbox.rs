@@ -398,19 +398,8 @@ pub fn for_tests() -> Result<Sandbox, String> {
 /// Whether `go` runs in `sandbox`, else why not: in docker's image with no
 /// network, or on this machine's PATH, which bwrap runs from.
 pub fn go_in(sandbox: &Sandbox) -> Result<(), String> {
-    let (mut command, missing) = match (sandbox.kind, &sandbox.image) {
-        (Kind::Docker, Some(image)) => {
-            let mut command = Command::new(&sandbox.program);
-            command.args(["run", "--rm", "--network", "none", image]);
-            (command, format!("the image {image} has no go"))
-        }
-        _ => (
-            crate::env::command("go"),
-            "this machine has no go for bwrap to run".to_owned(),
-        ),
-    };
+    let (mut command, missing) = go_version(sandbox);
     let mut child = command
-        .args(["go", "version"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -428,6 +417,26 @@ pub fn go_in(sandbox: &Sandbox) -> Result<(), String> {
     match docker_failed(sandbox.kind, exit, &said) {
         Some(line) => Err(format!("{COULD_NOT_START}: {line}")),
         None => Err(missing),
+    }
+}
+
+/// The command that asks `go` its version in `sandbox`, and what is said
+/// when it does not answer.
+fn go_version(sandbox: &Sandbox) -> (Command, String) {
+    match (sandbox.kind, &sandbox.image) {
+        (Kind::Docker, Some(image)) => {
+            let mut command = Command::new(&sandbox.program);
+            command.args(["run", "--rm", "--network", "none", image, "go", "version"]);
+            (command, format!("the image {image} has no go"))
+        }
+        _ => {
+            let mut command = crate::env::command("go");
+            command.arg("version");
+            (
+                command,
+                "this machine has no go for bwrap to run".to_owned(),
+            )
+        }
     }
 }
 
