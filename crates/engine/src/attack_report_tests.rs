@@ -1518,6 +1518,20 @@ fn a_surfaces_variants_are_said_in_or_outside_the_surface() {
         "{apart}"
     );
     assert!(!apart.contains("the diff"), "{apart}");
+    // The SARIF says it in the same words.
+    let sarif = sarif(&report, &Known::of(&report));
+    let outside = sarif["runs"][0]["results"]
+        .as_array()
+        .expect("results")
+        .iter()
+        .find(|one| one["properties"]["outsideDiff"] == true)
+        .expect("the one outside");
+    let said = text(&outside["message"], "text");
+    assert!(
+        said.contains("a variant of h1 outside the surface"),
+        "{said}"
+    );
+    assert!(!said.contains("the diff"), "{said}");
 }
 
 /// Holes that chain are listed as one path in the markdown and the JSON:

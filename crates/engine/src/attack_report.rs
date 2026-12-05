@@ -1996,15 +1996,17 @@ fn location(one: &Value) -> Value {
 /// the confirmed holes carried to the next run, said so: shown by the run
 /// named, not run again at this HEAD.
 pub fn sarif(report: &Value, known: &Known) -> Value {
+    let scope = crate::attack::scope_said(report);
     let mut results: Vec<Value> = hypotheses(report, known)
         .into_iter()
         .filter(|one| one["status"] == "confirmed")
         .map(|one| {
             let class = text(&one, "class");
-            // A variant outside the diff is said so: followed up apart.
+            // A variant outside what the attack read is said so: followed
+            // up apart.
             let elsewhere = match (one["outside_diff"] == true, one["variant_of"].as_str()) {
                 (true, Some(of)) => format!(
-                    ", a variant of {of} outside the diff: followed up apart, it holds nothing of this item"
+                    ", a variant of {of} outside {scope}: followed up apart, it holds nothing of this item"
                 ),
                 _ => String::new(),
             };
