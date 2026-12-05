@@ -83,8 +83,8 @@ Their no writes nothing, the attack does not run, and the question is not
 asked again for five minutes: say so and stop. A client that cannot ask gets
 the command for the person, `devflow setup --attack`, to run in a terminal:
 give it to them and stop. The answer may carry `asked` (what their yes set),
-`for_the_person` (what the attack runs without, and how they set it),
-`budget_note` and `stack` (why the stack is not in force): pass each on.
+`for_the_person` (what the attack runs without, and how they set it) and
+`stack` (why the stack is not in force): pass each on.
 
 A review asked with `"attack": true` runs this step itself: the attack's
 answer is under the review's `attack` key, or `{ "error": … }`; go on from
@@ -272,9 +272,9 @@ With `sensitive`, one attack per [[item]] is enough: a fix is proven by its
 exploit test turning green or by its proof, not by attacking again, and the
 review after the fix does not ask for another.
 
-`stages.attack.budget` (`run_usd`, `month_usd`), set only by the person
-(a CLI paid by API; a subscription needs none), holds the cost: a run past the
-month's budget is refused before it starts, and one run is capped by the CLI's
-own spending limit where it has one (Claude Code's), else by its time. Each
-report keeps its numbers; `devflow status --attack` adds them up for the
-project, with what the review missed and the run mode they suggest.
+devflow measures an attack by its time, its tokens and what it found, never
+by dollars: each attacker's turn is held by its timeout alone. A
+`stages.attack.budget` an older devflow wrote is no longer read: the run goes
+on, and `status` says so once. Each report keeps its numbers; `devflow status
+--attack` adds them up for the project, with what the review missed and the
+run mode they suggest.

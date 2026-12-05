@@ -13,7 +13,7 @@ project on devpit's Devflow, read where it is). `devflow setup` writes it;
 | `devflow doctor --attack` | prove the attack's sandbox and exploit test command with a canary of two tests, one red and one green, no model called ([security](security.md)) |
 | `devflow config get` · `set <path> <value>` | read or change `devflow.yaml` |
 | `devflow status` | each stage's and reviewer's model, where it came from, and what the newest review spent (`spent`) |
-| `devflow status --attack` | what the attacks cost and confirmed, how long a hole stays open, which causes come back, and the run mode they suggest |
+| `devflow status --attack` | what the attacks confirmed, their time and tokens, how long a hole stays open, which causes come back, and the run mode they suggest |
 | `devflow attack <item>` · `--range A..B` · `--surface <path>...` | attack a work item, a release range in CI, or files as they stand ([security](security.md)) |
 | `devflow payloads list` · `table` · `add` | the attack's payload repertoire |
 | `devflow jev setup` · `test` | Decisions (Jev) through OpenRouter, opt-in |

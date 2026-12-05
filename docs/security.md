@@ -175,8 +175,9 @@ A field is asked only for what has no safe default: the command when no
 runner devflow knows was found, the image when docker is the sandbox and
 none was found, and the listed targets, with what each resolves to, which
 start unticked. Most often there is no field, and the question is its text
-with Accept and Decline. A budget is never asked: the attackers run on the
-person's own CLI, most often a subscription.
+with Accept and Decline. No budget is asked: devflow measures an attack by
+time, tokens and outcome, never by dollars, and an attacker's turn is held
+by its timeout alone.
 
 On a yes devflow edits devflow.yaml in place, keeping what devpit or the
 person wrote and their comments (a file that names the attack by its older
@@ -385,7 +386,7 @@ this turn but a variant of a hole the attacker confirmed: an answer for one
 the attacker was not shown is dropped, and counted. A hypothesis several attackers found is shown only to the one
 whose exploit ran. There is one second turn, never a third. With no sandbox
 (the session runs the exploits) there is none: what the session's runs show
-is its own to act on. An attacker that fails, refuses or runs out of budget
+is its own to act on. An attacker that fails, refuses or runs out of time
 in its second turn leaves the first round as it was, saying why under its
 `feedback`; devflow asks nobody in its place.
 
@@ -394,7 +395,7 @@ what came of them: `rewritten`, `controls_named`, `left`, and the answers
 `dropped`. Each attacker says its `turns`, 1 or 2, and keeps its second
 turn apart under `feedback`: its `result` (`answered` or `not_run`, with
 why), how many it was `asked` of, why each answer dropped was
-(`dropped_why`), and its cost and time, which are also added to the
+(`dropped_why`), and its time and tokens, which are also added to the
 attacker's own.
 `stages.attack.feedback: off` switches the second turn off, the hunt for
 variants with it:
@@ -467,15 +468,12 @@ proof keeps `bypass`: how many were `tried` and `confirmed`, `ran_at`,
 why (every bypass written of it dropped is that). The `attack` answer names
 each bypass confirmed under `bypasses`, with the next step: fix it, commit,
 prove the run again. A proof at a HEAD whose fix was already attacked asks
-nothing again; a turn that never started there (the month spent, the fix's
-diff unread) is said `asked: false`, and the next proof at that HEAD asks
-it.
+nothing again; a turn that never started there (the fix's diff unread) is
+said `asked: false`, and the next proof at that HEAD asks it.
 
-The turn spends within the run's budget and the month's: the month is
-checked first, and a month spent refuses it before it starts; the turn is
-capped by what the run's attackers and the month left. Its cost and time
-are added to that attacker's, kept apart under its `bypass`, and the run's
-line in the ledger is written again. A turn that fails, refuses or runs out
+The turn is held by its timeout alone. Its time and tokens are added to
+that attacker's, kept apart under its `bypass`, and the run's line in the
+ledger is written again. A turn that fails, refuses or runs out
 leaves the proof as it stood, its `bypass` `not_run` with why, and the gate
 holds nothing for it; devflow asks nobody in its place.
 `stages.attack.bypass: off` switches it off:
@@ -593,32 +591,27 @@ A review's finding takes a recorded PoC run the same way: the review tool's
 finding in a review (the review tool's `attack: true`) with no recorded run,
 its description starting `unconfirmed:`, is followed up as well.
 
-## Budget and metrics
+## Time, tokens and metrics
 
 The attack runs on a large model and reads more than a reviewer. On one
-measured change of about 700 lines, one attack took 6 to 8 minutes and
-US$ 1.40 to 1.80 ([measurements](measurements/2026-11-presets.md)).
-`per-item` pays that after every change, so `sensitive` or `release` is the
-usual choice. Nothing caps it unless the person sets `stages.attack.budget`
-(a CLI paid by API; a subscription needs none):
+measured change of about 700 lines, one attack took 6 to 8 minutes and read
+0.7 to 0.9 million tokens ([measurements](measurements/2026-11-presets.md)).
+`per-item` spends that after every change, so `sensitive` or `release` is
+the usual choice.
 
-- `run_usd` caps one run: the attacker's turn stops there, the report says
-  what capped it (`run_capped_by`) and whether a cap ended a turn
-  (`run_cap_hit`, each attacker's `cap_hit`; attack-report.json's
-  `run_cap_hit` too, and the markdown's header), and several attackers share
-  it. An attacker's two turns share its part: its second is capped by what
-  its first left, and one whose first spent it all has no second, its
-  `feedback` saying so.
-- `month_usd` refuses a run before it starts once the month's attacks spent
-  it. A ledger devflow cannot read refuses too: it never counts as nothing
-  spent. A turn that gave no answer counts what its CLI said it spent;
-  only when it said nothing does its cap stand for it, as `cost_estimated`.
+devflow measures an attack by its time, its tokens and what it found, never
+by dollars: what a CLI prints of a turn's cost is never read, and no agent
+CLI is given a cap in dollars. Each attacker's turn is held by its timeout
+alone (40 minutes); the report says whether one reached it (`run_cap_hit`,
+each attacker's `cap_hit`; attack-report.json's `run_cap_hit` too, and the
+markdown's header).
 
-The question of devflow 0.6.2 and 0.6.3 filled the budget in with US$ 5 per
-attack and US$ 50 a month. Where consent.json says it asked them and the
-file still says those amounts, they hold no attack: `devflow doctor` points
-them out, and `devflow config set stages.attack.budget null` takes them
-out. An amount the person changed holds as written.
+A devflow.yaml an older devflow wrote may still hold `stages.attack.budget`
+(`run_usd`, `month_usd`). It loads and runs as before, its budget read by
+nothing: no amount stops a run, and `devflow status` and `devflow doctor`
+each say once that it is no longer read. Take the line out of the file. A
+ledger line or an `attack.json` an older devflow wrote with a cost still
+reads; its dollar figure is never summed or said.
 
 Each run's numbers are kept on its report and in the project's ledger,
 beside its runs and never in the repository. `metrics.duration_ms` is the
@@ -630,7 +623,7 @@ those rewrote, `timing_ms` the runs past the first of a proof by time,
 `bypass_ms` the turns that tried to get past a fix (only once one was
 asked), and `total_ms` (the
 ledger's `wall_ms`); the markdown says it in one line. `devflow status --attack` adds
-them up: runs, cost, what was confirmed, what the review's security reader
+them up: runs, time and tokens, what was confirmed, what the review's security reader
 missed (a variant outside the diff is not counted as missed), and the run
 mode those numbers suggest. `metrics.by_attacker` names each attacker's
 lens.
@@ -767,7 +760,7 @@ own words.
 ## In CI
 
 `devflow attack --range A..B` attacks a release range headless, as a
-pipeline runs it, with the stage's settings and budget:
+pipeline runs it, with the stage's settings:
 
 - It writes `devflow-attack.sarif` and `devflow-attack.junit.xml` in the
   current folder (`--sarif FILE`, `--junit FILE` to name them), each held
@@ -776,7 +769,7 @@ pipeline runs it, with the stage's settings and budget:
 - It exits 0 when nothing confirmed is in `review.block_on`, 1 when a
   confirmed exploit is, and 2 when the attack could not run: devflow off in
   the project, its attack stage off (as in a devflow.yaml that names none),
-  the month's budget spent, no attacker answering.
+  no attacker answering.
 - A hypothesis no sandbox ran proves nothing either way. Each is warned of
   on stderr (and as a `::warning` on GitHub Actions), with why and the step
   that fits it, and is a skipped case
@@ -785,10 +778,10 @@ pipeline runs it, with the stage's settings and budget:
   with an `image`.
 - No security target or stack is in force there: both are confirmed on the
   person's terminal, so exploits run with no network at all.
-- `run_usd` caps each run. `month_usd` counts what the project's ledger,
-  `.devflow/runs/attack-ledger.jsonl`, says this month: a runner that starts
-  from a fresh checkout each time keeps it only when the pipeline caches
-  that folder. GitHub scopes a cache to the ref that saved it, and a tag's
+- The project's ledger, `.devflow/runs/attack-ledger.jsonl`, keeps each
+  run's numbers and the holes it left open, which the next attack runs
+  again: a runner that starts from a fresh checkout each time keeps it only
+  when the pipeline caches that folder. GitHub scopes a cache to the ref that saved it, and a tag's
   run reads only its own and the default branch's, so the example runs from
   the default branch, by hand, with the range as its input.
 - devflow runs only where the person switched it on. A pipeline has no
@@ -827,7 +820,7 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           RANGE: ${{ inputs.range }}
         run: ~/.local/bin/devflow attack --range "$RANGE"
-      # Saved whatever the attack's exit code, so a failing run's spend counts.
+      # Saved whatever the attack's exit code, so a failing run's numbers count.
       - uses: actions/cache/save@v4
         if: always()
         with:
@@ -893,14 +886,14 @@ read as the checkout's path, whose changes reach it as any control's do.
 
 `stages.attack.attackers` declares up to four attackers, each an `agent` and
 a `model`, to cover each other's blind spots. They run one after another
-unless `stages.attack.concurrency` says how many at once; each has the run's
-time limit, so one after another takes up to that many times as long. Their hypotheses
+unless `stages.attack.concurrency` says how many at once; each turn has its
+own timeout, so one after another takes up to that many times as long. Their hypotheses
 are consolidated: the same file and class within a few lines, found by two
 attackers, are one, naming every attacker that found it; one attacker's own
-hypotheses stay apart. The run's budget is shared out among them. An
-attacker that refuses or fails leaves its part not run, and devflow switches
-no other agent or model in its place. Each attacker's cost and time are kept
-on the report, its second turn's among them. The second turns run as the
+hypotheses stay apart. An attacker that refuses or fails leaves its part not
+run, and devflow switches no other agent or model in its place. Each
+attacker's time and tokens are kept on the report, its second turn's among
+them. The second turns run as the
 first did, one after another unless `concurrency` says otherwise.
 
 Each attacker may name a `lens`, where its turn starts reading; it still

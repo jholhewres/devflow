@@ -63,7 +63,7 @@ A documentação detalhada está em inglês.
 | | |
 |---|---|
 | [Configuração](docs/configuration.md) | comandos, `devflow.yaml`, critérios de aceite, modelos, chaves |
-| [Segurança e ataque](docs/security.md) | o revisor de segurança, a etapa de ataque, o sandbox, orçamento, relatórios e CI |
+| [Segurança e ataque](docs/security.md) | o revisor de segurança, a etapa de ataque, o sandbox, tempo e tokens, relatórios e CI |
 | [Integrações](docs/integrations.md) | o que cada CLI de agente e IDE recebe, e como |
 | [Instalação e atualização](docs/install.md) | as opções do instalador, a atualização automática, as releases assinadas |
 | [Design e releases](docs/plan.md) | como o devflow é feito, e o que cada release mudou |

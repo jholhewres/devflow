@@ -83,7 +83,7 @@ nothing, and any own stage's gate passed.
 | Host environment | `env`: login `PATH`, `found_on`, scrubbed command | | |
 | Path guards | `fsguard`: resolve, resolve new, read within a ceiling | | |
 | Git | `git` by shell-out: review base, diff, merge base, head, changed since, lines at, fetch a pull request, detached worktree, pinned blobs | `git` on `PATH` | |
-| Agent CLIs | `ReviewAgent`: program, argv, stdin or not, answer and cost from stdout, signed out | Claude Code, Codex, Gemini CLI, Cursor, OpenCode | the same adapters |
+| Agent CLIs | `ReviewAgent`: program, argv, stdin or not, answer and tokens from stdout, signed out | Claude Code, Codex, Gemini CLI, Cursor, OpenCode | the same adapters |
 | Hooks, plugin | the Claude Code plugin at the repository's root (skills, commands, reviewer agents, Stop and SessionStart hooks calling `devflow hook …`); the Gemini extension; ready configs for the rest | `install.sh` / `devflow register` | devpit's launch line |
 | Decisions | `Judge`: rubric and state in, answer out | off; OpenRouter opt-in, as in devpit, the key in `OPENROUTER_API_KEY` or `$XDG_CONFIG_HOME/devflow/credentials` (0600) | devpit's provider and log |
 | Home, runs | `devflow.yaml` or `.devflow/`; `.devflow/runs/` ignored by git; `.devflow/lock`; personal layer in `$XDG_CONFIG_HOME/devflow/`; team cache in `$XDG_CACHE_HOME/devflow/` | | devpit passes its home and keeps its runs |

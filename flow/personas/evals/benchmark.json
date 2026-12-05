@@ -25,7 +25,6 @@
         "total": 6,
         "time_seconds": 34.1,
         "tokens": 36314,
-        "cost_usd": 0.0337,
         "tool_calls": 2,
         "errors": 0
       },
@@ -74,7 +73,6 @@
         "total": 6,
         "time_seconds": 39.5,
         "tokens": 47563,
-        "cost_usd": 0.0515,
         "tool_calls": 4,
         "errors": 0
       },
@@ -123,7 +121,6 @@
         "total": 5,
         "time_seconds": 35.4,
         "tokens": 37594,
-        "cost_usd": 0.0507,
         "tool_calls": 2,
         "errors": 0
       },
@@ -167,7 +164,6 @@
         "total": 5,
         "time_seconds": 35.9,
         "tokens": 35562,
-        "cost_usd": 0.0488,
         "tool_calls": 3,
         "errors": 0
       },
@@ -211,7 +207,6 @@
         "total": 6,
         "time_seconds": 31.0,
         "tokens": 37827,
-        "cost_usd": 0.0532,
         "tool_calls": 2,
         "errors": 0
       },
@@ -260,7 +255,6 @@
         "total": 6,
         "time_seconds": 36.0,
         "tokens": 50598,
-        "cost_usd": 0.0566,
         "tool_calls": 4,
         "errors": 0
       },
@@ -309,7 +303,6 @@
         "total": 6,
         "time_seconds": 38.5,
         "tokens": 71740,
-        "cost_usd": 0.068,
         "tool_calls": 4,
         "errors": 0
       },
@@ -358,7 +351,6 @@
         "total": 6,
         "time_seconds": 39.8,
         "tokens": 50404,
-        "cost_usd": 0.0528,
         "tool_calls": 4,
         "errors": 0
       },
@@ -415,8 +407,7 @@
         "stddev": 14947.877,
         "min": 36314,
         "max": 71740
-      },
-      "cost_usd": 0.2056
+      }
     },
     "without_skill": {
       "pass_rate": {
@@ -436,8 +427,7 @@
         "stddev": 6162.946,
         "min": 35562,
         "max": 50598
-      },
-      "cost_usd": 0.2097
+      }
     },
     "delta": {
       "pass_rate": "+0.18",

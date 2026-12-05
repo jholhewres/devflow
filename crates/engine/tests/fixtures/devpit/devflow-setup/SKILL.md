@@ -198,7 +198,9 @@ one with no `run`, and what `devflow setup` writes; `per-item`; `release`),
 `access`, `injection`, `model`, `supply` or `logic`, where its turn starts)
 and `concurrency`, `feedback` and `bypass` (`on` unless `off`: each attacker's
 second turn on what the sandbox showed, and one more turn to get past a
-proven fix), and `budget`, which only the person sets. `review.attack` is its older name: saying both makes the
+proven fix). `budget` is no longer read: devflow measures an attack by time,
+tokens and outcome, and its turn is held by its timeout alone; one an older
+devflow wrote is said by `status` and `doctor`, never applied. `review.attack` is its older name: saying both makes the
 file invalid. Only an exploit test that ran confirms a hypothesis.
 `security.targets` lists the project's own running instances the attack may
 send requests to (loopback, `localhost`, `host.docker.internal` or a docker

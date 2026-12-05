@@ -132,7 +132,7 @@ line HEAD does not have goes to `dropped`. The verdict is
 `request_changes` when any finding's severity is in `review.block_on`
 (`critical` and `high` when unset), else `approve`. devpit attaches the
 files to the card and comments the verdict and the findings by axis, with
-each reviewer's time and cost.
+each reviewer's time.
 
 The person can call a finding a false positive in the card's diff; it then
 holds nothing.

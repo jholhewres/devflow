@@ -716,8 +716,9 @@ exploit said it fails with, lets the attacker see what the sandbox showed
 and answer it, attacks a fix before its hole is called shut, and keeps the
 holes an item showed in front of its next attack. Turning it on is one yes.
 A devflow.yaml that says nothing new runs as before, with the new turns on,
-and the engine's stable modules only gain. How each part works, and how to
-read the reports: [security.md](security.md).
+and the engine's stable modules only gain, but for the dollar figures, which
+go. How each part works, and how to read the reports:
+[security.md](security.md).
 
 **It finds more**
 
@@ -788,6 +789,20 @@ read the reports: [security.md](security.md).
 - The setup offers the scanners it finds on the PATH (gitleaks,
   osv-scanner, govulncheck, `npm audit`, semgrep), each added only on a yes.
 
+**It measures by time, tokens and outcome, never by dollars**
+
+No turn's dollar cost is read: what an agent CLI prints of it
+(`total_cost_usd`) is never parsed, and no CLI is given `--max-budget-usd`.
+The attack has no budget: `stages.attack.budget` (`run_usd`, `month_usd`),
+its month check and the ledger's spend are gone, and each attacker's turn is
+held by its timeout alone. A devflow.yaml that still holds a budget loads
+and runs as before, and `devflow status` and `devflow doctor` each say once
+that it is no longer read; a ledger line or an `attack.json` that holds a
+cost still reads. The reports, `devflow status --attack`, the attack's JSON
+and the benchmark say time and tokens instead. Decisions, on the person's
+own OpenRouter key and held to a daily cap in dollars they set, is the one
+exception.
+
 **Signed releases**
 
 - Each release signs its `checksums.txt` with minisign. `devflow update`
@@ -799,8 +814,8 @@ read the reports: [security.md](security.md).
 
 - `cargo xtask attack-bench` attacks eleven small Go projects, eight with a
   hole planted and three twins with it shut. 0.7.6 and 0.8.0 both find all
-  eight holes; 0.8.0 takes 31% longer, for the second turn
-  ([measurements](measurements/2026-12-attack-bench.md)).
+  eight holes; 0.8.0 takes 31% longer, for the second turn, and reads 87%
+  more input tokens ([measurements](measurements/2026-12-attack-bench.md)).
 - `cargo xtask sandbox-check`, last in `make check`, names the tests that
   returned early without a sandbox; CI runs them on pinned images.
 
@@ -816,6 +831,15 @@ read the reports: [security.md](security.md).
   diff is read as code as it stands; `runs::is_run`. A host that builds
   one of these structs field by field adds the new fields; devpit at
   366906f3 builds none of them so.
+- The dollar figures go from the stable modules: `config::Budget` and
+  `config::Attack::budget`, and `review::Ran::cost_usd` and
+  `review::Consolidated::cost_usd`. `config::NO_BUDGET` says why a budget
+  left in a file is no longer read, as `config::unread` names it, and
+  `Config::to_json` says no `budget`; `review::spent` and a reader's
+  `tries` say no `cost_usd`, and a reviewer's line in the comment no dollar
+  figure. review.json, findings.json and the review's answer keep
+  `cost_usd` on each reviewer and on the consolidation, always null, for
+  the hosts that read them.
 - `devflow config set`, the `set` tool and `setup`'s `set`: a name no list
   item has adds the item whose `name` the value carries
   (`stages.execution.checks.<name>`).
@@ -832,6 +856,22 @@ read the reports: [security.md](security.md).
   19; `attack_metrics::hole_key`; `payloads::SHIPPED`
   holds 12; `workspace::{file_at, unchanged_since, FileAt}` and
   `Flowed::homes`.
+- Internal modules lose their dollar figures: `agents::Reviewed::cost_usd`,
+  `agents::Unreviewed::Charged` and `Unreviewed::cost_usd`,
+  `agents::BUDGET_SPENT`, `agents::cost_of` and `ReviewAgent::cost_of` go,
+  and `ReviewAgent::answer_of` and `agents::answer_of` answer the text
+  alone; `attack::Given` and `attack::Bypassing` say `timeout` where they
+  said `budget`, and `attack::month_left` and
+  `attack_metrics::{spent_in, month_of}` go.
+- attack.json loses `budget` (`run_usd`, `month_usd`,
+  `month_spent_before`, `run_capped_by`, `run_cap_hit`, `run_share_usd`);
+  each attacker loses `cost_usd`, `cost_estimated` and `capped_by`, and its
+  `feedback` and `bypass` their `cost_usd`; `metrics` loses `cost_usd` and
+  `cost_per_confirmed` and gains `tokens`, and `metrics.by_attacker` says
+  `tokens` where it said `cost_usd`. attack-report.json's `metrics` follow,
+  and its markdown says the run's time and tokens. The ledger's lines and
+  `devflow status --attack` lose `cost_usd` and `cost_per_confirmed` and
+  gain `tokens`. The `attack` tool's answer loses `budget_note`.
 - attack.json: a hypothesis may carry `round`, `tries`, `refutation`
   (`control`, `run`, `shut`), `control_said`, `control_at`, `variant_of`,
   `outside_diff`, `bypass_of`, `from: bypass`, `confirmed_at`, `chain`,
@@ -860,7 +900,9 @@ read the reports: [security.md](security.md).
   `for: setup`.
 - Commands: `devflow doctor --attack`, `devflow attack --surface`, and
   `devflow setup`'s one yes; `cargo xtask attack-bench` and `cargo xtask
-  sandbox-check`.
+  sandbox-check`. `devflow attack --range` exits 2 no longer for a month's
+  budget spent; the benchmark's results say each case's `tokens` (`input`,
+  `output`) where they said `cost_usd`.
 
 ## Release
 

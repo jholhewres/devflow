@@ -24,7 +24,6 @@
         "total": 7,
         "time_seconds": 139.8,
         "tokens": 226661,
-        "cost_usd": 0.4835,
         "tool_calls": 21,
         "errors": 0
       },
@@ -78,7 +77,6 @@
         "total": 7,
         "time_seconds": 26.7,
         "tokens": 22857,
-        "cost_usd": 0.0253,
         "tool_calls": 2,
         "errors": 0
       },
@@ -132,7 +130,6 @@
         "total": 7,
         "time_seconds": 119.0,
         "tokens": 249629,
-        "cost_usd": 0.3947,
         "tool_calls": 19,
         "errors": 0
       },
@@ -186,7 +183,6 @@
         "total": 7,
         "time_seconds": 38.7,
         "tokens": 38147,
-        "cost_usd": 0.0361,
         "tool_calls": 3,
         "errors": 0
       },
@@ -240,7 +236,6 @@
         "total": 5,
         "time_seconds": 105.1,
         "tokens": 188228,
-        "cost_usd": 0.3047,
         "tool_calls": 18,
         "errors": 0
       },
@@ -284,7 +279,6 @@
         "total": 5,
         "time_seconds": 37.3,
         "tokens": 36164,
-        "cost_usd": 0.033,
         "tool_calls": 3,
         "errors": 0
       },
@@ -336,8 +330,7 @@
         "stddev": 25330.498,
         "min": 188228,
         "max": 249629
-      },
-      "cost_usd": 1.1829
+      }
     },
     "without_skill": {
       "pass_rate": {
@@ -357,8 +350,7 @@
         "stddev": 6788.82,
         "min": 22857,
         "max": 38147
-      },
-      "cost_usd": 0.0944
+      }
     },
     "delta": {
       "pass_rate": "+0.84",
@@ -646,7 +638,7 @@
     "One run per configuration per case; iteration 1 is in history and the skill beat the baseline on every case in both.",
     "The baseline does find the shell injection and the AGENTS.md break in prose; it loses on everything the gate needs: no packet with BASE and HEAD, no findings JSON, no axes, no PoC field, no verdict a tool can read.",
     "The pilot run reviewed only the security axis, because devflow.yaml listed one reviewer; the skill now says all three axes are reviewed every time and review.reviewers only picks the agent CLI for a persona.",
-    "The reviewers ran as Claude Code subagents (the Agent tool was offered to both configurations), each given its persona from .devpit/devflow/reviewers/. The with-skill runs cost the most of any case (US$0.31 to 0.48 in iteration 2), three subagents each.",
+    "The reviewers ran as Claude Code subagents (the Agent tool was offered to both configurations), each given its persona from .devpit/devflow/reviewers/. The with-skill runs spent the most tokens of any case (188,228 to 249,629 in iteration 2), three subagents each.",
     "findings.json is graded against flow/schemas/devflow-findings.schema.json as it stands now; the persona text the subagents read was the iteration 2 version (before the wording on agent, persona and empty fields)."
   ]
 }

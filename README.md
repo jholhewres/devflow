@@ -59,7 +59,7 @@ and publishes nothing. [How it works](docs/security.md).
 | | |
 |---|---|
 | [Configuration](docs/configuration.md) | commands, `devflow.yaml`, acceptance criteria, models, keys |
-| [Security and attack](docs/security.md) | the security reviewer, the attack stage, its sandbox, budget, reports and CI |
+| [Security and attack](docs/security.md) | the security reviewer, the attack stage, its sandbox, time and tokens, reports and CI |
 | [Integrations](docs/integrations.md) | what each agent CLI and IDE gets, and how |
 | [Install and updates](docs/install.md) | the installer's options, self-update, signed releases |
 | [Design and releases](docs/plan.md) | how devflow is built, and what each release changed |

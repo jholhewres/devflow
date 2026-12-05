@@ -24,7 +24,6 @@
         "total": 7,
         "time_seconds": 17.2,
         "tokens": 40700,
-        "cost_usd": 0.0513,
         "tool_calls": 3,
         "errors": 0
       },
@@ -78,7 +77,6 @@
         "total": 7,
         "time_seconds": 23.8,
         "tokens": 45666,
-        "cost_usd": 0.0511,
         "tool_calls": 5,
         "errors": 0
       },
@@ -132,7 +130,6 @@
         "total": 6,
         "time_seconds": 26.1,
         "tokens": 44605,
-        "cost_usd": 0.0587,
         "tool_calls": 3,
         "errors": 0
       },
@@ -181,7 +178,6 @@
         "total": 6,
         "time_seconds": 31.4,
         "tokens": 50430,
-        "cost_usd": 0.0691,
         "tool_calls": 5,
         "errors": 0
       },
@@ -230,7 +226,6 @@
         "total": 6,
         "time_seconds": 24.0,
         "tokens": 54114,
-        "cost_usd": 0.0536,
         "tool_calls": 4,
         "errors": 0
       },
@@ -279,7 +274,6 @@
         "total": 6,
         "time_seconds": 25.4,
         "tokens": 48463,
-        "cost_usd": 0.0605,
         "tool_calls": 5,
         "errors": 0
       },
