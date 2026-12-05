@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
+use minisign_verify::{PublicKey, Signature};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -25,13 +26,32 @@ pub const OFF: &str = "DEVFLOW_NO_UPDATE";
 /// Whether the release workflow built this binary: `DEVFLOW_RELEASE=1` at
 /// build time, which only it sets.
 pub fn released() -> bool {
-    option_env!("DEVFLOW_RELEASE") == Some("1")
+    RELEASED
 }
+
+/// Read as the binary compiles, so the check of its key below can ask it.
+const RELEASED: bool = match option_env!("DEVFLOW_RELEASE") {
+    Some(mark) => mark.len() == 1 && mark.as_bytes()[0] == b'1',
+    None => false,
+};
+
+// A release build whose key is not one would refuse every update it is offered.
+const _: () = assert!(
+    !RELEASED || key_shaped(RELEASE_KEY),
+    "release.pub, at the repository's root, is not a minisign public key: a release build \
+     needs the real one"
+);
+
+/// The key every release's `checksums.txt` is signed with: minisign's public
+/// key file, `release.pub` at the repository's root.
+pub const RELEASE_KEY: &str = include_str!("../../../release.pub");
 
 const PLUGIN: &str = "devflow@devflow";
 const MOST_ARCHIVE: u64 = 64 << 20;
 const MOST_BINARY: u64 = 128 << 20;
 const MOST_CHECKSUMS: u64 = 1 << 20;
+/// minisign's `.minisig` is four short lines, a few hundred bytes.
+const MOST_SIGNATURE: u64 = 4 << 10;
 const MOST_ENTRIES: usize = 64;
 const WAIT_LOOKUP: Duration = Duration::from_secs(10);
 const WAIT_DOWNLOAD: Duration = Duration::from_secs(120);
@@ -44,15 +64,18 @@ const STAGED: &str = ".devflow-new-";
 pub const LOCK: &str = "update.lock";
 const PLUGIN_CHECKED: &str = "plugin-checked";
 
-/// Where releases are published: GitHub, or a local server in the tests.
+/// Where releases are published, and the key that signs them: GitHub and
+/// [`RELEASE_KEY`], or a local server and a test key in the tests.
 pub struct Source {
     pub base: String,
+    pub key: &'static str,
 }
 
 impl Source {
     pub fn github() -> Source {
         Source {
             base: format!("https://github.com/{REPO}"),
+            key: RELEASE_KEY,
         }
     }
 
@@ -100,12 +123,16 @@ impl Source {
         if !reply.status().is_success() {
             return Err(format!("{url} answered {}", reply.status()));
         }
+        // Read up to the ceiling and no further: a larger file is refused.
         reply
             .body_mut()
             .with_config()
             .limit(most)
             .read_to_vec()
-            .map_err(|err| format!("{url}: {err}"))
+            .map_err(|err| match err {
+                ureq::Error::BodyExceedsLimit(_) => format!("{url} is larger than {most} bytes"),
+                err => format!("{url}: {err}"),
+            })
     }
 }
 
@@ -191,14 +218,17 @@ pub fn check(source: &Source, here: &Here, asked: bool) -> Result<Found, String>
     Ok(found)
 }
 
-/// Installs the release `found` names over `found.bin`: its archive checked
-/// against `checksums.txt`, the binary in it run once and then renamed into
-/// place. Nothing is replaced unless every step holds.
+/// Installs the release `found` names over `found.bin`: its `checksums.txt`
+/// verified against the source's key, its archive checked against it, the
+/// binary in it run once and then renamed into place. Nothing is replaced
+/// unless every step holds.
 pub fn apply(source: &Source, found: &Found, here: &Here) -> Result<(), String> {
     let latest = found.latest.as_deref().ok_or("no release was found")?;
     let name = archive(latest, here.os, here.arch).ok_or("no release build for this machine")?;
     let base = format!("{}/releases/download/v{latest}", source.base);
     let sums = source.fetch(&format!("{base}/checksums.txt"), MOST_CHECKSUMS)?;
+    let signature = source.fetch(&format!("{base}/checksums.txt.minisig"), MOST_SIGNATURE)?;
+    verified(&sums, &signature, source.key)?;
     let want = digest_in(&String::from_utf8_lossy(&sums), &name)
         .ok_or_else(|| format!("checksums.txt does not list {name}"))?;
     let bytes = source.fetch(&format!("{base}/{name}"), MOST_ARCHIVE)?;
@@ -283,6 +313,50 @@ pub fn digest_in(checksums: &str, name: &str) -> Option<String> {
         (file == name && digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()))
             .then(|| digest.to_ascii_lowercase())
     })
+}
+
+/// Whether `signature`, a minisign `.minisig`, is `key`'s over exactly
+/// `checksums`: what a release's `checksums.txt` passes before it is read.
+pub fn verified(checksums: &[u8], signature: &[u8], key: &str) -> Result<(), String> {
+    let key = public_key(key)?;
+    let signature = std::str::from_utf8(signature)
+        .ok()
+        .and_then(|text| Signature::decode(text).ok())
+        .ok_or("checksums.txt.minisig is not a minisign signature")?;
+    // Prehashed signatures only, what minisign makes by default: no legacy ones.
+    key.verify(checksums, &signature, false)
+        .map_err(|err| match err {
+            minisign_verify::Error::UnexpectedKeyId => {
+                "checksums.txt is signed by another key, not devflow's release key".to_owned()
+            }
+            _ => "checksums.txt does not match its signature".to_owned(),
+        })
+}
+
+/// Whether `key` is shaped as minisign's public key file: a comment line,
+/// then the 56 base64 characters of an Ed25519 key, which open with `RW`.
+/// A `const fn`, so a release build checks its own key as it compiles.
+pub const fn key_shaped(key: &str) -> bool {
+    let bytes = key.as_bytes();
+    let mut at = 0;
+    while at < bytes.len() && bytes[at] != b'\n' {
+        at += 1;
+    }
+    at += 1;
+    let start = at;
+    while at < bytes.len() && bytes[at] != b'\n' && bytes[at] != b'\r' {
+        let byte = bytes[at];
+        if !(byte.is_ascii_alphanumeric() || byte == b'+' || byte == b'/') {
+            return false;
+        }
+        at += 1;
+    }
+    at == start + 56 && bytes[start] == b'R' && bytes[start + 1] == b'W'
+}
+
+/// The key minisign's public key file `key` holds.
+pub fn public_key(key: &str) -> Result<PublicKey, String> {
+    PublicKey::decode(key).map_err(|err| format!("the release key is not a minisign key: {err}"))
 }
 
 fn hex(bytes: &[u8]) -> String {

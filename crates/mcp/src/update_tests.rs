@@ -6,6 +6,38 @@ use std::rc::Rc;
 
 use super::*;
 
+// A release signed once by a TEST key whose secret half is not in the
+// repository. Made with minisign 0.11; 0.12, which release.yml pins, signs
+// it to the same bytes:
+//     minisign -G -W -p test-release.pub -s test-release.key
+//     (two archives, each a `devflow` script saying a version, LICENSE in
+//      the first; tar --owner=0 --group=0 --mtime=@0 --format=gnu, gzip -n)
+//     sha256sum devflow_0.5.0_linux_amd64.tar.gz \
+//               devflow_0.6.0_linux_amd64.tar.gz > checksums.txt
+//     minisign -S -s test-release.key -m checksums.txt \
+//              -t "devflow test release, signed once for update_tests.rs"
+// The 0.6.0 archive's binary says 0.4.9: a signed release that is mis-built.
+const TEST_KEY: &str = include_str!("../tests/fixtures/update/test-release.pub");
+const SIGNED_SUMS: &[u8] = include_bytes!("../tests/fixtures/update/checksums.txt");
+const SIGNATURE: &[u8] = include_bytes!("../tests/fixtures/update/checksums.txt.minisig");
+const SIGNED_050: &[u8] =
+    include_bytes!("../tests/fixtures/update/devflow_0.5.0_linux_amd64.tar.gz");
+const SIGNED_060: &[u8] =
+    include_bytes!("../tests/fixtures/update/devflow_0.6.0_linux_amd64.tar.gz");
+
+/// `SIGNED_SUMS` with the 0.5.0 archive's digest, its first line, swapped
+/// for `body`'s: checksums changed after signing to match another archive.
+fn sums_for(body: &[u8]) -> Vec<u8> {
+    let mut sums = SIGNED_SUMS.to_vec();
+    sums[..64].copy_from_slice(hex(&Sha256::digest(body)).as_bytes());
+    sums
+}
+
+/// An archive that says it is 0.5.0 and is not the one that was signed.
+fn tampered() -> Vec<u8> {
+    tarball(&[("devflow", b"#!/bin/sh\n: tampered\necho 'devflow 0.5.0'\n")])
+}
+
 /// A release server on localhost: each path answers with a status, a
 /// `location` when it redirects, and a body.
 fn serve(routes: Vec<(String, u16, Option<String>, Vec<u8>)>) -> Source {
@@ -45,7 +77,10 @@ fn serve(routes: Vec<(String, u16, Option<String>, Vec<u8>)>) -> Source {
             let _ = stream.write_all(&body);
         }
     });
-    Source { base }
+    Source {
+        base,
+        key: TEST_KEY,
+    }
 }
 
 fn tarball(files: &[(&str, &[u8])]) -> Vec<u8> {
@@ -65,28 +100,48 @@ fn script(says: &str) -> Vec<u8> {
     format!("#!/bin/sh\necho 'devflow {says}'\n").into_bytes()
 }
 
-/// A release of `version` on a local server, its archive built from `files`
-/// and listed in checksums.txt with `digest` (the real one when `None`).
-fn release(version: &str, files: &[(&str, &[u8])], digest: Option<&str>) -> Source {
+/// A release of `version` on a local server: `sums` as its checksums.txt,
+/// `signature` as checksums.txt.minisig when there is one, and `body` as
+/// this machine's archive.
+fn published(version: &str, sums: &[u8], signature: Option<&[u8]>, body: &[u8]) -> Source {
     let name = archive(version, "linux", "x86_64").unwrap();
-    let archive = tarball(files);
-    let sum = digest.map_or_else(|| hex(&Sha256::digest(&archive)), str::to_owned);
     let at = format!("/releases/download/v{version}");
-    serve(vec![
+    let mut routes = vec![
         (
             "/releases/latest".to_owned(),
             302,
             Some(format!("https://github.com/{REPO}/releases/tag/v{version}")),
             Vec::new(),
         ),
-        (
-            format!("{at}/checksums.txt"),
+        (format!("{at}/checksums.txt"), 200, None, sums.to_vec()),
+        (format!("{at}/{name}"), 200, None, body.to_vec()),
+    ];
+    if let Some(signature) = signature {
+        routes.push((
+            format!("{at}/checksums.txt.minisig"),
             200,
             None,
-            format!("{sum}  {name}\n").into_bytes(),
-        ),
-        (format!("{at}/{name}"), 200, None, archive),
-    ])
+            signature.to_vec(),
+        ));
+    }
+    serve(routes)
+}
+
+/// The signed release of `version`, 0.5.0 or 0.6.0, as the release workflow
+/// publishes it.
+fn signed(version: &str) -> Source {
+    let body = if version == "0.5.0" {
+        SIGNED_050
+    } else {
+        SIGNED_060
+    };
+    published(version, SIGNED_SUMS, Some(SIGNATURE), body)
+}
+
+/// A release that says it is the latest, `version`, and holds nothing meant
+/// to be installed: for the checks that never download.
+fn release(version: &str) -> Source {
+    published(version, b"", None, b"")
 }
 
 fn installed(dir: &Path, version: &str) -> Here {
@@ -106,7 +161,15 @@ fn installed(dir: &Path, version: &str) -> Here {
 fn nowhere() -> Source {
     Source {
         base: "http://127.0.0.1:1".to_owned(),
+        key: TEST_KEY,
     }
+}
+
+/// The installed binary as it was: no `.prev` beside it, nothing staged.
+fn untouched(here: &Here, dir: &Path) {
+    assert_eq!(fs::read_to_string(&here.bin).unwrap(), "old");
+    assert!(!prev_of(&here.bin).exists());
+    assert!(leftovers(dir).is_empty());
 }
 
 fn leftovers(dir: &Path) -> Vec<String> {
@@ -172,6 +235,42 @@ fn checksums_are_read_as_sha256sum_writes_them() {
 }
 
 #[test]
+fn a_signature_holds_only_for_its_own_key_and_the_body_it_signed() {
+    assert_eq!(verified(SIGNED_SUMS, SIGNATURE, TEST_KEY), Ok(()));
+    let changed = verified(&sums_for(b"other"), SIGNATURE, TEST_KEY).unwrap_err();
+    assert!(
+        changed.contains("does not match its signature"),
+        "{changed}"
+    );
+    let other = verified(SIGNED_SUMS, SIGNATURE, RELEASE_KEY).unwrap_err();
+    assert!(other.contains("another key"), "{other}");
+    let garbage = verified(SIGNED_SUMS, b"untrusted comment: x\nnot base64\n", TEST_KEY);
+    assert!(
+        garbage.unwrap_err().contains("not a minisign signature"),
+        "a file shaped as no signature is refused"
+    );
+}
+
+#[test]
+fn the_committed_release_key_parses_and_a_placeholder_does_not() {
+    for key in [RELEASE_KEY, TEST_KEY] {
+        assert!(public_key(key).is_ok(), "{key}");
+        assert!(key_shaped(key), "{key}");
+    }
+    for bad in [
+        "untrusted comment: placeholder\nREPLACE-ME-WITH-THE-RELEASE-KEY\n",
+        "untrusted comment: cut short\nRWQTOZOiXgGYDBHQ\n",
+        "untrusted comment: not base64\nRWQTOZOiXgGYDBHQBCICVyR3H11ac+vgPI4/NBDBaU4J6VG5DKz8Rw!5\n",
+        "untrusted comment: not Ed25519\nRXQTOZOiXgGYDBHQBCICVyR3H11ac+vgPI4/NBDBaU4J6VG5DKz8RwT5\n",
+        "RWQTOZOiXgGYDBHQBCICVyR3H11ac+vgPI4/NBDBaU4J6VG5DKz8RwT5\n",
+        "",
+    ] {
+        assert!(public_key(bad).is_err(), "{bad}");
+        assert!(!key_shaped(bad), "{bad}");
+    }
+}
+
+#[test]
 fn the_switch_is_off_for_any_value_but_zero_or_empty() {
     assert!(is_off(Some("1")));
     assert!(is_off(Some("yes")));
@@ -215,7 +314,7 @@ fn the_persons_own_update_is_not_held_by_the_switch() {
     let dir = tempfile::tempdir().unwrap();
     let mut here = installed(dir.path(), "0.4.0");
     here.off = true;
-    let found = check(&release("0.4.0", &[], None), &here, true).unwrap();
+    let found = check(&release("0.4.0"), &here, true).unwrap();
     assert_eq!(found.refused, Some(Refused::Current));
 }
 
@@ -224,7 +323,7 @@ fn a_newer_release_is_checked_run_and_swapped_in_keeping_the_old_one() {
     let dir = tempfile::tempdir().unwrap();
     let here = installed(dir.path(), "0.4.0");
     let new = script("0.5.0");
-    let source = release("0.5.0", &[("devflow", &new), ("LICENSE", b"text")], None);
+    let source = signed("0.5.0");
     let found = check(&source, &here, false).unwrap();
     assert_eq!(found.refused, None);
     assert_eq!(found.latest.as_deref(), Some("0.5.0"));
@@ -235,10 +334,68 @@ fn a_newer_release_is_checked_run_and_swapped_in_keeping_the_old_one() {
 }
 
 #[test]
+fn an_update_with_no_signature_another_keys_or_checksums_changed_after_signing_is_refused() {
+    let unsigned = published("0.5.0", SIGNED_SUMS, None, SIGNED_050);
+    let mut others = signed("0.5.0");
+    others.key = RELEASE_KEY;
+    let changed = published(
+        "0.5.0",
+        &sums_for(&tampered()),
+        Some(SIGNATURE),
+        &tampered(),
+    );
+    for (source, why) in [
+        (unsigned, "checksums.txt.minisig answered 404"),
+        (others, "signed by another key"),
+        (changed, "does not match its signature"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let here = installed(dir.path(), "0.4.0");
+        let found = check(&source, &here, false).unwrap();
+        let said = apply(&source, &found, &here).unwrap_err();
+        assert!(said.contains(why), "{said}");
+        untouched(&here, dir.path());
+    }
+}
+
+#[test]
+fn a_release_serving_checksums_that_match_a_tampered_archive_unsigned_installs_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let (machine, _) = claude(vec![]);
+    let here = installed(dir.path(), "0.4.0");
+    let source = published("0.5.0", &sums_for(&tampered()), None, &tampered());
+    let said = asked(&source, &here, false).unwrap_err();
+    assert!(said.starts_with("0.5.0 was not installed"), "{said}");
+    untouched(&here, dir.path());
+    let said = background(&source, &here, &machine, &state);
+    assert!(said[0].contains("was not installed"), "{said:?}");
+    untouched(&here, dir.path());
+}
+
+#[test]
+fn a_signature_larger_than_its_ceiling_is_refused_before_it_is_read_whole() {
+    // Still a valid signature: minisign signs none of its untrusted comment.
+    let mut padded = format!("untrusted comment: {}\n", "x".repeat(8 << 10)).into_bytes();
+    padded.extend(SIGNATURE.splitn(2, |&byte| byte == b'\n').nth(1).unwrap());
+    assert_eq!(verified(SIGNED_SUMS, &padded, TEST_KEY), Ok(()));
+    let dir = tempfile::tempdir().unwrap();
+    let here = installed(dir.path(), "0.4.0");
+    let source = published("0.5.0", SIGNED_SUMS, Some(&padded), SIGNED_050);
+    let found = check(&source, &here, false).unwrap();
+    let why = apply(&source, &found, &here).unwrap_err();
+    assert!(
+        why.contains("checksums.txt.minisig is larger than 4096 bytes"),
+        "{why}"
+    );
+    untouched(&here, dir.path());
+}
+
+#[test]
 fn the_current_release_is_not_downloaded() {
     let dir = tempfile::tempdir().unwrap();
     let here = installed(dir.path(), "0.5.0");
-    let found = check(&release("0.5.0", &[], None), &here, false).unwrap();
+    let found = check(&release("0.5.0"), &here, false).unwrap();
     assert_eq!(found.refused, Some(Refused::Current));
 }
 
@@ -246,25 +403,23 @@ fn the_current_release_is_not_downloaded() {
 fn an_archive_that_does_not_match_its_checksum_is_never_installed() {
     let dir = tempfile::tempdir().unwrap();
     let here = installed(dir.path(), "0.4.0");
-    let new = script("0.5.0");
-    let source = release("0.5.0", &[("devflow", &new)], Some(&"0".repeat(64)));
+    // Signed checksums, and an archive that is not the one they list.
+    let source = published("0.5.0", SIGNED_SUMS, Some(SIGNATURE), &tampered());
     let found = check(&source, &here, false).unwrap();
     let why = apply(&source, &found, &here).unwrap_err();
     assert!(why.contains("does not match its checksum"), "{why}");
-    assert_eq!(fs::read_to_string(&here.bin).unwrap(), "old");
-    assert!(!prev_of(&here.bin).exists());
-    assert!(leftovers(dir.path()).is_empty());
+    untouched(&here, dir.path());
 }
 
 #[test]
 fn a_binary_that_does_not_say_the_release_is_never_installed() {
     let dir = tempfile::tempdir().unwrap();
     let here = installed(dir.path(), "0.4.0");
-    let wrong = script("0.4.9");
-    let source = release("0.5.0", &[("devflow", &wrong)], None);
+    // Signed, and its binary says 0.4.9.
+    let source = signed("0.6.0");
     let found = check(&source, &here, false).unwrap();
     let why = apply(&source, &found, &here).unwrap_err();
-    assert!(why.contains("not `devflow 0.5.0`"), "{why}");
+    assert!(why.contains("not `devflow 0.6.0`"), "{why}");
     assert_eq!(fs::read_to_string(&here.bin).unwrap(), "old");
     assert!(leftovers(dir.path()).is_empty());
 }
@@ -509,12 +664,7 @@ fn a_start_updates_the_binary_then_the_plugin_to_the_same_version() {
     ]);
     let here = installed(dir.path(), "0.4.0");
     let new = script("0.5.0");
-    let said = background(
-        &release("0.5.0", &[("devflow", &new)], None),
-        &here,
-        &machine,
-        &state,
-    );
+    let said = background(&signed("0.5.0"), &here, &machine, &state);
     assert!(said[0].starts_with("updated 0.4.0 → 0.5.0"), "{said:?}");
     assert!(said[1].contains("now 0.5.0"), "{said:?}");
     assert_eq!(fs::read(&here.bin).unwrap(), new);
@@ -557,13 +707,13 @@ fn a_host_reads_what_the_update_did_as_one_json_line() {
 fn the_persons_update_installs_and_says_from_and_to() {
     let dir = tempfile::tempdir().unwrap();
     let here = installed(dir.path(), "0.4.0");
-    let new = script("0.4.1");
-    let source = release("0.4.1", &[("devflow", &new)], None);
+    let new = script("0.5.0");
+    let source = signed("0.5.0");
     assert_eq!(
         asked(&source, &here, true).unwrap(),
         Done::Out {
             from: "0.4.0".to_owned(),
-            to: "0.4.1".to_owned()
+            to: "0.5.0".to_owned()
         }
     );
     assert_eq!(fs::read_to_string(&here.bin).unwrap(), "old");
@@ -586,7 +736,7 @@ fn the_plugin_is_asked_about_once_per_version() {
     let current = r#"[{"id":"devflow@devflow","version":"0.5.0","scope":"user"}]"#;
     let (machine, asked) = claude(vec![current]);
     let here = installed(dir.path(), "0.5.0");
-    let source = release("0.5.0", &[], None);
+    let source = release("0.5.0");
     assert!(background(&source, &here, &machine, &state).is_empty());
     assert_eq!(asked.borrow().len(), 1);
     assert!(background(&source, &here, &machine, &state).is_empty());
@@ -614,7 +764,7 @@ fn a_plugin_that_did_not_update_is_asked_about_again() {
         }),
     };
     let here = installed(dir.path(), "0.5.0");
-    let source = release("0.5.0", &[], None);
+    let source = release("0.5.0");
     let said = background(&source, &here, &machine, &state);
     assert!(said[0].contains("marketplace did not refresh"), "{said:?}");
     background(&source, &here, &machine, &state);

@@ -1,0 +1,2 @@
+468d1c8ab4695c6846438feb6f55c1938bf6edf025d1cbdb179bac08643dc147  devflow_0.5.0_linux_amd64.tar.gz
+c2d492a19a84cf9afaf62192514577dd4f4482cbd7cc251bdb5c6d7599e54912  devflow_0.6.0_linux_amd64.tar.gz
