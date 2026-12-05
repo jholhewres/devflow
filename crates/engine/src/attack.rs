@@ -313,7 +313,7 @@ fn controls_at_head(hypotheses: &mut [Value], at_head: &dyn Fn(&str) -> bool) {
 /// Whether each hypothesis leaves a record, said as one of [`RECORDS`]
 /// (one an older run kept said nothing: `unknown`), and where it is
 /// written, kept only for a kept one whose file is one of the checkout at
-/// HEAD: the record stays `kept`, its place unsaid.
+/// HEAD: a record said kept anywhere else is `unknown`, its place unsaid.
 fn records_at_head(hypotheses: &mut [Value], at_head: &dyn Fn(&str) -> bool) {
     for one in hypotheses.iter_mut() {
         let record = record_of(&one["record"]);
@@ -5581,6 +5581,10 @@ fn bypassed(
         one["id"] = json!(id);
         one["found_by"] = json!([who_of(&attacker)]);
         bypass_confirmed(&mut one, (given.head, &stamp), runs.by, &why, on_stack);
+        // Its record is placed only in a file at the HEAD it got past.
+        records_at_head(std::slice::from_mut(&mut one), &|file| {
+            crate::git::has_file_at(given.root, given.head, file)
+        });
         kept_as(given.folder, &mut one, &id)?;
         list.push(one);
     }

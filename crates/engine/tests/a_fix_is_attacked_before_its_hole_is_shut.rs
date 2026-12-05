@@ -365,6 +365,9 @@ fn a_bypass_that_gets_past_the_fix_is_a_confirmed_hypothesis_and_the_gate_holds_
         "devflow-bypass: an upper-cased cookie skips the check",
     );
     chaining["chain"] = json!(["h1", "b1"]);
+    // Its record said kept in a file not at HEAD is not known.
+    chaining["record"] = json!("kept");
+    chaining["record_at"] = json!("src/gone.rs:3");
     let ran = proved(&Turn::Answers(json!([chaining])), &yaml, None);
     let report = &ran.report;
     let hole = &report["hypotheses"][0];
@@ -382,6 +385,8 @@ fn a_bypass_that_gets_past_the_fix_is_a_confirmed_hypothesis_and_the_gate_holds_
     assert_eq!(one["bypass_of"], "h1");
     assert_eq!(one["from"], "bypass");
     assert!(one.get("chain").is_none(), "{one:#}");
+    assert_eq!(one["record"], "unknown", "{one:#}");
+    assert!(one.get("record_at").is_none(), "{one:#}");
     assert_eq!(one["verified"]["by"], "sandbox");
     assert_eq!(one["confirmed_at"], hole["proof"]["head"]["commit"]);
     assert_eq!(one["exploit"]["saved"], "exploits/h2/upper-cookie.sh");
