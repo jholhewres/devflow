@@ -7,9 +7,11 @@
 #
 #   1. asks GitHub which release is the latest, or takes --version;
 #   2. downloads the archive that fits this machine, and checksums.txt;
-#   3. refuses to go on unless the archive matches its checksum;
-#   4. puts `devflow` in ~/.local/bin (or --bin-dir);
-#   5. runs `devflow register`, which adds devflow to each tool found:
+#   3. with minisign installed, refuses to go on unless checksums.txt is
+#      signed by devflow's release key; without it, says it was not checked;
+#   4. refuses to go on unless the archive matches its checksum;
+#   5. puts `devflow` in ~/.local/bin (or --bin-dir);
+#   6. runs `devflow register`, which adds devflow to each tool found:
 #      Claude Code (its plugin marketplace), Codex and Gemini CLI (their own
 #      commands), Cursor, OpenCode and VS Code (their JSON config, copied to
 #      <file>.devflow-backup first). Run again, it changes only what differs.
@@ -31,6 +33,9 @@
 set -eu
 
 REPO="jholhewres/devflow"
+# devflow's release key, minisign's: release.pub in the repository, which a
+# test keeps equal to this copy.
+RELEASE_KEY="RWQTOZOiXgGYDBHQBCICVyR3H11ac+vgPI4/NBDBaU4J6VG5DKz8RwT5"
 
 say() { printf 'devflow: %s\n' "$*"; }
 fail() {
@@ -62,6 +67,20 @@ sha256_of() {
   else
     fail "neither sha256sum nor shasum is installed, so the download cannot be checked"
   fi
+}
+
+# Refuses unless $1/checksums.txt is signed by RELEASE_KEY, its signature
+# fetched from the release at $2, when minisign is here to tell.
+verify_signature() {
+  if ! command -v minisign >/dev/null 2>&1; then
+    say "signature not checked: minisign is not installed (install it and run this again to check it)"
+    return
+  fi
+  fetch "$2/checksums.txt.minisig" -o "$1/checksums.txt.minisig" ||
+    fail "release v$version has no checksums.txt.minisig: refusing to install it unsigned (releases before 0.8.0 were not signed)"
+  minisign -V -q -m "$1/checksums.txt" -P "$RELEASE_KEY" >/dev/null ||
+    fail "checksums.txt is not signed by devflow's release key: refusing to install it"
+  say "signature verified"
 }
 
 platform() {
@@ -98,6 +117,7 @@ obtain() {
   say "downloading $archive"
   fetch "$base/$archive" -o "$into/$archive" || fail "no $archive in release v$version"
   fetch "$base/checksums.txt" -o "$into/checksums.txt" || fail "release v$version has no checksums.txt"
+  verify_signature "$into" "$base"
   want=$(awk -v name="$archive" '$2 == name || $2 == "*" name { print $1 }' "$into/checksums.txt")
   [ -n "$want" ] || fail "checksums.txt does not list $archive"
   got=$(sha256_of "$into/$archive")
@@ -124,7 +144,7 @@ main() {
       --dry-run) dry=1 ;;
       --uninstall) uninstall=1 ;;
       -h | --help)
-        sed -n '2,27p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'
+        sed -n '2,29p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'
         return 0
         ;;
       *) fail "unknown option $arg (see --help)" ;;

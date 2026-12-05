@@ -271,6 +271,16 @@ fn the_committed_release_key_parses_and_a_placeholder_does_not() {
 }
 
 #[test]
+fn the_install_script_verifies_with_the_key_the_binary_carries() {
+    let script = include_str!("../../../install.sh");
+    let key = RELEASE_KEY.lines().nth(1).unwrap();
+    assert!(
+        script.contains(&format!("\nRELEASE_KEY=\"{key}\"\n")),
+        "install.sh's RELEASE_KEY is not release.pub's key"
+    );
+}
+
+#[test]
 fn the_switch_is_off_for_any_value_but_zero_or_empty() {
     assert!(is_off(Some("1")));
     assert!(is_off(Some("yes")));
