@@ -393,6 +393,21 @@ fn a_bypass_that_gets_past_the_fix_is_a_confirmed_hypothesis_and_the_gate_holds_
         one.get("proof").is_none(),
         "its own proof comes after the next fix"
     );
+    // Its run says when it ran, the proof's time, and the turn's time is
+    // counted with the attack's.
+    assert_eq!(one["verified"]["when"], "20261204T160000Z", "{one:#}");
+    assert!(report["profile"]["bypass_ms"].is_u64(), "{report:#}");
+    // The ledger says how long the hole stayed open: from its run, which
+    // said no time of its own, to its proof.
+    let numbers = devflow_engine::attack_metrics::project(
+        &devflow_engine::attack_metrics::ledger(&ran.home),
+        config::AttackRun::Sensitive,
+    );
+    assert_eq!(
+        numbers["time_to_proof_ms"],
+        json!({ "median": 18_000_000, "worst": 18_000_000, "holes": 1 }),
+        "{numbers:#}"
+    );
     assert_eq!(report["verdict"], "request_changes", "{report:#}");
     let missing = gate_missing(report);
     assert!(

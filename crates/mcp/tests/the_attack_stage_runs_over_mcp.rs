@@ -229,6 +229,12 @@ fn an_item_on_a_sensitive_path_is_held_until_its_attack_ran_and_its_hole_is_shut
         .unwrap();
     let numbers: serde_json::Value = serde_json::from_slice(&numbers.stdout).unwrap();
     assert_eq!(numbers["runs"], 2, "{numbers}");
+    assert_eq!(numbers["refuted_wrongly"], 0, "{numbers}");
+    assert_eq!(numbers["causes_again"], json!([]), "{numbers}");
+    assert!(
+        numbers.get("time_to_proof_ms").is_some() && numbers["advice"].is_array(),
+        "{numbers}"
+    );
 }
 
 /// The item's runs kept outside the checkout, in the project's cache.

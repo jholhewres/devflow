@@ -594,6 +594,18 @@ fn class_of(value: &Value) -> String {
     }
 }
 
+/// The family a hypothesis is one of, as devflow names it now: its
+/// attacker's own word read again (`class_said`) when devflow names that,
+/// so a hole kept under a class since split off (`ssti` was `injection`)
+/// is told by it; else its class as a report shows it ([`class_of`]).
+pub fn family_of(one: &Value) -> String {
+    one["class_said"]
+        .as_str()
+        .map(family)
+        .filter(|said| named(said))
+        .unwrap_or_else(|| class_of(&one["class"]))
+}
+
 /// What an attacker gets from a class of hole, and what shuts it.
 fn said_of(class: &str) -> (&'static str, &'static str) {
     CLASSES
@@ -1986,8 +1998,16 @@ pub fn markdown(report: &Value, known: &Known) -> String {
     let profile = &report["profile"];
     if profile.is_object() {
         let secs = |key: &str| profile[key].as_u64().unwrap_or_default() / 1_000;
+        // The turns its proofs gave the attacker to get past a fix, once taken.
+        let bypass = match profile["bypass_ms"].as_u64() {
+            Some(_) => format!(
+                " Its proofs' turns to get past a fix: {}s.",
+                secs("bypass_ms")
+            ),
+            None => String::new(),
+        };
         out.push_str(&format!(
-            "Time: {}s in all; {}s before the attack, {}s the attack, {}s run again (while the attack ran), {}s proving what it wrote; of the last two, {}s repeating proofs by time.\n",
+            "Time: {}s in all; {}s before the attack, {}s the attack, {}s run again (while the attack ran), {}s proving what it wrote; of the last two, {}s repeating proofs by time.{bypass}\n",
             secs("total_ms"),
             secs("prepare_ms"),
             secs("attackers_ms"),

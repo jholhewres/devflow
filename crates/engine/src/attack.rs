@@ -2015,9 +2015,11 @@ impl Exploits<'_> {
             .iter()
             .collect();
         let (by, head) = (self.found.kind.word(), &self.head);
+        // When it ran, as the attack's run is named.
+        let when = crate::runs::stamp(given.at);
         one["status"] = json!(status);
         one["ran"] = json!({
-            "by": by, "at": head, "result": result, "reason": why,
+            "by": by, "at": head, "result": result, "reason": why, "when": when,
             "exit": ran.exit, "duration_ms": ran.duration_ms, "tail": (given.redact)(&tail),
         });
         if timing {
@@ -2030,7 +2032,7 @@ impl Exploits<'_> {
             // The test it ran, as the session's `verified` names its own.
             one["verified"] = json!({
                 "result": result, "by": "sandbox", "test": test, "path": exploit_at,
-                "evidence": format!("{by} at {head}: {why}"),
+                "evidence": format!("{by} at {head}: {why}"), "when": when,
             });
             if timing {
                 one["verified"]["timing"] = json!({ "runs": runs.0, "red": runs.1 });
@@ -2794,7 +2796,9 @@ pub fn verified_on(report: &mut Value, verified: &[Value]) -> Result<(), String>
             }
         }
         hypothesis["status"] = json!(result);
-        let mut ran = json!({ "result": result, "evidence": evidence, "by": "session" });
+        // When it was recorded, as a run's name says its time.
+        let mut ran = json!({ "result": result, "evidence": evidence, "by": "session",
+                              "when": crate::runs::stamp(SystemTime::now()) });
         // The test it ran: the one said, else the exploit's own.
         for key in ["test", "path"] {
             if let Some(named) = hypothesis["exploit"][key]
@@ -5111,7 +5115,11 @@ fn proved(
             by: found.kind.word(),
             at_head: &at_head,
         };
+        let turn_at = std::time::Instant::now();
         bypassed(given, bypassing, &mut report, ledger, &ran)?;
+        // The turns to get past a fix, added up over the run's proofs.
+        let before = report["profile"]["bypass_ms"].as_u64().unwrap_or_default();
+        report["profile"]["bypass_ms"] = json!(before.saturating_add(millis(turn_at)));
         settled(&mut report, &given.config.review.block_on);
     }
     write(given.folder, REPORT, &pretty(&report))?;
@@ -5557,7 +5565,7 @@ fn bypassed(
         let id = format!("h{}", list.len() + 1);
         one["id"] = json!(id);
         one["found_by"] = json!([who_of(&attacker)]);
-        bypass_confirmed(&mut one, given.head, runs.by, &why, on_stack);
+        bypass_confirmed(&mut one, (given.head, &stamp), runs.by, &why, on_stack);
         kept_as(given.folder, &mut one, &id)?;
         list.push(one);
     }
@@ -5579,15 +5587,17 @@ fn bypassed(
 /// A bypass that ran red at `head`: confirmed there by the sandbox `by`, its
 /// base that HEAD, and marked as run on the stack when it was, so its own
 /// proof runs it there too.
-fn bypass_confirmed(one: &mut Value, head: &str, by: &str, why: &str, on_stack: bool) {
+fn bypass_confirmed(one: &mut Value, ran_at: (&str, &str), by: &str, why: &str, on_stack: bool) {
+    let (head, when) = ran_at;
     let head12: String = head.chars().take(12).collect();
     let (test, path) = (text(&one["exploit"], "test"), text(&one["exploit"], "path"));
     one["status"] = json!("confirmed");
     one["confirmed_at"] = json!(head);
-    one["ran"] = json!({ "by": by, "at": head12, "result": "confirmed", "reason": why });
+    one["ran"] = json!({ "by": by, "at": head12, "result": "confirmed", "reason": why,
+                         "when": when });
     one["verified"] = json!({
         "result": "confirmed", "by": "sandbox", "test": test, "path": path,
-        "evidence": format!("{by} at {head12}: {why}"),
+        "evidence": format!("{by} at {head12}: {why}"), "when": when,
     });
     if on_stack {
         one["verified"]["stack"] = json!(true);

@@ -1898,3 +1898,20 @@ fn a_chain_run_again_is_listed_as_a_chain() {
         "{md}"
     );
 }
+
+/// The time line counts the turns its proofs gave the attacker to get past
+/// a fix, once there was one.
+#[test]
+fn the_time_line_counts_the_turns_to_get_past_a_fix() {
+    let mut report = report();
+    report["profile"] = json!({ "total_ms": 600_000, "prepare_ms": 1_000, "attackers_ms": 500_000,
+        "run_again_ms": 0, "proof_ms": 99_000, "timing_ms": 0 });
+    let md = markdown(&report, &none());
+    assert!(!md.contains("get past a fix"), "{md}");
+    report["profile"]["bypass_ms"] = json!(42_000);
+    let md = markdown(&report, &none());
+    assert!(
+        md.contains("; of the last two, 0s repeating proofs by time. Its proofs' turns to get past a fix: 42s.\n"),
+        "{md}"
+    );
+}

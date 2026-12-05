@@ -3585,14 +3585,15 @@ fn a_bypass_holds_the_item_at_least_as_its_hole_does() {
 }
 
 /// A bypass confirmed on the stack is marked so, as a first round's is: its
-/// own proof then runs on the stack, at HEAD only, and can pass.
+/// own proof then runs on the stack, at HEAD only, and can pass. Its run
+/// says when it ran, the proof's time.
 #[test]
 fn a_bypass_confirmed_on_the_stack_is_proven_on_it() {
     let confirmed = |on_stack: bool| {
         let mut one = bypass_of("h3");
         bypass_confirmed(
             &mut one,
-            "he4d0123456789abcdef",
+            ("he4d0123456789abcdef", "20261204T160000Z"),
             "docker",
             "red, naming its test",
             on_stack,
@@ -3602,6 +3603,11 @@ fn a_bypass_confirmed_on_the_stack_is_proven_on_it() {
     let stacked = confirmed(true);
     assert_eq!(stacked["status"], "confirmed");
     assert_eq!(stacked["confirmed_at"], "he4d0123456789abcdef");
+    assert_eq!(
+        stacked["verified"]["when"], "20261204T160000Z",
+        "{stacked:#}"
+    );
+    assert_eq!(stacked["ran"]["when"], "20261204T160000Z", "{stacked:#}");
     assert_eq!(stacked["verified"]["stack"], true, "{stacked:#}");
     let alone = confirmed(false);
     assert!(alone["verified"]["stack"].is_null(), "{alone:#}");
@@ -4580,4 +4586,27 @@ fn the_persona_and_the_ask_say_one_rule_for_an_attempt_left_unrecorded() {
         assert!(said.contains(rule), "the persona says otherwise: {rule}");
     }
     assert!(ASK.contains(RULE), "the ask says otherwise");
+}
+
+/// The session's run of an exploit says when it was recorded, as a run's
+/// name says its time: from it the attack's numbers tell how long a hole
+/// stays open before its proof.
+#[test]
+fn the_sessions_run_of_an_exploit_says_when_it_was_recorded() {
+    let mut report = json!({ "hypotheses": [
+        { "id": "h1", "status": "tried", "exploit": { "path": "tests/a.test.ts", "test": "a" } },
+    ] });
+    let before = crate::runs::stamp(SystemTime::now());
+    verified_on(
+        &mut report,
+        &[json!({ "hypothesis": "h1", "result": "confirmed", "evidence": "red" })],
+    )
+    .expect("verified");
+    let after = crate::runs::stamp(SystemTime::now());
+    let when = report["hypotheses"][0]["verified"]["when"]
+        .as_str()
+        .expect("when")
+        .to_owned();
+    assert!(crate::runs::is_run(&when), "{when}");
+    assert!(before <= when && when <= after, "{before} {when} {after}");
 }
