@@ -99,3 +99,46 @@ fn the_preview_offers_gitleaks_and_a_set_naming_its_check_adds_it() {
     let script = std::fs::read_to_string(root.join(".devflow/scripts/check-gitleaks.sh")).unwrap();
     assert!(script.contains(run), "{script}");
 }
+
+/// Once devflow.yaml holds a scanner's check, `status` holds it settled as
+/// the setup's preview does: it is no longer an open decision.
+#[cfg(unix)]
+#[test]
+fn the_status_leaves_out_of_open_a_scanner_whose_check_devflow_yaml_holds() {
+    let (_repo, home, root) = new_project();
+    let bin = gitleaks_here();
+    let mut mcp = Mcp::start_with(&root, home.path(), Some(bin.path()));
+    mcp.ask("initialize", json!({ "protocolVersion": "2025-06-18" }));
+    let before = mcp.call("status", json!({}));
+    assert!(
+        before["open"]
+            .to_string()
+            .contains("add its check `gitleaks`"),
+        "offered before: {before}"
+    );
+
+    let preview = mcp.call("setup", json!({ "preset": "recommended" }));
+    let gitleaks = preview["scanners"]
+        .as_array()
+        .and_then(|all| all.iter().find(|one| one["check"]["name"] == "gitleaks"))
+        .unwrap_or_else(|| panic!("gitleaks is not offered: {preview}"))
+        .clone();
+    let set = json!({ "stages.execution.checks.gitleaks": gitleaks["check"] });
+    mcp.call("setup", json!({ "preset": "recommended", "set": set }));
+    let applied = mcp.call(
+        "setup",
+        json!({ "preset": "recommended", "set": set, "apply": true }),
+    );
+    assert_eq!(applied["applied"], true, "{applied}");
+
+    let after = mcp.call("status", json!({}));
+    assert!(
+        after["config"].to_string().contains("check-gitleaks.sh"),
+        "devflow.yaml holds the check: {after}"
+    );
+    let open = after["open"].to_string();
+    assert!(
+        !open.contains("`gitleaks`"),
+        "settled by devflow.yaml: {open}"
+    );
+}

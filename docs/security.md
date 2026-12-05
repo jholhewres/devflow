@@ -943,10 +943,12 @@ secrets, osv-scanner for dependencies, govulncheck for a project with a
 with a `package-lock.json`, and semgrep for code. None is added without
 your yes (on the terminal, its own question; through the tool, a `set`
 entry naming its check, `stages.execution.checks.<name>`), and one not
-installed is not offered. Each writes its report into the report folder
-through a script, as any check does. All but gitleaks reach the network as
-they run: semgrep to fetch its rules, the others to ask a vulnerability
-database (npm audit sends the dependency tree to the npm registry).
+installed is not offered. Once devflow.yaml holds a scanner's check,
+neither the preview nor `status` lists it as open. Each writes its report
+into the report folder through a script, as any check does. All but
+gitleaks reach the network as they run: semgrep to fetch its rules, the
+others to ask a vulnerability database (npm audit sends the dependency tree
+to the npm registry).
 
 ## Payload repertoire
 

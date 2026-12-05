@@ -67,7 +67,17 @@ pub fn status_of(project: &Project, server: &Server) -> Value {
     let state = project.read();
     let switched_on = server.consent.made(&project.root, Ask::Enable);
     let active = matches!(offered(&state, switched_on), Offered::Active(_));
-    let detected = detect::detected(&project.root, machine(&project.root));
+    let mut detected = detect::detected(&project.root, machine(&project.root));
+    // A scanner whose check devflow.yaml holds is settled, no longer open.
+    if let State::Valid(_, config) = &state {
+        detected.scanners.retain(|one| {
+            !config
+                .stages
+                .execution
+                .every_check()
+                .any(|check| check.name == one.check.name)
+        });
+    }
     let layout = project.layout();
     let mut said = json!({
         "state": state_word(&state, active),
