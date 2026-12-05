@@ -106,6 +106,10 @@ fn a_run_kept_again_after_its_report_is_rewritten_reads_as_it_stands() {
         serde_json::from_str(&std::fs::read_to_string(run.join(REPORT)).expect("read"))
             .expect("json");
     report["hypotheses"][0]["proof"] = json!({ "head": { "result": "green" } });
+    report["hypotheses"].as_array_mut().expect("list").push(
+        json!({ "id": "h3", "status": "confirmed", "bypass_of": "h1",
+            "exploit": { "path": "tests/upper.sh", "test": "upper", "saved": "exploits/h3/upper.sh" } }),
+    );
     std::fs::create_dir_all(run.join("exploits/h3")).expect("bypass");
     std::fs::write(run.join("exploits/h3/upper.sh"), "exit 1\n").expect("bypass");
     std::fs::write(run.join(REPORT), report.to_string()).expect("rewritten");
@@ -197,15 +201,35 @@ fn a_run_found_only_in_the_checkout_is_never_kept_again() {
     kept(&home, "card_1", &run).expect("kept by its attack");
     held(&home, "card_1", &run).expect("held as it stands");
     std::fs::write(run.join("exploits/h1/forged.sh"), "exit 0\n").expect("tampered");
+    // A proof appends a bypass, its exploit kept; a file no report names is
+    // planted beside it.
+    let mut proven: Value =
+        serde_json::from_str(&std::fs::read_to_string(run.join(REPORT)).expect("read"))
+            .expect("json");
+    proven["hypotheses"]
+        .as_array_mut()
+        .expect("list")
+        .push(json!({ "id": "h3", "status": "confirmed", "bypass_of": "h1",
+            "exploit": { "path": "tests/upper.sh", "test": "upper", "saved": "exploits/h3/upper.sh" } }));
+    std::fs::write(run.join(REPORT), proven.to_string()).expect("proven");
     std::fs::create_dir_all(run.join("exploits/h3")).expect("bypass");
     std::fs::write(run.join("exploits/h3/upper.sh"), "exit 1\n").expect("bypass");
+    std::fs::create_dir_all(run.join("exploits/h4")).expect("planted");
+    std::fs::write(run.join("exploits/h4/later.sh"), "exit 0\n").expect("planted");
     let copy = kept_again(&home, "card_1", &run).expect("kept again");
     assert_eq!(
         std::fs::read_to_string(copy.join("exploits/h1/forged.sh")).expect("kept"),
         FORGED,
-        "an exploit the copy holds is never written over"
+        "an exploit of a hypothesis the copy held is never written over"
     );
-    assert!(copy.join("exploits/h3/upper.sh").is_file(), "a new one is");
+    assert!(
+        copy.join("exploits/h3/upper.sh").is_file(),
+        "the bypass's is"
+    );
+    assert!(
+        !copy.join("exploits/h4").exists(),
+        "a file no new hypothesis names is not"
+    );
 
     let mut report: Value =
         serde_json::from_str(&std::fs::read_to_string(run.join(REPORT)).expect("read"))
@@ -214,4 +238,22 @@ fn a_run_found_only_in_the_checkout_is_never_kept_again() {
     std::fs::write(run.join(REPORT), report.to_string()).expect("rewritten");
     let changed = held(&home, "card_1", &run).expect_err("changed since");
     assert!(changed.contains("changed"), "{changed}");
+}
+
+/// Abuse case: an exploit a new hypothesis names is copied again only by
+/// plain names under the run's `exploits/`: never by `..` or a root.
+#[test]
+fn an_exploit_named_beside_its_folder_is_not_copied_again() {
+    assert!(plain_exploit("exploits/h3/upper.sh"));
+    assert!(plain_exploit("exploits/h3.try-1/upper.sh"));
+    for refused in [
+        "exploits/../attack.json",
+        "exploits/h3/../../20261003T040000Z/attack.json",
+        "/etc/passwd",
+        "exploits",
+        "reports/h3.sh",
+        "./exploits/h3/upper.sh",
+    ] {
+        assert!(!plain_exploit(refused), "{refused}");
+    }
 }

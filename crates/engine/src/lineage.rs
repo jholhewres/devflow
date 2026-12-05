@@ -34,30 +34,29 @@ pub fn runs(home: PathBuf, checkout: &Path) -> Runs {
     crate::vault::runs(home, checkout)
 }
 
-/// Run `folder` of `card` copied into `<home>/<card>/<run>/`: its report and
-/// the files under its `exploits/` as they stand, each read within its
-/// ceiling and written through no link, the report last so a copy cut short
-/// is never read. Kept again after each rewrite of the report (the session's
-/// runs, a proof), the copy is the run's; past [`MOST_RUNS`] the oldest go.
+/// Run `folder` of `card`, just written by its attack, copied into
+/// `<home>/<card>/<run>/`: its report and the files under its `exploits/`
+/// as they stand, each read within its ceiling and written through no link,
+/// the report last and renamed into place, so a copy cut short or half
+/// written is never read. Past [`MOST_RUNS`] the oldest runs go. A run
+/// rewritten since (the session's runs, a proof) is kept again by [`held`]
+/// and [`kept_again`], never by this.
 pub fn kept(home: &Path, card: &str, folder: &Path) -> Result<PathBuf, String> {
-    copied(home, card, folder, true)
-}
-
-/// [`kept`], an exploit the copy holds written over only when `over`.
-fn copied(home: &Path, card: &str, folder: &Path, over: bool) -> Result<PathBuf, String> {
     let run = run_of(card, folder)?;
     let report = text_of(folder, crate::attack::REPORT, MOST_REPORT)
         .ok_or_else(|| format!("{} has no {}", folder.display(), crate::attack::REPORT))?;
     let mut exploits = Vec::new();
     exploits_in(folder, crate::attack::EXPLOITS, 0, &mut exploits);
     for (file, code) in &exploits {
-        let at = format!("{card}/{run}/{file}");
-        if over || crate::fsguard::resolve(home, &at).is_err() {
-            crate::attack::put(home, &at, code)?;
-        }
+        crate::attack::put(home, &format!("{card}/{run}/{file}"), code)?;
     }
-    // Renamed into place, so an attack reading it meanwhile sees the old
-    // copy or the new one, never half.
+    report_kept(home, card, run, &report)
+}
+
+/// The run's report written into its copy, renamed into place so an attack
+/// reading it meanwhile sees the old copy or the new one, never half; past
+/// [`MOST_RUNS`] the item's oldest copies go.
+fn report_kept(home: &Path, card: &str, run: &str, report: &str) -> Result<PathBuf, String> {
     crate::setup::folders(home, &format!("{card}/{run}"))?;
     let at =
         crate::fsguard::resolve(home, &format!("{card}/{run}")).map_err(|err| err.to_string())?;
@@ -87,11 +86,66 @@ pub fn held(home: &Path, card: &str, folder: &Path) -> Result<(), String> {
 }
 
 /// Run `folder` of `card` kept again once the session's runs or a proof
-/// rewrote its report, after [`held`] said the lineage holds it: its report,
-/// and each exploit file the copy does not hold yet (a bypass's); one it
-/// holds is never written over.
+/// rewrote its report, after [`held`] said the lineage held it: its report,
+/// and the exploits the hypotheses it did not hold name (`saved`, a
+/// bypass's). No other file of the run's is copied, and an exploit of a
+/// hypothesis it held is never written over.
 pub fn kept_again(home: &Path, card: &str, folder: &Path) -> Result<PathBuf, String> {
-    copied(home, card, folder, false)
+    let run = run_of(card, folder)?;
+    let read = |at: &Path, file: &str| {
+        text_of(at, file, MOST_REPORT)
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+    };
+    let report = text_of(folder, crate::attack::REPORT, MOST_REPORT)
+        .ok_or_else(|| format!("{} has no {}", folder.display(), crate::attack::REPORT))?;
+    let now: serde_json::Value = serde_json::from_str(&report).map_err(|_| {
+        format!(
+            "{}'s {} is not JSON",
+            folder.display(),
+            crate::attack::REPORT
+        )
+    })?;
+    let before = read(home, &format!("{card}/{run}/{}", crate::attack::REPORT))
+        .ok_or_else(|| format!("run {run} was not kept by an attack of {card}"))?;
+    let ids = |report: &serde_json::Value| -> Vec<serde_json::Value> {
+        report["hypotheses"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|one| one["id"].clone())
+            .collect()
+    };
+    let held = ids(&before);
+    for one in now["hypotheses"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|one| !held.contains(&one["id"]))
+    {
+        let tries = one["tries"].as_array().into_iter().flatten();
+        for saved in std::iter::once(&one["exploit"])
+            .chain(tries.map(|tried| &tried["exploit"]))
+            .filter_map(|exploit| exploit["saved"].as_str())
+            .filter(|saved| plain_exploit(saved))
+        {
+            if let Some(code) = text_of(folder, saved, crate::attack::MOST_CODE as u64) {
+                crate::attack::put(home, &format!("{card}/{run}/{saved}"), &code)?;
+            }
+        }
+    }
+    report_kept(home, card, run, &report)
+}
+
+/// Whether `saved` names a file under a run's `exploits/` by plain names
+/// only: no `..`, no root, nothing that leads beside it.
+fn plain_exploit(saved: &str) -> bool {
+    let mut parts = Path::new(saved).components();
+    parts.next()
+        == Some(std::path::Component::Normal(
+            crate::attack::EXPLOITS.as_ref(),
+        ))
+        && parts.clone().next().is_some()
+        && parts.all(|part| matches!(part, std::path::Component::Normal(_)))
 }
 
 /// The name of run `folder` of `card`, when both are named as an item's id
