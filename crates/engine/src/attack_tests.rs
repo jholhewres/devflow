@@ -3615,3 +3615,64 @@ fn a_bypass_turn_is_capped_by_what_the_run_and_the_month_left() {
     assert_eq!(bypass_cap(budget(Some(100), Some(500)), 1.2, 0.0), Some(0));
     assert_eq!(bypass_cap(budget(None, None), 3.0, 30.0), None);
 }
+
+/// A variant outside the diff is followed up apart: the attack's answer
+/// keeps a tried one out of what the session is asked to run and keep
+/// green, and lists it apart as holding nothing; the item's comment says
+/// so of a confirmed one, beside its hole.
+#[test]
+fn a_variant_outside_the_diff_is_said_apart_in_the_answer_and_the_comment() {
+    let outside = |id: &str, status: &str| {
+        json!({ "id": id, "title": format!("the archive writes outside its root ({id})"),
+            "variant_of": "h1", "outside_diff": true, "status": status, "severity": "high",
+            "file": "store/archive.go", "line": 12, "reason": "Extract joins the entry's name",
+            "exploit": { "test": format!("Test{id}"), "saved": format!("exploits/{id}/x_test.go") } })
+    };
+    let report = json!({ "verdict": "approve", "counts": {}, "attackers": [], "hypotheses": [
+        outside("h2", "tried"), outside("h3", "confirmed"),
+    ] });
+    let done = Done {
+        folder: "run".to_owned(),
+        stamp: "20261204T120000Z".to_owned(),
+        report,
+    };
+    let answer = summary(&done);
+    assert!(answer.get("tried").is_none(), "{answer:#}");
+    assert!(
+        answer.get("next").is_none(),
+        "nothing to run and keep green: {answer:#}"
+    );
+    let apart = answer["outside_diff"].as_array().expect("said apart");
+    assert_eq!(apart.len(), 2, "{answer:#}");
+    assert_eq!(apart[0]["id"], "h2");
+    assert_eq!(apart[0]["variant_of"], "h1");
+    assert_eq!(apart[1]["status"], "confirmed");
+    let said = answer["outside_diff_note"].as_str().expect("why");
+    assert!(said.contains("holds nothing"), "{said}");
+
+    let mut with_own = done.clone();
+    with_own.report["hypotheses"]
+        .as_array_mut()
+        .expect("list")
+        .push(
+            json!({ "id": "h4", "title": "a forged cookie", "status": "tried",
+            "exploit": { "test": "TestForged", "saved": "exploits/h4/f_test.go" } }),
+        );
+    let answer = summary(&with_own);
+    assert_eq!(
+        answer["tried"].as_array().map(Vec::len),
+        Some(1),
+        "{answer:#}"
+    );
+    assert_eq!(answer["tried"][0]["id"], "h4");
+
+    let comment = comment(&done);
+    let line = comment
+        .lines()
+        .find(|line| line.contains("(h3)"))
+        .expect("its line");
+    assert!(
+        line.contains("variant of h1 outside the diff, followed up apart: holds nothing"),
+        "{line}"
+    );
+}

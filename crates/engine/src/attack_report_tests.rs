@@ -391,7 +391,7 @@ fn the_report_is_written_as_md_json_sarif_and_its_drafts() {
     assert_eq!(files, [MARKDOWN, JSON, SARIF, "drafts/h1.md"]);
     let md = std::fs::read_to_string(folder.join(MARKDOWN)).expect("md");
     assert!(
-        md.contains("| h1 | confirmed | high | ssrf | `src/fetch.ts:45` | confirmed by devflow's sandbox | red at aaaaaaaa, green at bbbbbbbb |"),
+        md.contains("| h1 | confirmed | high | ssrf | `src/fetch.ts:45` | confirmed by devflow's sandbox | red at aaaaaaaa, green at bbbbbbbb: shut |"),
         "{md}"
     );
     for file in &files {

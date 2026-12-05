@@ -546,6 +546,10 @@ fn lowered(sentence: &str) -> String {
 /// run alone refuted, no control named: not reproduced, never shut.
 const NOT_REPRODUCED: &str = "not_reproduced";
 
+/// How [`impact_of`] and [`fix_of`] take a hole an earlier run confirmed
+/// whose exploit ran green since: its fix shut it.
+const SHUT: &str = "shut";
+
 /// Why a hypothesis is not reproduced, in devflow's words: its run ended
 /// green and its attacker named no control, or one that is no file at HEAD.
 fn not_reproduced_why(one: &Value) -> &'static str {
@@ -567,6 +571,8 @@ fn impact_of(class: &str, status: &str, one: &Value) -> String {
         "confirmed" => impact.to_owned(),
         NOT_REPRODUCED if other => format!("Not reproduced: {}. What it would let an attacker do is in the run's attack.json.", not_reproduced_why(one)),
         NOT_REPRODUCED => format!("Not reproduced: {}. Were it there, {}", not_reproduced_why(one), lowered(impact)),
+        SHUT if other => "Shut: confirmed by an earlier run, its exploit runs green since. What it let an attacker do is in the run's attack.json.".to_owned(),
+        SHUT => format!("Shut: confirmed by an earlier run, its exploit runs green since. While it was open, {}", lowered(impact)),
         "refuted" if other => "Refuted: the hole is not there. What it would have let an attacker do is in the run's attack.json.".to_owned(),
         "refuted" => format!("Refuted: the hole is not there. Were it there, {}", lowered(impact)),
         _ if other => "Not confirmed: no exploit test showed it. What it would let an attacker do is in the run's attack.json.".to_owned(),
@@ -582,6 +588,7 @@ fn fix_of(class: &str, status: &str, one: &Value) -> &'static str {
         NOT_REPRODUCED => {
             "Nothing shown to fix: try it another way, or name the control that stops it."
         }
+        SHUT => "Nothing left to fix: keep its exploit test green.",
         "refuted" => "Nothing to fix: what stops it is in the run's attack.json.",
         _ => cause_of(one["cause"].as_str().unwrap_or_default())
             .and_then(|cause| cause_fix(cause, worded_as(class, one)))
@@ -904,9 +911,10 @@ fn proof_kind(one: &Value) -> Value {
 fn shown(one: &Value, known: &Known) -> Value {
     let class = class_of(&one["class"]);
     let status = one_of(&one["status"], &STATUSES);
-    let refutation = one_of(&one["refutation"], &["run", "control"]);
+    let refutation = one_of(&one["refutation"], &["run", "control", SHUT]);
     let said = match status.as_str() {
         Some("refuted") if refutation == "run" => NOT_REPRODUCED,
+        Some("refuted") if refutation == SHUT => SHUT,
         Some(status) => status,
         None => "not_run",
     };
@@ -932,6 +940,8 @@ fn shown(one: &Value, known: &Known) -> Value {
         // diff: then it is followed up apart, and holds nothing.
         "variant_of": variant_of(one),
         "outside_diff": (!variant_of(one).is_null()).then(|| crate::attack::outside_diff(one)),
+        // A way past a proven fix, by the id of the hole it gets past.
+        "bypass_of": id_of(&one["bypass_of"]),
         "severity": one_of(&one["severity"], &SEVERITIES),
         "estimated_severity": one_of(&one["estimated_severity"], &SEVERITIES),
         "class": class, "class_said": class_said(&one["class_said"], &class),
@@ -946,12 +956,25 @@ fn shown(one: &Value, known: &Known) -> Value {
         "proof": (!proof.is_null()).then(|| json!({
             "base": side(&proof["base"]), "head": side(&proof["head"]),
             "stack": proof["stack"].as_bool(),
+            "bypass": bypass_shown(&proof["bypass"]),
         })),
         "fixes_in": one["fixes"].as_array().map(|fixes| {
             fixes.iter().map(|fix| name_of(&fix["repo"])).collect::<Vec<_>>()
         }),
         "merged": merged_shown(one),
         "family": Value::Null,
+    })
+}
+
+/// What the attacker's turn on a proven fix came to, as devflow counted it:
+/// how many bypasses ran and got past, and whether the fix held.
+fn bypass_shown(bypass: &Value) -> Value {
+    if !bypass.is_object() {
+        return Value::Null;
+    }
+    json!({
+        "tried": bypass["tried"].as_u64(), "confirmed": bypass["confirmed"].as_u64(),
+        "result": one_of(&bypass["result"], &["held", "passed", "not_run"]),
     })
 }
 
@@ -1372,6 +1395,7 @@ fn ran_by(one: &Value) -> String {
     let ran = match text(one, "status") {
         "confirmed" => format!("confirmed by {by}"),
         "refuted" if one["refutation"] == "run" => format!("green in {by}, not reproduced"),
+        "refuted" if one["refutation"] == SHUT => format!("confirmed before, green in {by}: shut"),
         "refuted" => format!("refuted by {by}"),
         _ => return "not run by devflow".to_owned(),
     };
@@ -1445,6 +1469,7 @@ fn elsewhere_lines(shown: &[Value]) -> String {
                 .map(|one| {
                     let ended = match text(one, "status") {
                         "refuted" if one["refutation"] == "run" => "not reproduced",
+                        "refuted" if one["refutation"] == SHUT => SHUT,
                         "" => LEFT_OUT,
                         status => status,
                     };
@@ -1595,6 +1620,25 @@ fn proof_said(one: &Value) -> String {
     if proof["stack"] == true {
         said.push_str(", on the stack");
     }
+    // Shut once red at its base and green at HEAD; held when a way past its
+    // fix was tried and none got past.
+    let shut = crate::attack::unproven(one).is_none();
+    let bypass = &proof["bypass"];
+    let count = |key: &str| bypass[key].as_u64().unwrap_or_default();
+    match (shut, bypass["result"].as_str()) {
+        (true, Some("held")) => said.push_str(&format!(
+            ": shut, and held against {} bypass(es)",
+            count("tried")
+        )),
+        (_, Some("passed")) => said.push_str(&format!(
+            ": {} of {} bypass(es) got past its fix",
+            count("confirmed"),
+            count("tried")
+        )),
+        (true, Some("not_run")) => said.push_str(": shut; no bypass of its fix was run"),
+        (true, _) => said.push_str(": shut"),
+        (false, _) => {}
+    }
     said
 }
 
@@ -1617,6 +1661,11 @@ pub fn markdown(report: &Value, known: &Known) -> String {
     let not_reproduced_said = match counts["not_reproduced"].as_u64() {
         Some(count) if count > 0 => format!(" ({count} not reproduced)"),
         _ => String::new(),
+    };
+    // Of the refuted, the holes confirmed before and green since.
+    let not_reproduced_said = match counts["shut"].as_u64() {
+        Some(count) if count > 0 => format!("{not_reproduced_said} ({count} shut)"),
+        _ => not_reproduced_said,
     };
     let mut out = format!(
         "# Attack report: {}\n\nRun {}, {mode}{}..{}. Verdict: **{}**. {} confirmed, {} refuted{not_reproduced_said}, {} tried, {} not run{carried_said}.\n",

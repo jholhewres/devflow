@@ -417,17 +417,30 @@ devflow config set stages.attack.bypass off
 | `confirmed` | the exploit test failed as the hypothesis said, in the sandbox or in the session's recorded run | holds the item when its severity is in `block_on`, until proven; its test must then stay green |
 | `confirmed`, `outside_diff: true` | a variant of a confirmed hole, found outside the diff, its exploit red as it said | holds nothing: reported under its hole and followed up apart |
 | `refuted` | the exploit ran and the hole is not there, or the attacker found the control that stops it | holds nothing; not tried again while no code in its path changed (`refuted_before`) |
+| `confirmed`, `bypass_of` | a way past a proven fix, its exploit red at HEAD as it said | holds the item as any sandbox-confirmed hole at its severity, until its own fix is proven |
+| `refuted`, `refutation: shut` | a hole an earlier run confirmed, its exploit run again green since: its fix shut it | holds nothing; listed to the next attack under "Shut before", never as not reproduced |
 | `refuted`, `refutation: run` | not reproduced: the exploit ran green and no control that stops it was named | holds nothing, its severity at `info` with its estimate apart; listed to the next attack under "Not reproduced before", to try another way, never as refuted before |
 | `tried` | an exploit test is written but no sandbox ran it, with why | followed up: the session runs it and records it with `run` and `verified` |
 | `not_run` | the attacker could not try it here, with why (no target, a destructive step) | followed up, holds nothing |
 
 A refuted hypothesis says what refuted it in `refutation`: `control`, a
-control named (after a green run, or the attacker reading the code), or
-`run`, a green run alone. The reports list the second kind apart as not
-reproduced, with its estimated severity, and count it as `not_reproduced`
-(also in the ledger's metrics); attack-report.json gives each hypothesis
-its `refutation`, its `round` and its earlier `tries` (each round's
-result), and the second turns' `feedback` counts.
+control named (after a green run, or the attacker reading the code),
+`shut`, a hole confirmed before whose exploit ran green since, or `run`, a
+green run alone. The reports list the last kind apart as not reproduced,
+with its estimated severity, and count it as `not_reproduced` (also in the
+ledger's metrics); a shut one is counted as `shut` and said shut, never
+not reproduced, and so is a report older than the word. A proven hole says
+it too, beside its proof: shut once red at its base and green at HEAD,
+held against the bypasses tried when none got past its fix, or how many
+did. attack-report.json gives each hypothesis its `refutation`, its
+`round`, its earlier `tries` (each round's result), `bypass_of` and its
+proof's `bypass` (`tried`, `confirmed`, `result`), and the second turns'
+`feedback` counts.
+
+The `attack` answer lists a variant outside the diff apart, under
+`outside_diff`, never among the `tried` the session is asked to run and
+keep green, and the item's comment says of each that it is followed up
+apart and holds nothing.
 
 Each run of an exploit is kept on its hypothesis as `verified`: its
 result, who ran it (`sandbox` or `session`), the test and the path it ran,

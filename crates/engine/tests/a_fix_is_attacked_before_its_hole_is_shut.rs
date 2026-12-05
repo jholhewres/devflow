@@ -203,6 +203,12 @@ fn sandboxed(more: &str) -> Option<String> {
 /// answering `turn`; `ledger` is what the month spent before.
 #[cfg(unix)]
 fn proved(turn: &Turn, yaml: &str, ledger: Option<f64>) -> Proved {
+    proved_times(turn, yaml, ledger, 1)
+}
+
+/// [`proved`], the proof made `times` times at the same HEAD.
+#[cfg(unix)]
+fn proved_times(turn: &Turn, yaml: &str, ledger: Option<f64>, times: usize) -> Proved {
     use std::time::{Duration, SystemTime};
     let dir = tempfile::tempdir().expect("dir");
     let root = dir.path().canonicalize().expect("root");
@@ -269,18 +275,18 @@ fn proved(turn: &Turn, yaml: &str, ledger: Option<f64>) -> Proved {
         at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_796_400_000),
         stack: None,
     };
-    let report = devflow_engine::attack::prove_bypassing(
-        &proving,
-        None,
-        &devflow_engine::attack::Bypassing {
-            reach: &reach,
-            redact: &redact,
-            personas: devflow_engine::review::Personas::default(),
-            budget: Duration::from_secs(60),
-            env: &[],
-        },
-    )
-    .expect("proved");
+    let bypassing = devflow_engine::attack::Bypassing {
+        reach: &reach,
+        redact: &redact,
+        personas: devflow_engine::review::Personas::default(),
+        budget: Duration::from_secs(60),
+        env: &[],
+    };
+    let mut report = Value::Null;
+    for _ in 0..times {
+        report =
+            devflow_engine::attack::prove_bypassing(&proving, None, &bypassing).expect("proved");
+    }
     let calls: Vec<String> = std::fs::read_to_string(bin.join("calls"))
         .unwrap_or_default()
         .lines()
@@ -407,6 +413,31 @@ fn a_bypass_that_gets_past_the_fix_is_a_confirmed_hypothesis_and_the_gate_holds_
     assert_eq!(answer["bypasses"]["confirmed"][0]["bypass_of"], "h1");
     let next = answer["bypasses"]["next"].as_str().expect("next");
     assert!(next.contains("commit") && next.contains("prove"), "{next}");
+    let comment = devflow_engine::attack::comment(&done);
+    assert!(comment.contains("(gets past the fix of h1)"), "{comment}");
+    // The reports name it by its hole, in devflow's words only.
+    devflow_engine::attack_report::written(&ran.folder, report).expect("reports");
+    let shown: Value = serde_json::from_str(
+        &std::fs::read_to_string(ran.folder.join(devflow_engine::attack_report::JSON))
+            .expect("json"),
+    )
+    .expect("json");
+    assert_eq!(shown["hypotheses"][1]["bypass_of"], "h1", "{shown:#}");
+    assert_eq!(
+        shown["hypotheses"][0]["proof"]["bypass"],
+        json!({ "tried": 1, "confirmed": 1, "result": "passed" })
+    );
+    let markdown =
+        std::fs::read_to_string(ran.folder.join(devflow_engine::attack_report::MARKDOWN))
+            .expect("md");
+    assert!(
+        markdown.contains("1 of 1 bypass(es) got past its fix"),
+        "{markdown}"
+    );
+    assert!(
+        !markdown.contains("upper-cased"),
+        "the attacker's words stay out"
+    );
 }
 
 /// Bypasses that all run green at HEAD are counted on the proof, which
@@ -424,7 +455,7 @@ fn a_proof_whose_bypasses_all_run_green_keeps_how_many_were_tried_and_the_gate_p
         &HELD.replace("padded", "spaced"),
         "devflow-bypass: a spaced cookie skips the check",
     );
-    let ran = proved(
+    let ran = proved_times(
         &Turn::Answers(json!([
             bypass(
                 "b1",
@@ -436,6 +467,7 @@ fn a_proof_whose_bypasses_all_run_green_keeps_how_many_were_tried_and_the_gate_p
         ])),
         &yaml,
         None,
+        2,
     );
     let report = &ran.report;
     let hypotheses = report["hypotheses"].as_array().expect("hypotheses");
@@ -468,10 +500,19 @@ fn a_proof_whose_bypasses_all_run_green_keeps_how_many_were_tried_and_the_gate_p
         prompt.ends_with(devflow_engine::attack::ASK_BYPASS),
         "{prompt}"
     );
-    // A second proof at the same HEAD asks nothing again.
+    // Proven again at the same HEAD, its fix is not attacked again.
+    assert_eq!(ran.calls.len(), 1, "{:?}", ran.calls);
     let attacker = &report["attackers"][0];
     assert_eq!(attacker["turns"], 2, "{attacker:#}");
     assert_eq!(attacker["bypass"]["result"], "answered", "{attacker:#}");
+    devflow_engine::attack_report::written(&ran.folder, report).expect("reports");
+    let markdown =
+        std::fs::read_to_string(ran.folder.join(devflow_engine::attack_report::MARKDOWN))
+            .expect("md");
+    assert!(
+        markdown.contains("shut, and held against 2 bypass(es)"),
+        "{markdown}"
+    );
 }
 
 /// With the bypass switched off, a proof asks the attacker nothing: the
@@ -575,4 +616,168 @@ fn the_bypass_turn_spends_within_the_runs_budget_and_a_spent_month_refuses_it() 
     let said = &ran.report["hypotheses"][0]["proof"]["bypass"];
     assert_eq!(said["result"], "held", "{said:#}");
     assert_eq!(said["tried"], 0, "{said:#}");
+}
+
+/// The stage with no sandbox: the session runs each exploit.
+const SESSION_RUNS: &str = "version: 1\nstages:\n  attack: { run: sensitive, test: 'sh \"$DEVFLOW_EXPLOIT\"', sandbox: off }\n";
+
+/// A Claude Code that answers `hypotheses`, keeping the prompt it read.
+#[cfg(unix)]
+fn answering(dir: &std::path::Path, hypotheses: &Value) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let answer = json!({ "version": 1, "hypotheses": hypotheses });
+    let envelope = json!({ "type": "result", "result": answer.to_string(), "total_cost_usd": 0.1 });
+    std::fs::write(dir.join("answer.json"), envelope.to_string()).expect("answer");
+    let script = dir.join("claude");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\ncat > '{0}/prompt.txt'\ncat '{0}/answer.json'\n",
+            dir.display()
+        ),
+    )
+    .expect("script");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    script
+}
+
+/// An attack of `card_1` in `checkout` at its HEAD, its runs under
+/// `root/home`, its attacker answering `hypotheses`, made at `at`: what came
+/// of it and the prompt the attacker read.
+#[cfg(unix)]
+fn attack_at(
+    root: &std::path::Path,
+    checkout: &std::path::Path,
+    hypotheses: &Value,
+    at: u64,
+) -> (devflow_engine::attack::Done, String) {
+    use std::time::{Duration, SystemTime};
+    let bin = root.join(format!("bin-{at}"));
+    std::fs::create_dir_all(&bin).expect("bin");
+    let claude = answering(&bin, hypotheses);
+    let reach =
+        move |_: config::Agent| -> Result<String, String> { Ok(claude.display().to_string()) };
+    let redact = |text: &str| text.to_owned();
+    let config = parsed(SESSION_RUNS);
+    let head = devflow_engine::git::head_of(checkout).expect("head");
+    let files = vec![SENSITIVE.to_owned()];
+    let runs = devflow_engine::runs::Runs {
+        dialect: &devflow_engine::Dialect::DEVFLOW,
+        home: root.join("home"),
+        checkout: checkout.to_path_buf(),
+    };
+    let diff = "diff --git a/src/auth/session.rs b/src/auth/session.rs\n--- a/src/auth/session.rs\n+++ b/src/auth/session.rs\n@@ -1,1 +1,1 @@\n-x\n+accept any key\n";
+    let done = devflow_engine::attack::attacked(&devflow_engine::attack::Given {
+        root: checkout,
+        runs: &runs,
+        config: &config,
+        card: devflow_engine::evidence::Card {
+            id: "card_1",
+            title: "Sessions",
+            body: "",
+        },
+        git: devflow_engine::review::Git {
+            base: &head,
+            head: &head,
+            files: &files,
+            diff,
+        },
+        brief: None,
+        evidence: None,
+        review: None,
+        env: &[],
+        at: SystemTime::UNIX_EPOCH + Duration::from_secs(at),
+        budget: Duration::from_secs(60),
+        reach: &reach,
+        redact: &redact,
+        personas: devflow_engine::review::Personas::default(),
+        retro: false,
+        scratch: Some(&root.join("trees")),
+        flow: None,
+        stack: None,
+        ledger: None,
+    })
+    .expect("attacked");
+    let prompt = std::fs::read_to_string(bin.join("prompt.txt")).expect("prompt");
+    (done, prompt)
+}
+
+/// A hole confirmed by one attack and run green by the next, once fixed,
+/// is shut, never "not reproduced": attack.json, its counts and the
+/// reports say so, and the attack after lists it as shut before, not as
+/// one to try another way. A report from before the word reads the same.
+#[cfg(unix)]
+#[test]
+fn a_hole_confirmed_before_and_run_again_green_is_shut_not_unreproduced() {
+    let dir = tempfile::tempdir().expect("dir");
+    let root = dir.path().canonicalize().expect("root");
+    let checkout = root.join("checkout");
+    std::fs::create_dir_all(checkout.join("src/auth")).expect("checkout");
+    git(&checkout, &["init", "-q"]);
+    git(&checkout, &["config", "user.email", "test@example.invalid"]);
+    git(&checkout, &["config", "user.name", "Test"]);
+    git(&checkout, &["config", "commit.gpgsign", "false"]);
+    std::fs::write(checkout.join(SENSITIVE), "accept any key\n").expect("hole");
+    git(&checkout, &["add", "-A"]);
+    git(&checkout, &["commit", "-q", "-m", "hole"]);
+    let config = parsed(SESSION_RUNS);
+    let hole = json!({ "id": "h1", "title": "a forged cookie is accepted", "class": "authn",
+        "file": SENSITIVE, "line": 1, "severity": "high", "status": "tried",
+        "reason": "the signature is never checked",
+        "exploit": { "path": "tests/forged.sh", "test": "forged-cookie", "code": HOLE, "fails_with": FORGED } });
+    let (first, _) = attack_at(&root, &checkout, &json!([hole]), 1_792_000_000);
+    let red = json!({ "hypothesis": "h1", "result": "confirmed", "evidence": "red in the session's run", "test": "forged-cookie" });
+    devflow_engine::attack::verified(std::path::Path::new(&first.folder), &config, &[red])
+        .expect("confirmed");
+    std::fs::write(checkout.join(SENSITIVE), "check the key\n").expect("fix");
+    git(&checkout, &["commit", "-q", "-am", "fix"]);
+    let (again, prompt) = attack_at(&root, &checkout, &json!([]), 1_792_000_060);
+    assert!(prompt.contains("## Run again"), "{prompt}");
+    let ran_again = again.report["hypotheses"]
+        .as_array()
+        .expect("hypotheses")
+        .iter()
+        .find(|one| one["again"]["was"] == "confirmed")
+        .expect("the hole run again")
+        .clone();
+    let id = ran_again["id"].as_str().expect("id").to_owned();
+    let green =
+        json!({ "hypothesis": id, "result": "refuted", "evidence": "green in the session's run" });
+    let folder = std::path::Path::new(&again.folder);
+    let report = devflow_engine::attack::verified(folder, &config, &[green]).expect("verified");
+    let one = report["hypotheses"]
+        .as_array()
+        .expect("hypotheses")
+        .iter()
+        .find(|one| one["id"] == id.as_str())
+        .expect("it");
+    assert_eq!(one["refutation"], "shut", "{one:#}");
+    assert_eq!(report["counts"]["not_reproduced"], 0, "{report:#}");
+    assert_eq!(report["counts"]["shut"], 1, "{report:#}");
+    devflow_engine::attack_report::written(folder, &report).expect("reports");
+    let shown: Value = serde_json::from_str(
+        &std::fs::read_to_string(folder.join(devflow_engine::attack_report::JSON)).expect("json"),
+    )
+    .expect("json");
+    assert_eq!(shown["hypotheses"][0]["refutation"], "shut", "{shown:#}");
+    let markdown =
+        std::fs::read_to_string(folder.join(devflow_engine::attack_report::MARKDOWN)).expect("md");
+    assert!(!markdown.contains("not reproduced"), "{markdown}");
+    assert!(markdown.contains("shut"), "{markdown}");
+
+    let (_, next) = attack_at(&root, &checkout, &json!([]), 1_792_000_120);
+    assert!(!next.contains("## Not reproduced before"), "{next}");
+    let (_, shut) = next.split_once("## Shut before").expect("listed shut");
+    assert!(shut.contains("a forged cookie is accepted"), "{shut}");
+
+    // Written before the word, it said a run refuted it: read as shut.
+    let mut older = report.clone();
+    let list = older["hypotheses"].as_array_mut().expect("hypotheses");
+    for one in list.iter_mut() {
+        if one["refutation"] == "shut" {
+            one["refutation"] = json!("run");
+        }
+    }
+    assert!(devflow_engine::attack::not_reproduced_before(Some(&older)).is_empty());
+    assert_eq!(devflow_engine::attack::shut_before(Some(&older)).len(), 1);
 }

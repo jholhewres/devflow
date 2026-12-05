@@ -54,7 +54,9 @@ printed, as data. It rewrites an exploit that was wrong, which runs again
 names the control that stopped it, or leaves it. The answer's `feedback`
 counts them. A green run with no control named, or one that names no file
 at HEAD, is not reproduced (`refutation: run`): the next attack is told to
-try it another way, and it is never refuted before. In the same turn an
+try it another way, and it is never refuted before. A hole an earlier run
+confirmed that runs green again is shut (`refutation: shut`), never not
+reproduced. In the same turn an
 attacker whose hole the sandbox confirmed hunts it across the repository:
 each variant it finds of the same cause elsewhere names the hole
 (`variant_of`), runs like any exploit, and says whether it is
