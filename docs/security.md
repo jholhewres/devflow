@@ -491,7 +491,9 @@ step stays apart at its own severity. Two attackers' chains at one place
 are one, the one that stands naming its own steps. attack.json keeps `chain` on the hypothesis; attack-report.json
 gives each hypothesis its `chain` and `chain_dropped` and lists `chains`
 (each one's id, severity and status, and each step's id, class, file and
-line), and the markdown gives each one line under "Chains".
+line), and the markdown gives each one line under "Chains". A chain run
+again is listed there too, with no steps and the run they were of
+(`chain_from` on the hypothesis, `from` in `chains`), never as a hole.
 
 ## How to read the hypotheses
 

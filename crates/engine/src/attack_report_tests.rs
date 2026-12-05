@@ -1804,3 +1804,44 @@ fn a_chain_is_listed_with_each_steps_id_file_and_class() {
         assert!(!md.contains(leak) && !json_text.contains(leak), "{leak}");
     }
 }
+
+/// A chain run again keeps no steps, whose ids were the run's that kept
+/// it, and is still a chain: listed under the JSON's `chains` and the
+/// markdown's Chains, by the run it came from, never as an ordinary hole.
+#[test]
+fn a_chain_run_again_is_listed_as_a_chain() {
+    let mut report = report();
+    report["in_repo"] = json!(["src/fetch.ts", "src/b.ts", "src/admin.ts"]);
+    report["hypotheses"].as_array_mut().expect("list").push(
+        json!({ "id": "h3", "status": "confirmed", "severity": "critical", "class": "authz",
+            "file": "src/admin.ts", "line": 12, "title": SAID[9], "reason": SAID[0],
+            "verified": { "by": "sandbox" },
+            "exploit": { "test": SAID[3], "saved": "exploits/h3/a.test.ts" },
+            "again": { "item": "item_1", "run": "20261118T090000Z", "id": "h7",
+                       "was": "confirmed", "was_chain": true } }),
+    );
+    let known = Known::of(&report);
+    let shown = json_of(&report, &known);
+    assert_eq!(shown["hypotheses"][2]["chain"], json!([]), "{shown:#}");
+    assert_eq!(shown["hypotheses"][0]["chain"], Value::Null);
+    assert_eq!(
+        shown["chains"],
+        json!([{ "id": "h3", "severity": "critical", "status": "confirmed", "steps": [],
+                 "from": "20261118T090000Z" }]),
+        "{shown:#}"
+    );
+    let md = markdown(&report, &known);
+    let chains = md
+        .split("## Chains\n")
+        .nth(1)
+        .expect("its own section")
+        .split(['#', '|'])
+        .next()
+        .unwrap_or_default();
+    assert!(
+        chains.contains(
+            "- h3, critical, confirmed: a chain run again from run 20261118T090000Z, its steps that run's.\n"
+        ),
+        "{md}"
+    );
+}

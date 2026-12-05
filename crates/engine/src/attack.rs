@@ -2976,7 +2976,7 @@ pub fn consolidated(found: Vec<(String, Vec<Value>)>) -> Vec<Value> {
 /// Whether a hypothesis is a chain: holes that together reach what none
 /// does alone, confirmed only by its own exploit. One run again keeps no
 /// steps, whose ids were its run's, but is still a chain (`was_chain`).
-fn chained(one: &Value) -> bool {
+pub fn chained(one: &Value) -> bool {
     one["chain"].is_array() || one["again"]["was_chain"] == true
 }
 

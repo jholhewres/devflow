@@ -1062,10 +1062,11 @@ fn shown(one: &Value, known: &Known) -> Value {
         // A way past a proven fix, by the id of the hole it gets past.
         "bypass_of": id_of(&one["bypass_of"]),
         // Holes that together reach what none does alone: its steps' ids,
-        // or why it keeps none, in devflow's words.
-        "chain": one["chain"].as_array().map(|steps| {
-            steps.iter().take(crate::attack::MOST_STEPS).map(id_of).collect::<Vec<_>>()
-        }),
+        // or why it keeps none, in devflow's words. One run again keeps no
+        // steps, theirs the run's it came from (`chain_from`).
+        "chain": chain_steps(one),
+        "chain_from": (crate::attack::chained(one) && !one["chain"].is_array())
+            .then(|| run_of(&one["again"]["run"])),
         "chain_dropped": one_of(&one["chain_dropped"], &crate::attack::CHAIN_DROPPED),
         "severity": one_of(&one["severity"], &SEVERITIES),
         "estimated_severity": one_of(&one["estimated_severity"], &SEVERITIES),
@@ -1089,6 +1090,22 @@ fn shown(one: &Value, known: &Known) -> Value {
         "merged": merged_shown(one),
         "family": Value::Null,
     })
+}
+
+/// A chain's steps by their ids, as a report shows them; none for a chain
+/// run again ([`crate::attack::chained`]), whose steps were its run's;
+/// `None` for a hypothesis that is no chain.
+fn chain_steps(one: &Value) -> Option<Vec<Value>> {
+    match one["chain"].as_array() {
+        Some(steps) => Some(
+            steps
+                .iter()
+                .take(crate::attack::MOST_STEPS)
+                .map(id_of)
+                .collect(),
+        ),
+        None => crate::attack::chained(one).then(Vec::new),
+    }
 }
 
 /// What the attacker's turn on a proven fix came to, as devflow counted it:
@@ -1463,8 +1480,12 @@ fn chain_shown(one: &Value, shown: &[Value]) -> Option<Value> {
                     "line": step["line"] })
         })
         .collect();
-    Some(json!({ "id": one["id"], "severity": one["severity"],
-                 "status": one["status"], "steps": steps }))
+    let mut chain = json!({ "id": one["id"], "severity": one["severity"],
+                            "status": one["status"], "steps": steps });
+    if one["chain_from"].is_string() {
+        chain["from"] = one["chain_from"].clone();
+    }
+    Some(chain)
 }
 
 /// Each chain of the shown hypotheses ([`chain_shown`]).
@@ -1644,12 +1665,19 @@ fn chain_lines(shown: &[Value]) -> String {
                     )
                 })
                 .collect();
+            // A chain run again names the run its steps were of.
+            let path = match (steps.is_empty(), chain["from"].as_str()) {
+                (true, Some(from)) => {
+                    format!("a chain run again from run {from}, its steps that run's")
+                }
+                (true, None) => "a chain run again, its steps an earlier run's".to_owned(),
+                (false, _) => steps.join(", then "),
+            };
             format!(
-                "- {}, {}, {}: {}.\n",
+                "- {}, {}, {}: {path}.\n",
                 cell(&one["id"]),
                 severity_cell(one),
                 ended(one),
-                steps.join(", then ")
             )
         })
         .collect();
