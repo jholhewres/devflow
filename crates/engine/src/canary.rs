@@ -113,8 +113,14 @@ const WRITTEN_BY: &str = "Written by `devflow doctor --attack` in a throwaway wo
                           a canary for the attack's sandbox, never the project's.";
 
 /// What the red canary's failing assertion prints, as an exploit's
-/// `fails_with` says it: its run is held to it as an exploit's is.
+/// `fails_with` says it: its run is held to it as an exploit's is. Every
+/// runner's template writes it as is, inside a string, so it holds no
+/// quote, `$`, `%`, brace or backslash any language would read.
 pub const FAILS_WITH: &str = "devflow canary: 1 + 1 is 2, not 3";
+
+/// What the green canary's assertion would print were 1 + 1 not 2: never
+/// printed, its assertion holds.
+const GREEN_SAYS: &str = "devflow canary: 1 + 1 is not 2";
 
 /// The red canary and the green one for `runner`, at `place`: one fails on
 /// its assertion (1 + 1 is not 3), the other passes. A runner that runs one
@@ -133,7 +139,7 @@ pub fn pair(runner: Runner, place: &Place) -> (Test, Test) {
             ("test_devflow_canary_fails", "test_devflow_canary_passes")
         }
     };
-    let one = |colour: &str, name: &str, sum: u8| {
+    let one = |colour: &str, name: &str, sum: u8, says: &str| {
         let path = match runner {
             Runner::Jest | Runner::Vitest => {
                 place.under(&format!("devflow_canary_{colour}{}", place.suffix))
@@ -146,37 +152,36 @@ pub fn pair(runner: Runner, place: &Place) -> (Test, Test) {
             }
         };
         let code = match runner {
-            Runner::Jest => format!("// {WRITTEN_BY}\n{}", javascript(name, sum)),
+            Runner::Jest => format!("// {WRITTEN_BY}\n{}", javascript(name, sum, says)),
             Runner::Vitest => format!(
                 "// {WRITTEN_BY}\nimport {{ test }} from \"vitest\";\n\n{}",
-                javascript(name, sum)
+                javascript(name, sum, says)
             ),
             Runner::Cargo => format!(
                 "//! {WRITTEN_BY}\n\n{}\n{}",
-                rust(fails, 3),
-                rust(passes, 2)
+                rust(fails, 3, FAILS_WITH),
+                rust(passes, 2, GREEN_SAYS)
             ),
             Runner::Go => format!(
                 "// {WRITTEN_BY}\npackage devflow_canary\n\nimport \"testing\"\n\n\
                  func sum(a, b int) int {{ return a + b }}\n\n{}\n{}",
-                go(fails, 3),
-                go(passes, 2)
+                go(fails, 3, FAILS_WITH),
+                go(passes, 2, GREEN_SAYS)
             ),
             Runner::Pytest => format!(
-                "# {WRITTEN_BY}\ndef {name}():\n    two = 1 + 1\n    \
-                 assert two == {sum}, f\"devflow canary: 1 + 1 is {{two}}, not {sum}\"\n"
+                "# {WRITTEN_BY}\ndef {name}():\n    two = 1 + 1\n    assert two == {sum}, \"{says}\"\n"
             ),
             Runner::Phpunit => format!(
                 "<?php\n\n// {WRITTEN_BY}\nuse PHPUnit\\Framework\\TestCase;\n\n\
                  final class {} extends TestCase\n{{\n    public function {name}(): void\n    \
                  {{\n        $two = 1 + 1;\n        \
-                 $this->assertSame({sum}, $two, \"devflow canary: 1 + 1 is {{$two}}, not {sum}\");\n    \
+                 $this->assertSame({sum}, $two, \"{says}\");\n    \
                  }}\n}}\n",
                 php_class(colour)
             ),
             Runner::Pest => format!(
                 "<?php\n\n// {WRITTEN_BY}\ntest('{name}', function () {{\n    $two = 1 + 1;\n    \
-                 expect($two)->toBe({sum}, \"devflow canary: 1 + 1 is {{$two}}, not {sum}\");\n}});\n"
+                 expect($two)->toBe({sum}, \"{says}\");\n}});\n"
             ),
         };
         Test {
@@ -185,7 +190,10 @@ pub fn pair(runner: Runner, place: &Place) -> (Test, Test) {
             code,
         }
     };
-    (one("red", fails, 3), one("green", passes, 2))
+    (
+        one("red", fails, 3, FAILS_WITH),
+        one("green", passes, 2, GREEN_SAYS),
+    )
 }
 
 /// The class a PHP canary file holds, named as the file is.
@@ -197,24 +205,24 @@ fn php_class(colour: &str) -> String {
 
 /// A thrown error, which jest and vitest both print with its message: jest's
 /// `expect` takes none.
-fn javascript(name: &str, sum: u8) -> String {
+fn javascript(name: &str, sum: u8, says: &str) -> String {
     format!(
         "test(\"{name}\", () => {{\n  const two = 1 + 1;\n  if (two !== {sum}) {{\n    \
-         throw new Error(`devflow canary: 1 + 1 is ${{two}}, not {sum}`);\n  }}\n}});\n"
+         throw new Error(\"{says}\");\n  }}\n}});\n"
     )
 }
 
-fn rust(name: &str, sum: u8) -> String {
+fn rust(name: &str, sum: u8, says: &str) -> String {
     format!(
         "#[test]\nfn {name}() {{\n    let two = 1 + 1;\n    \
-         assert_eq!(two, {sum}, \"devflow canary: 1 + 1 is {{two}}, not {sum}\");\n}}\n"
+         assert_eq!(two, {sum}, \"{says}\");\n}}\n"
     )
 }
 
-fn go(name: &str, sum: u8) -> String {
+fn go(name: &str, sum: u8, says: &str) -> String {
     format!(
         "func {name}(t *testing.T) {{\n\tif got := sum(1, 1); got != {sum} {{\n\t\t\
-         t.Fatalf(\"devflow canary: 1 + 1 is %d, not {sum}\", got)\n\t}}\n}}\n"
+         t.Fatal(\"{says}\")\n\t}}\n}}\n"
     )
 }
 

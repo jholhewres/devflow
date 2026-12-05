@@ -99,11 +99,11 @@ fn each_runner_is_told_from_the_exploit_test_command() {
 /// its message, and the line of its code a runner shows beside it.
 fn printed_red(runner: Runner) -> &'static str {
     match runner {
-        Runner::Jest => "FAIL ./{path}\n  ✕ {name} (2 ms)\n\n  ● {name}\n\n    devflow canary: 1 + 1 is 2, not 3\n\n    > 5 |     throw new Error(`devflow canary: 1 + 1 is ${two}, not 3`);\n",
+        Runner::Jest => "FAIL ./{path}\n  ✕ {name} (2 ms)\n\n  ● {name}\n\n    devflow canary: 1 + 1 is 2, not 3\n\n    > 5 |     throw new Error(\"devflow canary: 1 + 1 is 2, not 3\");\n",
         Runner::Vitest => " FAIL  {path} > {name}\nError: devflow canary: 1 + 1 is 2, not 3\n",
         Runner::Cargo => "     Running tests/devflow_canary.rs (target/debug/deps/devflow_canary-0f)\n\nrunning 1 test\ntest {name} ... FAILED\n\nfailures:\n\n---- {name} stdout ----\nassertion `left == right` failed: devflow canary: 1 + 1 is 2, not 3\n\nfailures:\n    {name}\n",
         Runner::Go => "=== RUN   {name}\n    devflow_canary_test.go:11: devflow canary: 1 + 1 is 2, not 3\n--- FAIL: {name} (0.00s)\nFAIL\n",
-        Runner::Pytest => ">       assert two == 3, f\"devflow canary: 1 + 1 is {two}, not 3\"\nE       AssertionError: devflow canary: 1 + 1 is 2, not 3\nFAILED {path}::{name} - AssertionError: devflow canary: 1 + 1 is 2, not 3\n",
+        Runner::Pytest => ">       assert two == 3, \"devflow canary: 1 + 1 is 2, not 3\"\nE       AssertionError: devflow canary: 1 + 1 is 2, not 3\nFAILED {path}::{name} - AssertionError: devflow canary: 1 + 1 is 2, not 3\n",
         Runner::Phpunit => "There was 1 failure:\n\n1) DevflowCanaryRedTest::{name}\ndevflow canary: 1 + 1 is 2, not 3\nFailed asserting that 2 is identical to 3.\n",
         Runner::Pest => "   FAILED  Tests\\DevflowCanaryRedTest > {name}\n  devflow canary: 1 + 1 is 2, not 3\n  Failed asserting that 2 is identical to 3.\n",
     }
@@ -122,6 +122,13 @@ fn each_runners_canary_names_its_two_tests_as_the_runner_prints_them() {
         Runner::Phpunit => format!("public function {name}(): void"),
         Runner::Pest => format!("test('{name}', function () {{"),
     };
+    // Written as is inside each template's string: nothing a language reads.
+    for says in [FAILS_WITH, GREEN_SAYS] {
+        assert!(
+            !says.contains(['"', '\'', '`', '$', '%', '{', '}', '\\']),
+            "{says}"
+        );
+    }
     for runner in Runner::ALL {
         let (red, green) = pair(runner, &Place::usual());
         for (one, other) in [(&red, &green), (&green, &red)] {
@@ -152,12 +159,19 @@ fn each_runners_canary_names_its_two_tests_as_the_runner_prints_them() {
             crate::attack::reached(&said, &red.name),
             "{runner:?}: {said}"
         );
-        // Its words are its assertion's message, never a line of its code.
+        // Its words are its assertion's message, written once
+        // (`FAILS_WITH`) in every runner's template, and read as an
+        // exploit's are: the line of its code a runner shows is no proof.
+        assert!(red.code.contains(FAILS_WITH), "{runner:?}: {}", red.code);
+        assert!(
+            green.code.contains(GREEN_SAYS),
+            "{runner:?}: {}",
+            green.code
+        );
         assert!(
             crate::attack::as_said(&said, FAILS_WITH, &red.code),
             "{runner:?}: {said}"
         );
-        assert!(!red.code.contains(FAILS_WITH), "{runner:?}: {}", red.code);
         assert!(
             !crate::attack::reached(&said, &green.name),
             "{runner:?}: the green canary is not named by the red one's run"
