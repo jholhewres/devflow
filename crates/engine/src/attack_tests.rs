@@ -1,6 +1,8 @@
 use serde_json::json;
 
 use super::*;
+#[cfg(unix)]
+use crate::agents::tests::written_apart;
 
 /// An attacker on Claude Code's default model, through no lens.
 const CLAUDE: Attacker = Attacker {
@@ -2556,7 +2558,6 @@ struct FedBack {
 /// that answers `second`, or fails when it is `None`. Its config is `yaml`.
 #[cfg(unix)]
 fn fed_back_with(hypotheses: &mut Vec<Value>, second: Option<&str>, yaml: &str) -> FedBack {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("dir");
     let root = dir.path().canonicalize().expect("root");
     let (checkout, bin, run) = (root.join("checkout"), root.join("bin"), root.join("run"));
@@ -2572,15 +2573,13 @@ fn fed_back_with(hypotheses: &mut Vec<Value>, second: Option<&str>, yaml: &str) 
         None => "echo 'the model is overloaded' >&2; exit 3".to_owned(),
     };
     let script = bin.join("claude");
-    std::fs::write(
+    written_apart(
         &script,
-        format!(
+        &format!(
             "#!/bin/sh\ncat > '{0}/prompt.txt'\necho \"$*\" >> '{0}/calls'\n{said}\n",
             bin.display()
         ),
-    )
-    .expect("script");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    );
     let reach = move |_: Agent| -> Result<String, String> { Ok(script.display().to_string()) };
     let redact = |text: &str| text.to_owned();
     let runs = Runs {
@@ -4709,7 +4708,6 @@ fn the_sessions_run_of_an_exploit_says_when_it_was_recorded() {
 #[cfg(unix)]
 #[test]
 fn a_run_that_could_not_start_keeps_dockers_line_redacted_and_plain() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("dir");
     let root = dir.path().canonicalize().expect("root");
     let checkout = root.join("checkout");
@@ -4739,12 +4737,7 @@ fn a_run_that_could_not_start_keeps_dockers_line_redacted_and_plain() {
     ]);
     let head = crate::git::head_of(&checkout).expect("head");
     let docker = root.join("docker");
-    std::fs::write(
-        &docker,
-        "#!/bin/sh\nprintf 'docker: x\\033[1A\\033[2K the attack is ready here token=sk-live-abcdef123456\\n' >&2\nexit 125\n",
-    )
-    .expect("docker");
-    std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    written_apart(&docker, "#!/bin/sh\nprintf 'docker: x\\033[1A\\033[2K the attack is ready here token=sk-live-abcdef123456\\n' >&2\nexit 125\n");
     let reach = |_: Agent| -> Result<String, String> { Err("no attacker".to_owned()) };
     let redact = |text: &str| text.replace("sk-live-abcdef123456", "[hidden]");
     let runs = Runs {
@@ -4852,7 +4845,6 @@ fn a_logging_hypothesis_on_its_own_is_held_at_medium_at_most() {
 #[cfg(unix)]
 #[test]
 fn a_proofs_side_that_could_not_start_keeps_dockers_line_redacted_and_plain() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("dir");
     let root = dir.path().canonicalize().expect("root");
     let checkout = root.join("checkout");
@@ -4882,12 +4874,7 @@ fn a_proofs_side_that_could_not_start_keeps_dockers_line_redacted_and_plain() {
     ]);
     let head = crate::git::head_of(&checkout).expect("head");
     let docker = root.join("docker");
-    std::fs::write(
-        &docker,
-        "#!/bin/sh\nprintf 'docker: x\\033[1A\\033[2K proven token=sk-live-abcdef123456\\n' >&2\nexit 125\n",
-    )
-    .expect("docker");
-    std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    written_apart(&docker, "#!/bin/sh\nprintf 'docker: x\\033[1A\\033[2K proven token=sk-live-abcdef123456\\n' >&2\nexit 125\n");
     let found = sandbox::Sandbox {
         kind: sandbox::Kind::Docker,
         program: docker,

@@ -3,6 +3,8 @@ use std::process::Command;
 use std::time::Duration;
 
 use super::*;
+#[cfg(unix)]
+use crate::agents::tests::written_apart;
 use crate::sandbox::{Kind, Limits, Outcome, Ran, Sandbox};
 
 fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
@@ -481,7 +483,6 @@ fn stand_in(at: &Path) -> Sandbox {
 /// [`stand_in`], printing `failed` above the red canary's FAIL line.
 #[cfg(unix)]
 fn stand_in_saying(at: &Path, failed: &str) -> Sandbox {
-    use std::os::unix::fs::PermissionsExt;
     let script = format!(
         "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = -w ] && tree=$2; shift; done\n\
          [ -f \"$tree/$DEVFLOW_EXPLOIT\" ] || {{ echo \"no canary at $tree/$DEVFLOW_EXPLOIT\"; exit 2; }}\n\
@@ -491,8 +492,7 @@ fn stand_in_saying(at: &Path, failed: &str) -> Sandbox {
          *) echo \"--- PASS: $DEVFLOW_EXPLOIT_TEST (0.00s)\"; exit 0 ;;\nesac\n",
         at.display()
     );
-    std::fs::write(at, script).expect("script");
-    std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    written_apart(at, &script);
     Sandbox {
         kind: Kind::Docker,
         program: at.to_path_buf(),

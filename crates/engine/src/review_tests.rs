@@ -3,6 +3,8 @@ use std::time::{Duration, Instant, SystemTime};
 use serde_json::{json, Value};
 
 use super::*;
+#[cfg(unix)]
+use crate::agents::tests::written_apart;
 use crate::config::{Agent, Config, Consolidate, Reviewer};
 use crate::findings::tests::{answer, finding};
 
@@ -269,24 +271,6 @@ fn a_scopes_files_are_fenced_as_data_whatever_their_names_hold() {
         .unwrap_or_else(|| panic!("{said}"));
     let listed = format!("\n{fence}\n{}\n{fence}\n", files.join("\n"));
     assert!(scope.contains(&listed), "{scope}");
-}
-
-/// A script written by a child process: a file this process held open for
-/// writing is inherited by whatever another test forks meanwhile, and
-/// running it then fails with "text file busy".
-#[cfg(unix)]
-fn written_apart(path: &Path, text: &str) {
-    let done = std::process::Command::new("sh")
-        .args([
-            "-c",
-            "printf '%s' \"$1\" > \"$2\" && chmod 755 \"$2\"",
-            "sh",
-            text,
-        ])
-        .arg(path)
-        .status()
-        .expect("sh");
-    assert!(done.success(), "{done}");
 }
 
 #[test]

@@ -9,6 +9,25 @@ use super::*;
 use crate::consent::{Consent, How};
 use crate::project::Project;
 
+/// A script written by a child process: a file this process held open for
+/// writing is inherited by whatever another test forks meanwhile, and
+/// running it then fails with "text file busy". Every test of the crate
+/// that writes a program and runs it writes it so.
+#[cfg(unix)]
+pub(crate) fn written_apart(path: &Path, text: &str) {
+    let done = std::process::Command::new("sh")
+        .args([
+            "-c",
+            "printf '%s' \"$1\" > \"$2\" && chmod 755 \"$2\"",
+            "sh",
+            text,
+        ])
+        .arg(path)
+        .status()
+        .expect("sh");
+    assert!(done.success(), "{done}");
+}
+
 /// What devpit writes, as its setup does (the engine's golden file), then
 /// switched on by the person's click in its app.
 pub(crate) fn devpits() -> String {
@@ -480,7 +499,6 @@ fn an_image_bwrap_does_not_need_is_neither_asked_nor_counted_as_answered() {
 #[cfg(unix)]
 #[test]
 fn a_docker_sandbox_set_with_no_image_asks_for_one() {
-    use std::os::unix::fs::PermissionsExt;
     let yaml = devpits().replace(
         "    run: sensitive\n",
         "    run: sensitive\n    sandbox: docker\n",
@@ -488,8 +506,7 @@ fn a_docker_sandbox_set_with_no_image_asks_for_one() {
     let (dir, project) = repo(&[(".devpit/devflow/devflow.yaml", &yaml)]);
     let bin = dir.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    std::fs::write(bin.join("docker"), "#!/bin/sh\nexit 0\n").unwrap();
-    std::fs::set_permissions(bin.join("docker"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    written_apart(&bin.join("docker"), "#!/bin/sh\nexit 0\n");
     let consent = Consent::at(&dir.path().join("home"));
     let wanted = wanted(&project, &consent, bin.as_os_str(), false).unwrap();
     assert_eq!(wanted.sandbox.as_deref(), Some("docker"));

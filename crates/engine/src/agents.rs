@@ -467,4 +467,4 @@ pub fn review(asked: &Review<'_>) -> Result<Reviewed, Unreviewed> {
 
 #[cfg(test)]
 #[path = "agents_tests.rs"]
-mod tests;
+pub(crate) mod tests;

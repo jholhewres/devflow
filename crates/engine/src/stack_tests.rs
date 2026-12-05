@@ -3,6 +3,8 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 
 use super::*;
+#[cfg(unix)]
+use crate::agents::tests::written_apart;
 
 fn config(service: serde_json::Value) -> serde_json::Value {
     json!({
@@ -117,7 +119,6 @@ fn what_would_leave_the_private_network_is_refused_before_anything_starts() {
 /// every call it gets is logged.
 #[cfg(unix)]
 fn fake_docker(dir: &Path, id: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let docker = dir.join("docker");
     let config = r#"{"name":"devflow-stack","services":{"web":{"image":"web:1","expose":["80"]}}}"#;
     let inspect = if id.is_empty() {
@@ -125,15 +126,10 @@ fn fake_docker(dir: &Path, id: &str) -> PathBuf {
     } else {
         format!("echo {id}")
     };
-    std::fs::write(
-        &docker,
-        format!(
+    written_apart(&docker, &format!(
             "#!/bin/sh\necho \"$*\" >> '{log}'\ncase \"$*\" in\n  *' config '*) echo '{config}' ;;\n  'image inspect'*) {inspect} ;;\n  *) exit 9 ;;\nesac\n",
             log = dir.join("calls").display()
-        ),
-    )
-    .expect("docker");
-    std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        ));
     docker
 }
 

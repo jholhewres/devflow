@@ -6,6 +6,8 @@ use super::*;
 use crate::consent::How;
 
 use crate::ready::tests::devpits;
+#[cfg(unix)]
+use crate::ready::tests::written_apart;
 
 /// No sandbox and no docker on this PATH: the same on every machine.
 fn nothing() -> &'static OsStr {
@@ -471,11 +473,9 @@ fn installed(from: &Path, home: &Path, dry: bool) -> Vec<String> {
 #[cfg(unix)]
 #[test]
 fn the_installer_ends_by_naming_devflow_setup_as_the_next_step() {
-    use std::os::unix::fs::PermissionsExt;
     let home = tempfile::tempdir().unwrap();
     let binary = home.path().join("built");
-    std::fs::write(&binary, "#!/bin/sh\necho 'devflow 0.0.0'\n").unwrap();
-    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+    written_apart(&binary, "#!/bin/sh\necho 'devflow 0.0.0'\n");
 
     let said = installed(&binary, home.path(), false);
     assert!(home.path().join("bin/devflow").is_file(), "{said:?}");
@@ -496,9 +496,7 @@ fn the_installer_ends_by_naming_devflow_setup_as_the_next_step() {
 /// Writes `body` to `path` as a program anyone may run.
 #[cfg(unix)]
 fn program(path: &Path, body: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::write(path, body).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    written_apart(path, body);
 }
 
 /// What `install.sh` says installing release `latest`, or `pinned` when

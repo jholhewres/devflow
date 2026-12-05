@@ -2,6 +2,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use super::*;
+#[cfg(unix)]
+use crate::ready::tests::written_apart;
 
 fn machine(home: &Path) -> Machine {
     Machine {
@@ -326,11 +328,9 @@ fn an_attack_with_no_sandbox_here_is_said_to_run_its_exploits_in_the_session() {
 #[cfg(unix)]
 #[test]
 fn a_php_project_left_on_php_8_is_told_its_image_has_no_mbstring() {
-    use std::os::unix::fs::PermissionsExt;
     let bin = tempfile::tempdir().unwrap();
     let docker = bin.path().join("docker");
-    fs::write(&docker, "#!/bin/sh\nexit 0\n").unwrap();
-    fs::set_permissions(&docker, fs::Permissions::from_mode(0o755)).unwrap();
+    written_apart(&docker, "#!/bin/sh\nexit 0\n");
     let attack = devflow_engine::config::Attack {
         sandbox: Some(devflow_engine::config::SandboxChoice::Docker),
         image: Some("php:8".to_owned()),
@@ -618,12 +618,10 @@ fn switched_on(dir: &Path, root: &Path) -> Consent {
 /// A stand-in for docker in a folder for `PATH`, whose run is `script`.
 #[cfg(unix)]
 fn docker(dir: &Path, script: &str) -> std::ffi::OsString {
-    use std::os::unix::fs::PermissionsExt;
     let bin = dir.join("bin");
     fs::create_dir_all(&bin).unwrap();
     let docker = bin.join("docker");
-    fs::write(&docker, format!("#!/bin/sh\n{script}\n")).unwrap();
-    fs::set_permissions(&docker, fs::Permissions::from_mode(0o755)).unwrap();
+    written_apart(&docker, &format!("#!/bin/sh\n{script}\n"));
     bin.into_os_string()
 }
 

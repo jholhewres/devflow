@@ -90,9 +90,10 @@ fn a_cli_that_is_not_signed_in_is_told_from_one_that_failed() {
 
 /// A script written by a child process: a file this process held open for
 /// writing is inherited by whatever another test forks meanwhile, and
-/// running it then fails with "text file busy".
+/// running it then fails with "text file busy". Every test of the crate
+/// that writes a program and runs it writes it so.
 #[cfg(unix)]
-fn written_apart(path: &Path, text: &str) {
+pub(crate) fn written_apart(path: &Path, text: &str) {
     let done = std::process::Command::new("sh")
         .args([
             "-c",
