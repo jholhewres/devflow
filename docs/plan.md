@@ -821,7 +821,8 @@ exception.
 
 **For a host**
 
-- Stable modules only gain. `config::Attack` gains `feedback` and `bypass`
+- Stable modules only gain, but for the dollar figures (next item).
+  `config::Attack` gains `feedback` and `bypass`
   (`config::Switch`, `Attack::feeds_back`,
   `Attack::bypasses`), `config::Attacker` gains `lens` (`config::Lens`),
   `config::Review` gains `scale_kept`, the fields an off `review.scale`
