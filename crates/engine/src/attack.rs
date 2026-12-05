@@ -2929,7 +2929,8 @@ fn turn(
 
 /// Two hypotheses at one place: the same file and family of class (`tls`
 /// and `ssl` are one, [`crate::attack_report::family`]), within a few lines
-/// of each other, or `crypto` and `transport` on the very same line.
+/// of each other, or two families that name one hole only on the very same
+/// line ([`crate::attack_report::on_one_line`]).
 /// Classes of other families stay apart, even on one line: one handler may
 /// hold two holes.
 fn same_place(one: &Value, other: &Value) -> bool {

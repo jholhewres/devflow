@@ -827,9 +827,9 @@ fn info_disclosure_and_transport_are_classes_whatever_they_are_called() {
     }
 }
 
-/// The names a line of the attacker's ask lists after `heading`, each
-/// without what it says of itself in brackets.
-fn listed<'a>(ask: &'a str, heading: &str) -> Vec<&'a str> {
+/// Each name a line of the attacker's ask lists after `heading`, as the ask
+/// writes it: with what it says of itself in brackets, when it does.
+fn said_in<'a>(ask: &'a str, heading: &str) -> Vec<&'a str> {
     let line = ask
         .lines()
         .find_map(|line| line.strip_prefix(heading))
@@ -842,18 +842,48 @@ fn listed<'a>(ask: &'a str, heading: &str) -> Vec<&'a str> {
             '(' => depth += 1,
             ')' => depth -= 1,
             ',' if depth == 0 => {
-                names.push(&line[start..at]);
+                names.push(line[start..at].trim());
                 start = at + 1;
             }
             _ => {}
         }
     }
-    names.push(&line[start..]);
+    names.push(line[start..].trim());
+    names.retain(|name| !name.is_empty());
     names
+}
+
+/// The names a line of the attacker's ask lists after `heading`, each
+/// without what it says of itself in brackets.
+fn listed<'a>(ask: &'a str, heading: &str) -> Vec<&'a str> {
+    said_in(ask, heading)
         .into_iter()
-        .map(|said| said.trim().split(" (").next().unwrap_or_default())
-        .filter(|name| !name.is_empty())
+        .map(|said| said.split(" (").next().unwrap_or_default())
         .collect()
+}
+
+/// A class or a cause copied from the ask as it writes it, what it says of
+/// itself in brackets included, is devflow's own name.
+#[test]
+fn a_class_or_cause_copied_with_its_gloss_is_devflows_own_name() {
+    let classes = said_in(crate::attack::ASK, "devflow's classes: ");
+    let names = listed(crate::attack::ASK, "devflow's classes: ");
+    assert!(
+        classes.iter().any(|said| said.contains(" (")),
+        "{classes:?}"
+    );
+    for (said, name) in classes.iter().zip(&names) {
+        assert_eq!(family(said), *name, "{said}");
+        assert_eq!(class_of(&json!(said)), *name, "{said}");
+    }
+    let causes = said_in(crate::attack::ASK, "devflow's causes: ");
+    let names = listed(crate::attack::ASK, "devflow's causes: ");
+    assert!(causes.iter().any(|said| said.contains(" (")), "{causes:?}");
+    for (said, name) in causes.iter().zip(&names) {
+        assert_eq!(cause_of(said), Some(*name), "{said}");
+    }
+    // A gloss lends no name: a plain word before it stays its own.
+    assert_eq!(family("made-up (an injection)"), "made-up");
 }
 
 /// Template injection, mass assignment, races, uploads and missing records

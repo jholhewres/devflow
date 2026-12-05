@@ -484,9 +484,12 @@ pub type CauseFix = (&'static [&'static str], &'static str);
 const ANY_CLASS: &[&str] = &[];
 
 /// A cause as devflow names it ([`CAUSES`]), whatever its case or
-/// separators; `None` for any other.
+/// separators or a gloss copied with it ([`unglossed`]); `None` for any
+/// other.
 pub fn cause_of(said: &str) -> Option<&'static str> {
-    let said = said.trim().to_ascii_lowercase().replace(['_', ' '], "-");
+    let said = unglossed(said)
+        .to_ascii_lowercase()
+        .replace(['_', ' '], "-");
     CAUSES
         .iter()
         .map(|(name, _)| *name)
@@ -509,12 +512,25 @@ fn cause_fix(cause: &str, class: &str) -> Option<&'static str> {
         .map(|(_, fix)| *fix)
 }
 
+/// A class or a cause without what the ask says of it in brackets after
+/// it (`ssti (template injection)` is `ssti`): an attacker may copy it whole.
+fn unglossed(said: &str) -> &str {
+    let said = said.trim();
+    match said.split_once('(') {
+        Some((name, _)) if said.ends_with(')') && !name.trim().is_empty() => name.trim(),
+        _ => said,
+    }
+}
+
 /// The family a hypothesis' class is told apart in: its name as devflow
 /// says it ([`ALSO`]), the one its neighbours share ([`FAMILIES`]), or the
 /// one a part of it tells ([`SAID_WITHIN`]). Any other class is a family of
-/// its own, whatever its case or separators.
+/// its own, whatever its case or separators or a gloss copied with it
+/// ([`unglossed`]).
 pub fn family(class: &str) -> String {
-    let said = class.trim().to_ascii_lowercase().replace(['_', ' '], "-");
+    let said = unglossed(class)
+        .to_ascii_lowercase()
+        .replace(['_', ' '], "-");
     let said = ALSO
         .iter()
         .find(|(also, _)| *also == said)
