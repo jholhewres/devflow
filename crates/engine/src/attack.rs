@@ -5310,6 +5310,19 @@ fn recorded_again(folder: &Path, report: &Value, ledger: Option<(&Path, &str)>) 
 /// diff.
 const OUTSIDE_DIFF_SAID: &str = "a variant of its hole outside the diff, followed up apart: it holds nothing in this item, is not the session's to run or keep green, and is fixed where it is";
 
+/// The same, of a variant past a surface's paths: a surface has no diff.
+const OUTSIDE_SURFACE_SAID: &str = "a variant of its hole outside the surface, followed up apart: it holds nothing in this attack, is not the session's to run or keep green, and is fixed where it is";
+
+/// What an attack read, as a variant is said in or outside it: the surface
+/// for a surface's attack, else the diff.
+pub fn scope_said(report: &Value) -> &'static str {
+    if report["mode"] == "surface" {
+        "the surface"
+    } else {
+        "the diff"
+    }
+}
+
 /// What the attack's answer says in short.
 pub fn summary(done: &Done) -> Value {
     let report = &done.report;
@@ -5372,7 +5385,10 @@ pub fn summary(done: &Done) -> Value {
         .collect();
     if !apart.is_empty() {
         answer["outside_diff"] = json!(apart);
-        answer["outside_diff_note"] = json!(OUTSIDE_DIFF_SAID);
+        answer["outside_diff_note"] = json!(match scope_said(report) {
+            "the surface" => OUTSIDE_SURFACE_SAID,
+            _ => OUTSIDE_DIFF_SAID,
+        });
     }
     // What got past a proven fix, each to fix and prove in its turn.
     let bypasses: Vec<Value> = report["hypotheses"]
@@ -5425,8 +5441,9 @@ pub fn comment(done: &Done) -> String {
         ));
         if outside_diff(one) {
             said.push_str(&format!(
-                " (variant of {} outside the diff, followed up apart: holds nothing)",
-                plain_id(one["variant_of"].as_str().unwrap_or_default())
+                " (variant of {} outside {}, followed up apart: holds nothing)",
+                plain_id(one["variant_of"].as_str().unwrap_or_default()),
+                scope_said(report)
             ));
         }
         if let Some(of) = one["bypass_of"].as_str() {

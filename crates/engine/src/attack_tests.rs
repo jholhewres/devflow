@@ -3937,3 +3937,30 @@ fn the_bypass_turn_is_kept_on_the_attacker_of_its_lens() {
     assert_eq!(report["attackers"][1]["bypass"]["result"], "answered");
     assert_eq!(report["attackers"][1]["turns"], 2);
 }
+
+/// A surface's attack has no diff: a variant found past its paths is said
+/// to be outside the surface, in the answer and in the comment.
+#[test]
+fn a_variant_past_a_surface_is_said_outside_the_surface() {
+    let report = json!({ "mode": "surface", "verdict": "follow_up", "counts": {}, "attackers": [],
+        "hypotheses": [{ "id": "h2", "title": "the archive writes outside its root",
+            "variant_of": "h1", "outside_diff": true, "status": "confirmed", "severity": "high",
+            "file": "store/archive.go", "line": 12, "reason": "Extract joins the entry's name",
+            "exploit": { "test": "TestH2", "saved": "exploits/h2/x_test.go" } }] });
+    let done = Done {
+        folder: "run".to_owned(),
+        stamp: "20261204T120000Z".to_owned(),
+        report,
+    };
+    let note = summary(&done)["outside_diff_note"]
+        .as_str()
+        .map(str::to_owned)
+        .expect("why");
+    assert!(note.contains("outside the surface"), "{note}");
+    assert!(!note.contains("the diff"), "{note}");
+    let comment = comment(&done);
+    assert!(
+        comment.contains("(variant of h1 outside the surface, followed up apart: holds nothing)"),
+        "{comment}"
+    );
+}

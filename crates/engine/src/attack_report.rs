@@ -1493,8 +1493,9 @@ fn not_reproduced_lines(shown: &[Value]) -> String {
 
 /// Each confirmed hole that variants were found of, one line each: its id,
 /// class and place, then each variant by its id, place and how it ended,
-/// and whether it is outside the diff.
-fn elsewhere_lines(shown: &[Value]) -> String {
+/// and whether it is outside what the attack read (`scope`: the diff, or a
+/// surface).
+fn elsewhere_lines(shown: &[Value], scope: &str) -> String {
     shown
         .iter()
         .filter(|hole| hole["id"].is_string())
@@ -1510,9 +1511,9 @@ fn elsewhere_lines(shown: &[Value]) -> String {
                         status => status,
                     };
                     let place = if one["outside_diff"] == true {
-                        "outside the diff"
+                        format!("outside {scope}")
                     } else {
-                        "in the diff"
+                        format!("in {scope}")
                     };
                     format!(
                         "{} at `{}:{}`, {ended}, {place}",
@@ -1855,9 +1856,10 @@ pub fn markdown(report: &Value, known: &Known) -> String {
         out.push_str("\n### Merged in this run\n\nAnother attacker's hypothesis at the same place, or one an attacker named again of a hole run again: each by the number its attacker gave it, not this report's ids.\n\n");
         out.push_str(&here);
     }
-    let elsewhere = elsewhere_lines(&shown);
+    let scope = crate::attack::scope_said(report);
+    let elsewhere = elsewhere_lines(&shown, scope);
     if !elsewhere.is_empty() {
-        out.push_str("\n## Same cause elsewhere\n\nVariants of a confirmed hole its attacker found at other places, each run in the sandbox like any exploit. One outside the diff is followed up apart: confirmed, it holds nothing of this item. One in the diff holds as any.\n\n");
+        out.push_str(&format!("\n## Same cause elsewhere\n\nVariants of a confirmed hole its attacker found at other places, each run in the sandbox like any exploit. One outside {scope} is followed up apart: confirmed, it holds nothing of this item. One in {scope} holds as any.\n\n"));
         out.push_str(&elsewhere);
     }
     let not_reproduced = not_reproduced_lines(&shown);

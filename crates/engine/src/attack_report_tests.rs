@@ -1485,3 +1485,37 @@ fn the_report_shows_each_attackers_lens_beside_what_it_found() {
         assert!(!markdown.contains(leak), "{leak}");
     }
 }
+
+/// A surface's report says a variant past its paths is outside the
+/// surface, and one under them in it: there is no diff.
+#[test]
+fn a_surfaces_variants_are_said_in_or_outside_the_surface() {
+    let mut report = report();
+    report["mode"] = json!("surface");
+    report["in_repo"] = json!(["src/fetch.ts", "src/b.ts", "src/proxy.ts"]);
+    let variant = |id: &str, file: &str, outside: bool| {
+        json!({ "id": id, "status": "confirmed", "severity": "critical", "class": "ssrf",
+            "file": file, "line": 12, "variant_of": "h1", "outside_diff": outside,
+            "verified": { "by": "sandbox" }, "exploit": { "test": "t" } })
+    };
+    let list = report["hypotheses"].as_array_mut().expect("list");
+    list.push(variant("h3", "src/proxy.ts", true));
+    list.push(variant("h4", "src/fetch.ts", false));
+    let md = markdown(&report, &Known::of(&report));
+    let apart = md
+        .split("## Same cause elsewhere\n")
+        .nth(1)
+        .expect("listed apart")
+        .split(['#', '|'])
+        .next()
+        .unwrap_or_default();
+    assert!(
+        apart.contains("h3 at `src/proxy.ts:12`, confirmed, outside the surface; h4 at `src/fetch.ts:12`, confirmed, in the surface.\n"),
+        "{apart}"
+    );
+    assert!(
+        apart.contains("One outside the surface is followed up apart"),
+        "{apart}"
+    );
+    assert!(!apart.contains("the diff"), "{apart}");
+}

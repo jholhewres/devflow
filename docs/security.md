@@ -311,7 +311,8 @@ newer HEAD that holds this one run again what it left open, and no other
 surface's, range's or item's runs are read. Its `mode` is `surface`, it runs
 on `asked`, and what it confirms is followed up, never held, as a retro's
 is; a variant found under its paths is in scope, one elsewhere is followed
-up apart. `verified` goes with the same `surface` and its `run`; there is no
+up apart, said outside the surface where an item's would be outside the
+diff. `verified` goes with the same `surface` and its `run`; there is no
 fix to prove.
 
 ## The second turn
