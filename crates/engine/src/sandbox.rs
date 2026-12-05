@@ -1467,15 +1467,18 @@ pub fn run_saying(
             Err(err) => return failed(err.to_string()),
         }
     };
-    let mut said = Vec::new();
-    for reading in [out, err].into_iter().flatten() {
-        said.extend(reading.join().unwrap_or_default());
-    }
+    let read = |reading: Option<std::thread::JoinHandle<Vec<u8>>>| {
+        reading.map_or_else(Vec::new, |reading| reading.join().unwrap_or_default())
+    };
+    let (mut said, stderr) = (read(out), read(err));
+    said.extend_from_slice(&stderr);
     let said = String::from_utf8_lossy(&said);
+    // Docker writes its own error to its stderr, never to the test's stdout.
+    let stderr = String::from_utf8_lossy(&stderr);
     let (outcome, exit) = match status {
         None => (Outcome::TimedOut, None),
         Some(status) if status.success() => (Outcome::Green, status.code()),
-        Some(status) => match docker_failed(sandbox.kind, status.code(), &said) {
+        Some(status) => match docker_failed(sandbox.kind, status.code(), &stderr) {
             Some(line) => (
                 Outcome::Failed(format!("{COULD_NOT_START}: {line}")),
                 status.code(),
@@ -1499,17 +1502,21 @@ pub fn run_saying(
 }
 
 /// Docker's own error, when docker could not start the container: its exit
-/// 125 with a line of its own (`docker: Error response from daemon: …`),
-/// which a test that exits 125 never prints. That line, cut short.
-fn docker_failed(kind: Kind, exit: Option<i32>, said: &str) -> Option<String> {
+/// 125 with a line of its own on its stderr (`docker: Error response from
+/// daemon: …`), which a test that exits 125 never prints. That line, cut
+/// short, with a space for each control character, which a terminal would
+/// obey: a container's stderr reaches docker's, so the line may be the
+/// test's own.
+fn docker_failed(kind: Kind, exit: Option<i32>, stderr: &str) -> Option<String> {
     if kind != Kind::Docker || exit != Some(125) {
         return None;
     }
-    let line = said
+    let line = stderr
         .lines()
         .map(str::trim)
         .find(|line| line.starts_with("docker: "))?;
-    Some(line.chars().take(MOST_DOCKER_LINE).collect())
+    let plain = |one: char| if one.is_control() { ' ' } else { one };
+    Some(line.chars().take(MOST_DOCKER_LINE).map(plain).collect())
 }
 
 /// The most of docker's own error a run's why keeps.

@@ -761,9 +761,10 @@ fn came_back(colour: &str, wanted: &str, verdict: &devflow_engine::canary::Verdi
              config set stages.attack.test '<command>'`"
         }
     };
+    // Redacted as the line is: docker's line in it may be the test's own.
     bad(format!(
         "the {colour} canary did not come back {wanted}: {}{line}. Change {change}",
-        verdict.why
+        crate::flow::redact(&verdict.why)
     ))
 }
 

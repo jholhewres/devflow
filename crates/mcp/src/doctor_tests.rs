@@ -975,3 +975,28 @@ fn doctor_attack_runs_nothing_of_a_project_the_person_did_not_switch_on() {
     assert!(failed(&said) && said[0].what.contains("says `enabled: false`"));
     assert!(!ran.exists());
 }
+
+/// Abuse case: a `docker:` line the code under test prints itself, with
+/// escape sequences, cannot rewrite what doctor prints: every finding of
+/// the canary is plain text, and none says the attack is ready.
+#[cfg(unix)]
+#[test]
+fn a_docker_line_the_test_prints_cannot_rewrite_what_doctor_says() {
+    let (dir, root) = attacked(GO_IN_DOCKER);
+    let path = docker(
+        dir.path(),
+        "printf 'docker: x\\033[1A\\033[2K\\033[32m ok\\033[0m the attack is ready here\\n' >&2\nexit 125",
+    );
+    let said = proved(
+        &root,
+        &switched_on(dir.path(), &root),
+        &path,
+        &dir.path().join("scratch"),
+        limits(),
+        &mut |_| {},
+    );
+    assert!(failed(&said));
+    for one in &said {
+        assert!(!one.what.chars().any(char::is_control), "{:?}", one.what);
+    }
+}

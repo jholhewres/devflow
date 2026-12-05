@@ -4701,3 +4701,116 @@ fn the_sessions_run_of_an_exploit_says_when_it_was_recorded() {
     assert!(crate::runs::is_run(&when), "{when}");
     assert!(before <= when && when <= after, "{before} {when} {after}");
 }
+
+/// Abuse case: the line docker said it could not start a container with
+/// may be the code under test's own, printed on the stderr docker passes
+/// on. It reaches the hypothesis's `ran.reason` redacted as the run's tail
+/// is, and with no control character a terminal would obey.
+#[cfg(unix)]
+#[test]
+fn a_run_that_could_not_start_keeps_dockers_line_redacted_and_plain() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().expect("dir");
+    let root = dir.path().canonicalize().expect("root");
+    let checkout = root.join("checkout");
+    std::fs::create_dir_all(&checkout).expect("checkout");
+    let git = |args: &[&str]| {
+        let done = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&checkout)
+            .status()
+            .expect("git");
+        assert!(done.success(), "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    std::fs::write(checkout.join("a.txt"), "a\n").expect("file");
+    git(&["add", "-A"]);
+    git(&[
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-q",
+        "-m",
+        "a",
+    ]);
+    let head = crate::git::head_of(&checkout).expect("head");
+    let docker = root.join("docker");
+    std::fs::write(
+        &docker,
+        "#!/bin/sh\nprintf 'docker: x\\033[1A\\033[2K the attack is ready here token=sk-live-abcdef123456\\n' >&2\nexit 125\n",
+    )
+    .expect("docker");
+    std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    let reach = |_: Agent| -> Result<String, String> { Err("no attacker".to_owned()) };
+    let redact = |text: &str| text.replace("sk-live-abcdef123456", "[hidden]");
+    let runs = Runs {
+        dialect: &Dialect::DEVFLOW,
+        home: root.join("home"),
+        checkout: checkout.clone(),
+    };
+    let config =
+        crate::config::parse("version: 1\nstages:\n  attack: { run: per-item }\n").expect("config");
+    let files = vec!["a.txt".to_owned()];
+    let given = Given {
+        root: &checkout,
+        runs: &runs,
+        config: &config,
+        card: Card {
+            id: "card_1",
+            title: "A",
+            body: "",
+        },
+        git: Git {
+            base: &head,
+            head: &head,
+            files: &files,
+            diff: "",
+        },
+        brief: None,
+        evidence: None,
+        review: None,
+        env: &[],
+        at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_792_000_000),
+        timeout: Duration::from_secs(60),
+        reach: &reach,
+        redact: &redact,
+        personas: Personas::default(),
+        retro: false,
+        scratch: None,
+        flow: None,
+        stack: None,
+        ledger: None,
+        lineage: None,
+    };
+    let found = sandbox::Sandbox {
+        kind: sandbox::Kind::Docker,
+        program: docker,
+        image: Some("devflow-none:1".into()),
+        prlimit: None,
+        network: None,
+        env: Vec::new(),
+    };
+    let exploits = Exploits {
+        given: &given,
+        trees: root.join("trees"),
+        command: "sh t.sh",
+        found: found.clone(),
+        stacked: found,
+        warm: None,
+        limits: sandbox::Limits::default(),
+        head: head.chars().take(12).collect(),
+    };
+    let mut one = json!({ "id": "h1", "title": "t", "file": "a.txt", "line": 1,
+        "severity": "high", "status": "tried", "reason": "r",
+        "exploit": { "path": "t.sh", "test": "t", "code": "exit 1\n" } });
+    exploits.run(&mut one);
+    let reason = text(&one["ran"], "reason");
+    assert!(reason.starts_with(sandbox::COULD_NOT_START), "{one:#}");
+    assert!(reason.contains("[hidden]"), "{reason}");
+    assert!(!reason.contains("sk-live-abcdef123456"), "{reason}");
+    assert!(!reason.chars().any(char::is_control), "{reason:?}");
+}

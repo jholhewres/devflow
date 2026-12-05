@@ -2154,8 +2154,9 @@ impl Exploits<'_> {
         // When it ran, as the attack's run is named.
         let when = crate::runs::stamp(given.at);
         one["status"] = json!(status);
+        // Redacted as its tail is: docker's line in it may be the test's own.
         one["ran"] = json!({
-            "by": by, "at": head, "result": result, "reason": why, "when": when,
+            "by": by, "at": head, "result": result, "reason": (given.redact)(&why), "when": when,
             "exit": ran.exit, "duration_ms": ran.duration_ms, "tail": (given.redact)(&tail),
         });
         if timing {

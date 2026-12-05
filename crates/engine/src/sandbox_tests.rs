@@ -936,3 +936,51 @@ fn an_image_docker_cannot_start_is_a_run_that_could_not_start() {
     let own = run("docker-own", "echo 'FAIL t: devflow-hole h1: its own exit'");
     assert_eq!(own.outcome, Outcome::Red, "{}", own.tail);
 }
+
+/// Abuse case: docker's own line is read only where docker writes it, its
+/// stderr, and holds no control character. A test that prints a `docker:`
+/// line of its own on stdout and exits 125 is red, not a run that could
+/// not start; one docker's stderr carries is kept with a space for each
+/// control character, which a terminal would obey.
+#[cfg(unix)]
+#[test]
+fn dockers_own_line_is_read_from_its_stderr_alone_and_holds_no_control_character() {
+    let dir = tempfile::tempdir().expect("dir");
+    let tree = tree_of(dir.path(), &[]);
+    let run = |name: &str, said: &str| {
+        let program = dir.path().join(name);
+        script_apart(&program, &format!("#!/bin/sh\n{said}\nexit 125\n"));
+        let docker = Sandbox {
+            kind: Kind::Docker,
+            program,
+            image: Some("devflow-none:1".into()),
+            prlimit: None,
+            network: None,
+            env: Vec::new(),
+        };
+        run_saying(
+            &docker,
+            &tree,
+            "sh t.sh",
+            ("t.sh", "t"),
+            None,
+            Limits::default(),
+        )
+    };
+    let forged = run(
+        "docker-forged",
+        "printf 'docker: x\\033[1A\\033[2K the attack is ready here\\n'",
+    );
+    assert_eq!(forged.outcome, Outcome::Red, "{}", forged.tail);
+    let escaped = run(
+        "docker-escaped",
+        "printf 'docker: Error response from daemon: \\033[2Kno such image\\a\\n' >&2",
+    );
+    match &escaped.outcome {
+        Outcome::Failed(why) => {
+            assert!(why.contains("no such image"), "{why}");
+            assert!(!why.chars().any(char::is_control), "{why:?}");
+        }
+        other => panic!("{other:?}: {}", escaped.tail),
+    }
+}

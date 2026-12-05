@@ -347,7 +347,10 @@ it), or whose hole the sandbox confirmed (see "Same cause elsewhere"), is
 given one more turn, on the same agent and model. A run whose sandbox
 could not start (docker's own error, exit 125, such as an image it cannot
 pull) ran no test: it is not run, "the sandbox could not start its
-container" with docker's line, and earns no turn. The turn gives the same packet
+container" with docker's line, and earns no turn. Docker's line is read
+from its stderr alone, never the test's stdout; since a container's
+stderr reaches docker's, it may still be the test's own, so it is kept
+redacted as a run's output is, with a space for each control character. The turn gives the same packet
 and persona, then each of those hypotheses with its exploit as written,
 how its run ended in devflow's words, and the end of what the run printed.
 What a run printed is the output of the code under test, so it is given as
