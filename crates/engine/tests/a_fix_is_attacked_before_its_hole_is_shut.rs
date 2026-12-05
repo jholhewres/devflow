@@ -356,16 +356,16 @@ fn a_bypass_that_gets_past_the_fix_is_a_confirmed_hypothesis_and_the_gate_holds_
     let Some(yaml) = sandboxed("") else {
         return;
     };
-    let ran = proved(
-        &Turn::Answers(json!([bypass(
-            "b1",
-            "upper-cookie",
-            GETS_PAST,
-            "devflow-bypass: an upper-cased cookie skips the check"
-        )])),
-        &yaml,
-        None,
+    // A bypass that says it chains keeps no chain: only a first answer
+    // names one.
+    let mut chaining = bypass(
+        "b1",
+        "upper-cookie",
+        GETS_PAST,
+        "devflow-bypass: an upper-cased cookie skips the check",
     );
+    chaining["chain"] = json!(["h1", "b1"]);
+    let ran = proved(&Turn::Answers(json!([chaining])), &yaml, None);
     let report = &ran.report;
     let hole = &report["hypotheses"][0];
     assert_eq!(hole["proof"]["base"]["result"], "red", "{hole:#}");
@@ -381,6 +381,7 @@ fn a_bypass_that_gets_past_the_fix_is_a_confirmed_hypothesis_and_the_gate_holds_
     assert_eq!(one["status"], "confirmed", "{one:#}");
     assert_eq!(one["bypass_of"], "h1");
     assert_eq!(one["from"], "bypass");
+    assert!(one.get("chain").is_none(), "{one:#}");
     assert_eq!(one["verified"]["by"], "sandbox");
     assert_eq!(one["confirmed_at"], hole["proof"]["head"]["commit"]);
     assert_eq!(one["exploit"]["saved"], "exploits/h2/upper-cookie.sh");

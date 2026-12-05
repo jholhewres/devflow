@@ -977,6 +977,12 @@ fn shown(one: &Value, known: &Known) -> Value {
         "outside_diff": (!variant_of(one).is_null()).then(|| crate::attack::outside_diff(one)),
         // A way past a proven fix, by the id of the hole it gets past.
         "bypass_of": id_of(&one["bypass_of"]),
+        // Holes that together reach what none does alone: its steps' ids,
+        // or why it keeps none, in devflow's words.
+        "chain": one["chain"].as_array().map(|steps| {
+            steps.iter().take(crate::attack::MOST_STEPS).map(id_of).collect::<Vec<_>>()
+        }),
+        "chain_dropped": one_of(&one["chain_dropped"], &crate::attack::CHAIN_DROPPED),
         "severity": one_of(&one["severity"], &SEVERITIES),
         "estimated_severity": one_of(&one["estimated_severity"], &SEVERITIES),
         "class": class, "class_said": class_said(&one["class_said"], &class),
@@ -1333,6 +1339,7 @@ fn carried_lines(report: &Value, carried: &[Value]) -> String {
 /// ended a turn, every hypothesis as [`shown`] and the families they make,
 /// and the holes carried to the next run.
 pub fn json_of(report: &Value, known: &Known) -> Value {
+    let shown = hypotheses(report, known);
     json!({
         "item": report["item"], "run": report["run"], "base": report["base"], "head": report["head"],
         "mode": report["mode"], "verdict": report["verdict"], "counts": report["counts"],
@@ -1345,7 +1352,8 @@ pub fn json_of(report: &Value, known: &Known) -> Value {
         "run_again_capped": report["run_again_capped"].as_u64(),
         "feedback": feedback_shown(&report["feedback"]),
         "carried": carried(report, known),
-        "hypotheses": hypotheses(report, known),
+        "chains": chains(&shown),
+        "hypotheses": shown,
         "families": families(report, known),
         "exploits": exploits_shown(report, known),
         "scanner": {
@@ -1353,6 +1361,34 @@ pub fn json_of(report: &Value, known: &Known) -> Value {
             "rest": scanned(report, known, false),
         },
     })
+}
+
+/// A shown hypothesis's chain as a report lists it: its id, severity and
+/// status, then each step by its id and the class, file and line the
+/// report shows it with; `None` for one that is no chain.
+fn chain_shown(one: &Value, shown: &[Value]) -> Option<Value> {
+    let steps: Vec<Value> = one["chain"]
+        .as_array()?
+        .iter()
+        .map(|id| {
+            let step = shown
+                .iter()
+                .find(|step| !id.is_null() && step["id"] == *id)
+                .unwrap_or(&Value::Null);
+            json!({ "id": id, "class": step["class"], "file": step["file"],
+                    "line": step["line"] })
+        })
+        .collect();
+    Some(json!({ "id": one["id"], "severity": one["severity"],
+                 "status": one["status"], "steps": steps }))
+}
+
+/// Each chain of the shown hypotheses ([`chain_shown`]).
+fn chains(shown: &[Value]) -> Vec<Value> {
+    shown
+        .iter()
+        .filter_map(|one| chain_shown(one, shown))
+        .collect()
 }
 
 /// The second turns' numbers, as devflow counted them: how many
@@ -1491,6 +1527,55 @@ fn not_reproduced_lines(shown: &[Value]) -> String {
         .collect()
 }
 
+/// How a shown hypothesis ended, as a line says it: a green run alone is
+/// not reproduced, a hole confirmed before and green since is shut.
+fn ended(one: &Value) -> &str {
+    match text(one, "status") {
+        "refuted" if one["refutation"] == "run" => "not reproduced",
+        "refuted" if one["refutation"] == SHUT => SHUT,
+        "" => LEFT_OUT,
+        status => status,
+    }
+}
+
+/// Each chain as one line: its id, severity and how it ended, then each
+/// step by its id, class and place; then each hypothesis that named a
+/// chain and keeps none, with why.
+fn chain_lines(shown: &[Value]) -> String {
+    let mut lines: Vec<String> = shown
+        .iter()
+        .filter_map(|one| Some((chain_shown(one, shown)?, one)))
+        .map(|(chain, one)| {
+            let steps: Vec<String> = chain["steps"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|step| {
+                    format!(
+                        "{} {} at `{}:{}`",
+                        cell(&step["id"]),
+                        cell(&step["class"]),
+                        cell(&step["file"]),
+                        step["line"].as_u64().unwrap_or(1)
+                    )
+                })
+                .collect();
+            format!(
+                "- {}, {}, {}: {}.\n",
+                cell(&one["id"]),
+                severity_cell(one),
+                ended(one),
+                steps.join(", then ")
+            )
+        })
+        .collect();
+    lines.extend(shown.iter().filter_map(|one| {
+        let why = one["chain_dropped"].as_str()?;
+        Some(format!("- {} keeps no chain: {why}.\n", cell(&one["id"])))
+    }));
+    lines.concat()
+}
+
 /// Each confirmed hole that variants were found of, one line each: its id,
 /// class and place, then each variant by its id, place and how it ended,
 /// and whether it is outside what the attack read (`scope`: the diff, or a
@@ -1504,12 +1589,7 @@ fn elsewhere_lines(shown: &[Value], scope: &str) -> String {
                 .iter()
                 .filter(|one| one["variant_of"] == hole["id"])
                 .map(|one| {
-                    let ended = match text(one, "status") {
-                        "refuted" if one["refutation"] == "run" => "not reproduced",
-                        "refuted" if one["refutation"] == SHUT => SHUT,
-                        "" => LEFT_OUT,
-                        status => status,
-                    };
+                    let ended = ended(one);
                     let place = if one["outside_diff"] == true {
                         format!("outside {scope}")
                     } else {
@@ -1840,6 +1920,11 @@ pub fn markdown(report: &Value, known: &Known) -> String {
     if !families.is_empty() {
         out.push_str("\n## Holes by root\n\nConfirmed variants of one cause (one function, rule or list) are one hole: one fix at its root shuts them all. A refuted or unconfirmed hypothesis is no variant.\n\n");
         out.push_str(&family_lines(&families));
+    }
+    let chained = chain_lines(&shown);
+    if !chained.is_empty() {
+        out.push_str("\n## Chains\n\nHoles that together reach what none does alone, each one hypothesis with an exploit of its own doing the whole path: only its own exploit's run confirms it, whatever its steps' runs showed, and its severity, what the chain reaches, holds as any hypothesis's does.\n\n");
+        out.push_str(&chained);
     }
     let run = text(report, "run");
     let (earlier, here) = (merged_lines(&shown, run), merged_here_lines(&shown, run));

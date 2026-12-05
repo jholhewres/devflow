@@ -3964,3 +3964,387 @@ fn a_variant_past_a_surface_is_said_outside_the_surface() {
         "{comment}"
     );
 }
+
+/// A hole of an answer, refuted so it needs no exploit: `id` as said.
+fn step(id: &str, class: &str, file: &str, line: u64) -> Value {
+    json!({ "id": id, "title": format!("the hole {id}"), "class": class, "file": file,
+        "line": line, "severity": "medium", "status": "refuted", "reason": "read in the code" })
+}
+
+/// A hypothesis of an answer naming `chain`, refuted so it needs no exploit.
+fn chained(id: &str, chain: Value) -> Value {
+    json!({ "id": id, "title": format!("the path {id}"), "class": "authz", "file": "src/admin.rs",
+        "line": 30, "severity": "critical", "status": "refuted", "reason": "read in the code",
+        "chain": chain })
+}
+
+/// A hypothesis that names the others it builds on keeps them, by the ids
+/// devflow kept for them: one its attacker numbered its own way is
+/// followed. One naming an id its answer does not hold keeps none, and says
+/// why in devflow's words.
+#[test]
+fn a_chain_names_two_others_of_its_answer_and_one_naming_an_id_not_there_keeps_none() {
+    let answer = json!({ "hypotheses": [
+        step("step-one", "sqli", "src/db.rs", 3),
+        step("h2", "info-disclosure", "src/log.rs", 7),
+        chained("h3", json!(["step-one", "h2"])),
+        chained("h4", json!(["h2", "h9"])),
+    ] });
+    let read = read_answer(&answer.to_string()).expect("read");
+    let list = &read["hypotheses"];
+    assert_eq!(list[0]["id"], "h1", "{read:#}");
+    assert_eq!(list[2]["chain"], json!(["h1", "h2"]), "{read:#}");
+    assert!(list[3].get("chain").is_none(), "{read:#}");
+    assert_eq!(list[3]["chain_dropped"], CHAIN_DROPPED[0]);
+    for one in [&list[0], &list[1]] {
+        assert!(one.get("chain").is_none(), "{one}");
+        assert!(one.get("chain_dropped").is_none(), "{one}");
+    }
+    // An id said twice is numbered anew the second time: the chain names
+    // the first that said it.
+    let twice = json!({ "hypotheses": [
+        step("h1", "sqli", "src/db.rs", 3),
+        step("h1", "xss", "src/page.rs", 9),
+        step("h3", "info-disclosure", "src/log.rs", 7),
+        chained("h4", json!(["h1", "h3"])),
+    ] });
+    let read = read_answer(&twice.to_string()).expect("read");
+    assert_eq!(read["hypotheses"][1]["id"], "h2", "{read:#}");
+    assert_eq!(read["hypotheses"][3]["chain"], json!(["h1", "h3"]));
+}
+
+/// Abuse case: a chain is 2 to 5 other hypotheses of its answer, none a
+/// chain itself. One naming itself, an id not there, a chain (two naming
+/// each other among them), more than five steps, one step twice over or
+/// steps that are no ids keeps none, each said in devflow's words; a step
+/// named twice is one step, and an empty list is no chain.
+#[test]
+fn a_chain_naming_itself_a_cycle_too_many_steps_or_one_step_twice_keeps_none() {
+    let mut list: Vec<Value> = (1..=6)
+        .map(|at| step(&format!("h{at}"), "authz", &format!("src/s{at}.rs"), at))
+        .collect();
+    list.extend([
+        chained("h7", json!(["h7", "h1"])),
+        chained("h8", json!(["h1", "h1"])),
+        chained("h9", json!(["h1", "h2", "h1"])),
+        chained("h10", json!(["h11", "h1"])),
+        chained("h11", json!(["h10", "h2"])),
+        chained("h12", json!(["h1", "h2", "h3", "h4", "h5", "h6"])),
+        chained("h13", json!("h1, h2")),
+        chained("h14", json!([1, 2])),
+        chained("h15", json!([])),
+        chained("h16", json!(["h9", "h3"])),
+    ]);
+    let read = read_answer(&json!({ "hypotheses": list }).to_string()).expect("read");
+    let said: Vec<(Value, Value)> = read["hypotheses"]
+        .as_array()
+        .expect("list")
+        .iter()
+        .skip(6)
+        .map(|one| (one["chain"].clone(), one["chain_dropped"].clone()))
+        .collect();
+    let dropped = |why: &str| (Value::Null, json!(why));
+    assert_eq!(
+        said,
+        [
+            dropped(CHAIN_DROPPED[0]),
+            dropped(CHAIN_DROPPED[1]),
+            (json!(["h1", "h2"]), Value::Null),
+            dropped(CHAIN_DROPPED[2]),
+            dropped(CHAIN_DROPPED[2]),
+            dropped(CHAIN_DROPPED[1]),
+            dropped(CHAIN_DROPPED[0]),
+            dropped(CHAIN_DROPPED[0]),
+            (Value::Null, Value::Null),
+            dropped(CHAIN_DROPPED[2]),
+        ],
+        "{read:#}"
+    );
+}
+
+/// Across attackers, a chain follows each step where the merge put it and
+/// the ids numbered again, and stays apart from another attacker's hole at
+/// its place: one is not the other, and only its own exploit confirms it.
+#[test]
+fn a_chain_follows_its_steps_through_the_merge_across_attackers() {
+    let kept = consolidated(vec![
+        (
+            "claude/large".to_owned(),
+            vec![
+                step("h1", "ssrf", "src/fetch.rs", 5),
+                step("h2", "authz", "src/admin.rs", 31),
+            ],
+        ),
+        (
+            "codex/default (access)".to_owned(),
+            vec![
+                step("h1", "ssrf", "src/fetch.rs", 6),
+                step("h2", "xss", "src/page.rs", 40),
+                chained("h3", json!(["h1", "h2"])),
+            ],
+        ),
+    ]);
+    let said: Vec<(Value, Value, Value)> = kept
+        .iter()
+        .map(|one| {
+            (
+                one["id"].clone(),
+                one["class"].clone(),
+                one["chain"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (json!("h1"), json!("ssrf"), Value::Null),
+            (json!("h2"), json!("authz"), Value::Null),
+            (json!("h3"), json!("xss"), Value::Null),
+            (json!("h4"), json!("authz"), json!(["h1", "h3"])),
+        ],
+        "{kept:#?}"
+    );
+    assert_eq!(
+        kept[0]["found_by"],
+        json!(["claude/large", "codex/default (access)"])
+    );
+    assert_eq!(kept[3]["found_by"], json!(["codex/default (access)"]));
+}
+
+/// Two attackers' chains at one place are one, and the one that stands
+/// names its own attacker's steps, followed through the merge.
+#[test]
+fn of_two_chains_at_one_place_the_one_that_stands_names_its_own_steps() {
+    let mut stronger = chained("h1", json!(["h2", "h3"]));
+    stronger["status"] = json!("tried");
+    stronger["exploit"] = json!({ "path": "tests/path.rs", "test": "path", "code": "1" });
+    let kept = consolidated(vec![
+        (
+            "claude/large".to_owned(),
+            vec![
+                step("h1", "sqli", "src/db.rs", 3),
+                chained("h2", json!(["h1", "h3"])),
+                step("h3", "info-disclosure", "src/log.rs", 7),
+            ],
+        ),
+        (
+            "codex/default".to_owned(),
+            vec![
+                stronger,
+                step("h2", "sqli", "src/db.rs", 4),
+                step("h3", "secrets", "src/env.rs", 9),
+            ],
+        ),
+    ]);
+    assert_eq!(kept.len(), 4, "{kept:#?}");
+    assert_eq!(
+        kept[1]["exploit"]["test"], "path",
+        "the one with an exploit stands"
+    );
+    assert_eq!(kept[1]["chain"], json!(["h1", "h4"]), "{kept:#?}");
+    assert_eq!(kept[3]["class"], "secrets");
+}
+
+/// The run's hypotheses ([`hypotheses_of`]) from what the attackers
+/// `found`, against what was refuted, not run and run again before.
+fn hypotheses_with(
+    found: Vec<(String, Vec<Value>)>,
+    refuted: &mut [Value],
+    again: &mut [Value],
+) -> Vec<Value> {
+    let dir = tempfile::tempdir().expect("dir");
+    let runs = Runs {
+        dialect: &Dialect::DEVFLOW,
+        home: dir.path().join("home"),
+        checkout: dir.path().join("checkout"),
+    };
+    let config = Config::default();
+    let reach = |_: Agent| -> Result<String, String> { Err("no agent here".to_owned()) };
+    let redact = |text: &str| text.to_owned();
+    let given = Given {
+        root: dir.path(),
+        runs: &runs,
+        config: &config,
+        card: Card {
+            id: "card_1",
+            title: "Admin",
+            body: "",
+        },
+        git: Git {
+            base: "b4se",
+            head: "he4d",
+            files: &[],
+            diff: "",
+        },
+        brief: None,
+        evidence: None,
+        review: None,
+        env: &[],
+        at: SystemTime::UNIX_EPOCH,
+        budget: Duration::from_secs(60),
+        reach: &reach,
+        redact: &redact,
+        personas: Personas::default(),
+        retro: false,
+        scratch: None,
+        flow: None,
+        stack: None,
+        ledger: None,
+        lineage: None,
+    };
+    hypotheses_of(&given, found, refuted, &[], again)
+}
+
+/// The run numbers its hypotheses again once a refutation named again is
+/// left out: a chain follows its steps' new ids, and one a step of which
+/// was that refutation keeps none, saying why.
+#[test]
+fn a_chain_follows_its_steps_when_the_run_numbers_them_again() {
+    let mut refuted = vec![json!({ "run": "20261122T142204Z", "id": "h9",
+        "title": "the hole h1", "class": "sqli", "file": "src/db.rs", "line": 3,
+        "status": "refuted", "control": "src/guard.rs" })];
+    let found = vec![(
+        "claude/large".to_owned(),
+        vec![
+            step("h1", "sqli", "src/db.rs", 3),
+            step("h2", "xss", "src/page.rs", 9),
+            step("h3", "info-disclosure", "src/log.rs", 7),
+            chained("h4", json!(["h2", "h3"])),
+            chained("h5", json!(["h1", "h2"])),
+        ],
+    )];
+    let kept = hypotheses_with(found, &mut refuted, &mut []);
+    assert_eq!(refuted[0]["named_again"], true);
+    let said: Vec<(Value, Value, Value)> = kept
+        .iter()
+        .map(|one| {
+            (
+                one["id"].clone(),
+                one["chain"].clone(),
+                one["chain_dropped"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (json!("h1"), Value::Null, Value::Null),
+            (json!("h2"), Value::Null, Value::Null),
+            (json!("h3"), json!(["h1", "h2"]), Value::Null),
+            (json!("h4"), Value::Null, json!(CHAIN_DROPPED[3])),
+        ],
+        "{kept:#?}"
+    );
+}
+
+/// A chain at the place of a hole an earlier run confirmed and this one ran
+/// again is not taken in by it: that hole's run would stand for the chain,
+/// which only its own exploit's run confirms.
+#[test]
+fn a_chain_is_never_taken_in_by_a_hole_run_again_at_its_place() {
+    let mut again = vec![json!({ "title": "the hole run again", "class": "authz",
+        "file": "src/admin.rs", "line": 30, "severity": "high", "status": "confirmed",
+        "exploit": { "path": "tests/again.rs", "test": "again", "code": "kept by run 1" },
+        "again": { "item": "card_1", "run": "20261122T142204Z", "id": "h7", "was": "confirmed" } })];
+    let mut path = chained("h3", json!(["h1", "h2"]));
+    path["status"] = json!("tried");
+    path["exploit"] = json!({ "path": "tests/path.rs", "test": "path", "code": "the whole path" });
+    let found = vec![(
+        "claude/large".to_owned(),
+        vec![
+            step("h1", "sqli", "src/db.rs", 3),
+            step("h2", "xss", "src/page.rs", 9),
+            path,
+        ],
+    )];
+    let kept = hypotheses_with(found, &mut [], &mut again);
+    assert_eq!(kept.len(), 3, "{kept:#?}");
+    assert_eq!(kept[2]["exploit"]["test"], "path");
+    assert_eq!(kept[2]["chain"], json!(["h1", "h2"]));
+    assert!(again[0]["merged"].is_null(), "{:#}", again[0]);
+}
+
+/// A chain names steps of its own first answer only. A variant of the
+/// second turn or a bypass of the turn on a fix that says it chains keeps
+/// no chain, and numbering either after the run's hypotheses leaves each
+/// chain of the first answer naming the steps it named.
+#[test]
+fn a_variant_or_a_bypass_keeps_no_chain_and_numbering_them_moves_none() {
+    let shown = [shown_by_sandbox(
+        "h1",
+        Outcome::Green,
+        GO_GREEN,
+        Some(WROTE_OUT),
+    )];
+    let confirmed = [confirmed_hole("h3")];
+    let mut chaining = variant("h3", "store/archive.go", 12);
+    chaining["chain"] = json!(["h1", "h3"]);
+    let taken = second_answer_taken(
+        &shown,
+        &confirmed,
+        &json!({ "hypotheses": [chaining] }),
+        &[],
+    );
+    assert_eq!(taken.variants.len(), 1, "{taken:?}");
+    assert!(taken.variants[0].get("chain").is_none(), "{taken:?}");
+
+    let mut path = chained("h4", json!(["h1", "h3"]));
+    path["id"] = json!("h4");
+    let mut hypotheses = vec![
+        shown[0].clone(),
+        shown_by_sandbox("h2", Outcome::Green, GO_GREEN, Some(WROTE_OUT)),
+        confirmed[0].clone(),
+        path,
+    ];
+    let (added, _) = variants_in(
+        &mut hypotheses,
+        taken.variants,
+        &["store/store.go".to_owned()],
+        &|_: &str| true,
+    );
+    assert_eq!(added, ["h5"]);
+    assert_eq!(hypotheses[3]["chain"], json!(["h1", "h3"]));
+    assert!(hypotheses[4].get("chain").is_none());
+
+    let mut bypassing = bypass_of("h3");
+    bypassing["chain"] = json!(["h1", "h3"]);
+    let printed = [("h3".to_owned(), sandbox::Printed::of(GO_RED_AS_SAID))];
+    let (ok, dropped) = bypass_taken(
+        &[shut_hole("h3")],
+        &json!({ "hypotheses": [bypassing] }),
+        &printed,
+    );
+    assert!(dropped.is_empty(), "{dropped:?}");
+    assert!(ok[0].get("chain").is_none(), "{ok:?}");
+}
+
+/// A chain an earlier run kept comes back to be run again as one hole, its
+/// exploit doing the whole path, with no chain: its steps' ids were that
+/// run's, and this run numbers its own.
+#[test]
+fn a_chain_run_again_comes_back_without_the_ids_of_the_run_that_kept_it() {
+    let mut path = chained("h3", json!(["h1", "h2"]));
+    path["status"] = json!("confirmed");
+    path["exploit"] = json!({ "path": "tests/path.rs", "test": "path" });
+    let found =
+        left_open(&path, Path::new("nowhere"), "card_1", "20261122T142204Z").expect("left open");
+    assert_eq!(found["again"]["id"], "h3");
+    assert!(found.get("chain").is_none(), "{found:#}");
+}
+
+/// The attacker is asked to write holes that together reach what none does
+/// alone as one more hypothesis: the severity of what the chain reaches,
+/// an exploit doing the whole path, and its steps by their ids.
+#[test]
+fn the_attacker_is_asked_to_write_holes_that_chain_as_one_more_hypothesis() {
+    for said in [
+        "two or more holes together reach what none does alone",
+        "its `severity` what the chain reaches",
+        "its exploit doing the whole path",
+        "`chain` the ids of its steps in this answer, 2 to 5",
+        "only its own exploit's run confirms it",
+        "\"chain\": [\"<",
+    ] {
+        assert!(ASK.contains(said), "{said}: {ASK}");
+    }
+}

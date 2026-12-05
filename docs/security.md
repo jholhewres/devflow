@@ -458,6 +458,38 @@ holds nothing for it; devflow asks nobody in its place.
 devflow config set stages.attack.bypass off
 ```
 
+## Holes that chain
+
+Two small holes may together reach what neither does alone: one lets in
+what another reads, one's output is the next one's input. The attacker
+writes such a path as one more hypothesis: its `severity` what the chain
+reaches, its exploit doing the whole path, its file and line where the
+path ends, and `chain` the ids of its steps in the same answer, each
+still a hypothesis of its own.
+
+devflow keeps a chain of 2 to 5 other hypotheses of that answer, by the
+ids it gave them: one its attacker numbered its own way, merged into
+another attacker's hypothesis, or numbered again once a refutation named
+again is left out is followed to its id. A step named twice is one step.
+A chain that names itself, an id its answer does not hold, a chain (two
+naming each other among them), fewer than two steps or more than five
+keeps none, and so does one a step of which left the run (refuted before,
+or taken in by a hole run again); each says why in `chain_dropped`, in
+devflow's words. Only a first answer names a chain: a variant of the
+second turn, a bypass, or a chain run again in a later run (its steps
+were that run's ids) carries none.
+
+A chain is confirmed only by its own exploit's run, never by its steps':
+steps confirmed leave it as it ran, and a chain whose own exploit ran red
+as it said stays confirmed though its steps were refuted since. Its
+severity holds the item as any hypothesis's does. Another attacker's hole
+at its place, or a hole run again there, never takes it in, and two
+attackers' chains at one place are one, the one that stands naming its
+own steps. attack.json keeps `chain` on the hypothesis; attack-report.json
+gives each hypothesis its `chain` and `chain_dropped` and lists `chains`
+(each one's id, severity and status, and each step's id, class, file and
+line), and the markdown gives each one line under "Chains".
+
 ## How to read the hypotheses
 
 | Status | Means | Effect |
@@ -466,6 +498,7 @@ devflow config set stages.attack.bypass off
 | `confirmed`, `outside_diff: true` | a variant of a confirmed hole, found outside the diff, its exploit red as it said | holds nothing: reported under its hole and followed up apart |
 | `refuted` | the exploit ran and the hole is not there, or the attacker found the control that stops it | holds nothing; not tried again while no code in its path changed (`refuted_before`) |
 | `confirmed`, `bypass_of` | a way past a proven fix, its exploit red at HEAD as it said | holds the item as any sandbox-confirmed hole at its severity, never below its hole's, until its own fix is proven |
+| `confirmed`, `chain` | holes that together reach what none does alone, its own exploit red as it said | holds the item at its own severity, what the chain reaches, whatever its steps' runs showed |
 | `refuted`, `refutation: shut` | a hole an earlier run confirmed, its exploit run again green since: its fix shut it | holds nothing; listed to the next attack under "Shut before", never as not reproduced |
 | `refuted`, `refutation: run` | not reproduced: the exploit ran green and no control that stops it was named | holds nothing, its severity at `info` with its estimate apart; listed to the next attack under "Not reproduced before", to try another way, never as refuted before |
 | `tried` | an exploit test is written but no sandbox ran it, with why | followed up: the session runs it and records it with `run` and `verified` |

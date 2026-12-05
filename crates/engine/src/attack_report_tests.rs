@@ -1519,3 +1519,81 @@ fn a_surfaces_variants_are_said_in_or_outside_the_surface() {
     );
     assert!(!apart.contains("the diff"), "{apart}");
 }
+
+/// Holes that chain are listed as one path in the markdown and the JSON:
+/// the chain's id, severity and status, then each step's id, class, file
+/// and line, all devflow's. One that keeps no chain says why in devflow's
+/// words; any other words of the attack, or a step's, are not shown.
+#[test]
+fn a_chain_is_listed_with_each_steps_id_file_and_class() {
+    let mut report = report();
+    report["in_repo"] = json!(["src/fetch.ts", "src/b.ts", "src/admin.ts"]);
+    let path = |id: &str, chain: Value, dropped: Value| {
+        json!({ "id": id, "status": "confirmed", "severity": "critical", "class": "authz",
+            "file": "src/admin.ts", "line": 12, "title": SAID[9], "reason": SAID[0],
+            "impact": SAID[1], "fix": SAID[2], "verified": { "by": "sandbox" },
+            "exploit": { "test": SAID[3], "saved": format!("exploits/{id}/a.test.ts") },
+            "chain": chain, "chain_dropped": dropped })
+    };
+    let list = report["hypotheses"].as_array_mut().expect("list");
+    list.push(path("h3", json!(["h1", "h2"]), Value::Null));
+    list.push(path(
+        "h4",
+        Value::Null,
+        json!(crate::attack::CHAIN_DROPPED[0]),
+    ));
+    list.push(path("h5", Value::Null, json!(SAID[7])));
+    let known = Known::of(&report);
+    let shown = json_of(&report, &known);
+    assert_eq!(
+        shown["hypotheses"][2]["chain"],
+        json!(["h1", "h2"]),
+        "{shown:#}"
+    );
+    assert_eq!(shown["hypotheses"][0]["chain"], Value::Null);
+    assert_eq!(
+        shown["hypotheses"][3]["chain_dropped"],
+        crate::attack::CHAIN_DROPPED[0]
+    );
+    assert_eq!(shown["hypotheses"][4]["chain_dropped"], Value::Null);
+    assert_eq!(
+        shown["chains"],
+        json!([{ "id": "h3", "severity": "critical", "status": "confirmed", "steps": [
+            { "id": "h1", "class": "ssrf", "file": "src/fetch.ts", "line": 45 },
+            { "id": "h2", "class": "made-up", "file": "src/b.ts", "line": 3 },
+        ] }]),
+        "{shown:#}"
+    );
+
+    let md = markdown(&report, &known);
+    let chains = md
+        .split("## Chains\n")
+        .nth(1)
+        .expect("its own section")
+        .split(['#', '|'])
+        .next()
+        .unwrap_or_default();
+    assert!(
+        chains.contains(
+            "- h3, critical, confirmed: h1 ssrf at `src/fetch.ts:45`, then h2 made-up at `src/b.ts:3`.\n"
+        ),
+        "{md}"
+    );
+    assert!(
+        chains.contains(&format!(
+            "- h4 keeps no chain: {}.\n",
+            crate::attack::CHAIN_DROPPED[0]
+        )),
+        "{md}"
+    );
+    assert!(!chains.contains("h5"), "{chains}");
+    assert!(
+        chains.contains("only its own exploit's run confirms it"),
+        "{chains}"
+    );
+
+    let json_text = shown.to_string();
+    for leak in LEAKS.iter().chain(&["+55", "11) 98765"]) {
+        assert!(!md.contains(leak) && !json_text.contains(leak), "{leak}");
+    }
+}
