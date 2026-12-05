@@ -760,7 +760,8 @@ pipeline runs it, with the stage's settings and budget:
   the project, its attack stage off (as in a devflow.yaml that names none),
   the month's budget spent, no attacker answering.
 - A hypothesis no sandbox ran proves nothing either way. Each is warned of
-  on stderr (and as a `::warning` on GitHub Actions) and is a skipped case
+  on stderr (and as a `::warning` on GitHub Actions), with why and the step
+  that fits it, and is a skipped case
   in the JUnit, never a quiet pass. Set `stages.attack.test` and a sandbox
   the runner has: GitHub's hosted runners have docker, so `sandbox: docker`
   with an `image`.

@@ -123,6 +123,13 @@ fn a_release_range_is_attacked_headless_with_its_sarif_and_junit_written() {
         stderr.contains("warning: devflow attack: h1 was not run, so it proves nothing either way"),
         "{stderr}"
     );
+    // What to do fits why: no test command set, so no sandbox is named.
+    assert!(
+        stderr.contains(
+            "stages.attack.test is not set. Set stages.attack.test, the command that runs one exploit."
+        ),
+        "{stderr}"
+    );
     assert!(
         stdout.contains("::warning title=devflow attack::h1 was not run"),
         "{stdout}"

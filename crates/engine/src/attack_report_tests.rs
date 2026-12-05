@@ -518,6 +518,49 @@ fn why_a_hypothesis_was_not_run_is_said_in_devflows_words() {
     assert_eq!(not_run(&report)[0].1, "stages.attack.test is not set");
 }
 
+/// What to do about a hypothesis nothing ran fits why: a sandbox is named
+/// only when the runner had none.
+#[test]
+fn what_to_do_about_a_hypothesis_not_run_fits_why_it_was_not_run() {
+    let mut report = report();
+    report["hypotheses"][1]["status"] = json!("tried");
+    for (reason, fits) in [
+        (
+            "stages.attack.test is not set, the command that runs one exploit: the session runs it",
+            "Set stages.attack.test",
+        ),
+        (
+            "bwrap is not installed: the session runs it",
+            "bwrap with user namespaces",
+        ),
+        (
+            "env_error: its environment or build failed, not its assertion",
+            "builds and runs",
+        ),
+        (
+            "red, but not as its exploit said: it failed another way",
+            "before its assertion",
+        ),
+        ("a proof by timing that does not hold steady", "quieter"),
+        (
+            "a stack is reached only from the docker sandbox",
+            "stages.attack.sandbox",
+        ),
+        ("spawn failed: no such file", "again"),
+    ] {
+        report["hypotheses"][1]["ran"] = json!({ "result": "not_run", "reason": reason });
+        let (_, why) = not_run(&report).remove(0);
+        let said = to_do(&why);
+        assert!(said.contains(fits), "{reason}: {said}");
+        let about_a_sandbox = reason.contains("bwrap") || reason.contains("stack");
+        assert_eq!(said.contains("docker"), about_a_sandbox, "{reason}: {said}");
+    }
+    report["hypotheses"][1]["status"] = json!("not_run");
+    let (_, why) = not_run(&report).remove(0);
+    assert!(to_do(&why).contains("in the session"), "{why}");
+    assert!(!to_do(&why).contains("stages.attack.test"), "{why}");
+}
+
 /// A red run that did not fail as its exploit said is told so, in devflow's
 /// words: the words an exploit says it fails with are its attacker's own,
 /// kept in attack.json and in no report, draft or CI log.

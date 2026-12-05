@@ -2525,6 +2525,43 @@ pub fn env_held(report: &Value, block_on: &[crate::config::Severity]) -> Vec<Val
         .collect()
 }
 
+/// Why a hypothesis was not run, in devflow's words ([`not_run`]), each
+/// with what to do so it runs ([`to_do`]).
+const NOT_RUN: [(&str, &str); 8] = [
+    (
+        "the attack did not try it",
+        "Its attacker left it untried: try it in the session.",
+    ),
+    (
+        "env_error: its environment or build failed, not its assertion (fix stages.attack.test, or run it in the session)",
+        "Fix stages.attack.test so the exploit builds and runs on this runner, or run it in the session.",
+    ),
+    (
+        "red, but not as its exploit said: it failed another way, before its assertion",
+        "Its exploit broke before its assertion: rewrite it, or run it in the session.",
+    ),
+    (
+        "stages.attack.test is not set",
+        "Set stages.attack.test, the command that runs one exploit.",
+    ),
+    (
+        "no sandbox the runner has: bwrap with user namespaces, or docker with stages.attack.image",
+        "Give the runner bwrap with user namespaces, or docker with stages.attack.image.",
+    ),
+    (
+        "a proof by timing whose runs did not agree",
+        "Run it again on a quieter runner, or in the session.",
+    ),
+    (
+        "a stack is reached only from the docker sandbox",
+        "Set stages.attack.sandbox to docker, the only sandbox that joins the stack's network.",
+    ),
+    (
+        "its sandbox run did not finish",
+        "Run it again, or in the session.",
+    ),
+];
+
 /// The hypotheses nothing ran, each with its id and why: one the attack did
 /// not try, and one tried that no sandbox ran. They prove nothing either
 /// way. The why is devflow's own, never the attack's.
@@ -2540,30 +2577,41 @@ pub fn not_run(report: &Value) -> Vec<(String, String)> {
         .map(|one| {
             let id = id_of(&one["id"]).as_str().unwrap_or(LEFT_OUT).to_owned();
             if one["status"] == "not_run" {
-                return (id, "the attack did not try it".to_owned());
+                return (id, NOT_RUN[0].0.to_owned());
             }
             // devflow's own words for why, never a reason that could carry
             // the exploit's path or output.
             let said = text(&one["ran"], "reason");
-            let why = if said.starts_with(crate::attack::ENV_ERROR) {
-                "env_error: its environment or build failed, not its assertion (fix stages.attack.test, or run it in the session)"
+            let at = if said.starts_with(crate::attack::ENV_ERROR) {
+                1
             } else if said.starts_with(crate::attack::NOT_AS_SAID) {
-                "red, but not as its exploit said: it failed another way, before its assertion"
+                2
             } else if said.contains("stages.attack.test") {
-                "stages.attack.test is not set"
+                3
+            } else if said.contains("a stack is reached") {
+                // Before the sandbox: it names docker too.
+                6
             } else if said.contains("bwrap") || said.contains("docker") {
-                "no sandbox the runner has: bwrap with user namespaces, or docker with stages.attack.image"
+                4
             } else if said.contains("does not hold steady") {
-                "a proof by timing whose runs did not agree"
+                5
             } else if said.contains("stack") {
-                "a stack is reached only from the docker sandbox"
+                6
             } else {
-                "its sandbox run did not finish"
-            }
-            .to_owned();
-            (id, why)
+                7
+            };
+            (id, NOT_RUN[at].0.to_owned())
         })
         .collect()
+}
+
+/// What to do so a hypothesis [`not_run`] gave `why` for runs: each why its
+/// own step, a sandbox named only when the runner had none.
+pub fn to_do(why: &str) -> &'static str {
+    NOT_RUN
+        .iter()
+        .find(|(said, _)| *said == why)
+        .map_or(NOT_RUN[7].1, |(_, step)| step)
 }
 
 /// Text as XML holds it, in an attribute or between tags.

@@ -199,7 +199,8 @@ fn headless(
     let annotate = std::env::var("GITHUB_ACTIONS").is_ok_and(|on| on == "true");
     for (id, why) in &not_run {
         let said = format!(
-            "{id} was not run, so it proves nothing either way: {why}. Set stages.attack.test and a sandbox (bwrap or docker) the runner has."
+            "{id} was not run, so it proves nothing either way: {why}. {}",
+            attack_report::to_do(why)
         );
         eprintln!("warning: devflow attack: {said}");
         if annotate {
