@@ -342,6 +342,19 @@ fn a_project_without_a_file_reviews_with_the_persons_reviewers() {
     assert!(!mine.enabled, "a layer never switches a project on");
 }
 
+/// A budget an older devflow wrote in the person's own layer is no longer
+/// read: a project with no file of its own still runs on that layer.
+#[test]
+fn a_persons_layer_with_an_older_budget_still_serves_a_project_without_a_file() {
+    let base = tempfile::tempdir().expect("tempdir");
+    let home = Home::under(base.path());
+    let layer = format!("{TEAM_V2}stages:\n  attack:\n    budget: {{ run_usd: 0.01 }}\n");
+    write(&home.personal, LAYER_FILE, &layer);
+    let mine = personal_only(&home).expect("an older budget is no longer read");
+    assert_eq!(mine.review.reviewers.len(), 2);
+    assert!(!mine.to_json().to_string().contains("budget"));
+}
+
 #[test]
 fn a_field_this_build_does_not_read_is_left_out_of_the_layers_not_refused() {
     let root = tempfile::tempdir().expect("root");

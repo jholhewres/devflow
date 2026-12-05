@@ -839,7 +839,9 @@ exception.
   `tries` say no `cost_usd`, and a reviewer's line in the comment no dollar
   figure. review.json, findings.json and the review's answer keep
   `cost_usd` on each reviewer and on the consolidation, always null, for
-  the hosts that read them.
+  the hosts that read them. `layers::personal_only` reads the person's
+  layer as the files are read: a field this build no longer reads is left
+  out, not refused.
 - `devflow config set`, the `set` tool and `setup`'s `set`: a name no list
   item has adds the item whose `name` the value carries
   (`stages.execution.checks.<name>`).

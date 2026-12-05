@@ -462,7 +462,9 @@ pub fn personal_only(home: &Home) -> Result<Config, Invalid> {
     if let Some(fields) = merged.as_object_mut() {
         fields.remove("locked");
     }
-    config::from_json(&merged)
+    // Read as the files are: a field this build no longer reads, an older
+    // budget among them, is left out, not refused.
+    config::from_files_in(&crate::Dialect::DEVFLOW, &merged)
 }
 
 #[cfg(test)]
