@@ -884,7 +884,8 @@ pub fn open_before(runs: &crate::runs::Runs, card: &str, root: &Path, head: &str
         }
     }
     // A hole a run ran green is shut: an older run that showed it does not
-    // bring it back, unless a newer run showed it again.
+    // bring it back, unless a newer run showed it again. One the sandbox
+    // confirmed and no proof shows shut yet is only fixed: it comes back.
     let shut: Vec<(&str, &Value)> = reports
         .iter()
         .flat_map(|(_, _, run, report)| {
@@ -892,16 +893,23 @@ pub fn open_before(runs: &crate::runs::Runs, card: &str, root: &Path, head: &str
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter(|one| shut_by_run(one))
+                .filter(|one| shut_by_run(one) && !(fixed(one) && unproven(one).is_some()))
                 .map(move |one| (run.as_str(), one))
         })
         .collect();
+    // A surface has no fix to prove: what it showed is never held for one.
+    let provable = crate::surface::of(card).is_none();
     let mut again: Vec<Value> = Vec::new();
     for (run_folder, label, run, report) in &reports {
         let own = report["hypotheses"].as_array().into_iter().flatten();
         let carried = report["carried"].as_array().into_iter().flatten();
+        let shown_at = report["head"].as_str().filter(|_| provable);
         let found = own
-            .filter_map(|one| left_open(one, run_folder, label, run))
+            .filter_map(|one| {
+                let mut found = left_open(one, run_folder, label, run)?;
+                shown_by_sandbox(&mut found, one, shown_at);
+                Some(found)
+            })
             .chain(carried.filter_map(|one| carried_open(one, run_folder, label, run)));
         for found in found {
             // The newest run that kept it speaks for it, unless an older
@@ -1403,6 +1411,23 @@ fn left_open(one: &Value, run_folder: &Path, label: &str, run: &str) -> Option<V
         found["merged"] = json!(named);
     }
     Some(found)
+}
+
+/// A hole `found` runs again of `one`, which the sandbox confirmed at
+/// `head`, its run's: `again` says so (`by`, `head`), and keeps the proof
+/// that showed it shut, if one did. Run green since, it is fixed and shut
+/// once proven from there ([`fixed`]). No `head` where nothing is proven:
+/// a surface's run.
+fn shown_by_sandbox(found: &mut Value, one: &Value, head: Option<&str>) {
+    let Some(head) = head.filter(|_| one["status"] == "confirmed" && by_sandbox(one)) else {
+        return;
+    };
+    found["again"]["by"] = json!("sandbox");
+    // A bypass showed its hole at the HEAD its proof ran at.
+    found["again"]["head"] = json!(one["confirmed_at"].as_str().unwrap_or(head));
+    if unproven(one).is_none() {
+        found["again"]["proof"] = one["proof"].clone();
+    }
 }
 
 /// What the attack read: a range already in production (`retro`), another
@@ -2573,6 +2598,33 @@ pub fn by_sandbox(hypothesis: &Value) -> bool {
     hypothesis["verified"]["by"] == "sandbox"
 }
 
+/// What a fixed hole not proven yet lacks ([`fixed`]), as the gate, the
+/// report and the attack's answer say it.
+pub const FIXED_SAID: &str = "fixed, run prove to call it shut";
+
+/// Whether a hypothesis is a hole the sandbox confirmed in an earlier run
+/// and this run shows shut (`refutation: shut`): fixed, it is called shut
+/// only once its proof shows it red where it was confirmed and green at
+/// HEAD, and its fix was given to the attacker to get past. Until then it
+/// holds the item as a confirmed one does. A variant outside the diff is
+/// followed up apart.
+pub fn fixed(hypothesis: &Value) -> bool {
+    refutation_of(hypothesis) == Some("shut")
+        && hypothesis["again"]["by"] == "sandbox"
+        && !outside_diff(hypothesis)
+}
+
+/// The severity a hypothesis holds the item at: its own, or, fixed
+/// ([`fixed`]), the one it was confirmed at.
+pub(crate) fn held_severity(hypothesis: &Value) -> Option<Severity> {
+    let key = if fixed(hypothesis) {
+        "estimated_severity"
+    } else {
+        "severity"
+    };
+    findings::severity_of(hypothesis[key].as_str().unwrap_or_default())
+}
+
 /// What a confirmed hypothesis's proof still lacks, as one line naming the
 /// side that failed; `None` once red at its base and green at HEAD.
 pub fn unproven(hypothesis: &Value) -> Option<String> {
@@ -2588,6 +2640,9 @@ pub fn unproven(hypothesis: &Value) -> Option<String> {
                 .collect::<String>(),
         )
     };
+    if proof.is_null() && fixed(hypothesis) {
+        return Some(format!("{FIXED_SAID} (the attack tool's `prove`)"));
+    }
     if proof.is_null() {
         return Some(
             "it has no proof yet: once fixed, prove it with the attack tool's `prove`".to_owned(),
@@ -2759,6 +2814,7 @@ pub fn followed_up(report: &Value) -> bool {
 pub fn settled(report: &mut Value, block_on: &[Severity]) {
     let retro = followed_up(report);
     estimates_apart(report);
+    proven_before(report);
     refutations(report);
     rooted(report);
     report["counts"] = counts(report);
@@ -2775,6 +2831,17 @@ pub fn settled(report: &mut Value, block_on: &[Severity]) {
     report["exploits"] = json!(confirmed_exploits(report));
     report["verdict"] = json!(verdict(report, block_on, retro));
     report["metrics"] = crate::attack_metrics::of_report(report);
+}
+
+/// Each fixed hole ([`fixed`]) with no proof of its own is shut by the one
+/// its earlier run kept, which showed it shut: no older than the last
+/// change, it is not proven again, nor its fix attacked again at that HEAD.
+fn proven_before(report: &mut Value) {
+    for one in report["hypotheses"].as_array_mut().into_iter().flatten() {
+        if fixed(one) && one["proof"].is_null() && one["again"]["proof"].is_object() {
+            one["proof"] = one["again"]["proof"].clone();
+        }
+    }
 }
 
 /// Each refuted hypothesis says what refuted it ([`refutation_of`]); one
@@ -4921,11 +4988,8 @@ pub fn bypass_due(report: &Value, block_on: &[Severity], head: &str) -> Vec<Stri
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|one| one["status"] == "confirmed" && !outside_diff(one))
-        .filter(|one| {
-            findings::severity_of(one["severity"].as_str().unwrap_or_default())
-                .is_some_and(|severity| block_on.contains(&severity))
-        })
+        .filter(|one| (one["status"] == "confirmed" && !outside_diff(one)) || fixed(one))
+        .filter(|one| held_severity(one).is_some_and(|severity| block_on.contains(&severity)))
         .filter(|one| {
             let proof = &one["proof"];
             let base = proof["base"]["result"].as_str().unwrap_or_default();
@@ -4989,7 +5053,7 @@ fn proved(
         .into_iter()
         .flatten()
         // A variant outside the diff is not the item's to shut.
-        .filter(|one| one["status"] == "confirmed" && !outside_diff(one))
+        .filter(|one| (one["status"] == "confirmed" && !outside_diff(one)) || fixed(one))
     {
         let Some(saved) = one["exploit"]["saved"].as_str() else {
             continue;
@@ -5026,9 +5090,12 @@ fn proved(
         }
         let found = if on_stack { &stacked } else { &found };
         // A bypass confirmed by an earlier proof showed its hole at the HEAD
-        // it ran at: that is its base.
-        let base = one["confirmed_at"]
-            .as_str()
+        // it ran at, and a fixed hole at its earlier run's: that is its base.
+        let shown_at = match fixed(one) {
+            true => one["again"]["head"].as_str(),
+            false => one["confirmed_at"].as_str(),
+        };
+        let base = shown_at
             .filter(|commit| crate::git::plain_revision(commit))
             .unwrap_or(&base)
             .to_owned();
@@ -5280,7 +5347,7 @@ fn bypass_taken(
         // A way past a held hole's fix holds the item at least as the hole did.
         let severity =
             |one: &Value| findings::severity_of(one["severity"].as_str().unwrap_or_default());
-        if let (Some(own), Some(its_hole)) = (severity(&kept), severity(hole)) {
+        if let (Some(own), Some(its_hole)) = (severity(&kept), held_severity(hole)) {
             kept["severity"] = json!(own.min(its_hole).word());
         }
         if let Some(fields) = kept.as_object_mut() {
@@ -5687,6 +5754,24 @@ pub fn summary(done: &Done) -> Value {
             "next": format!("Each got past the fix of the hole it names, in devflow's sandbox at HEAD: fix it, commit, and prove the run again (the attack tool's `run` \"{}\" with `prove: true`). It is proven red at the HEAD it ran at and green at the new one, and that fix is attacked in its turn.", done.stamp),
         });
     }
+    // What the sandbox confirmed before and runs green now: shut once proven.
+    let fixed_holes: Vec<Value> = report["hypotheses"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|one| fixed(one) && unproven(one).is_some())
+        .map(|one| {
+            json!({ "id": one["id"], "title": one["title"],
+            "severity": one["estimated_severity"], "test": one["exploit"]["test"],
+            "saved": one["exploit"]["saved"] })
+        })
+        .collect();
+    if !fixed_holes.is_empty() {
+        answer["fixed"] = json!({
+            "holes": fixed_holes,
+            "next": format!("Each was confirmed in devflow's sandbox by an earlier run and runs green at HEAD: {FIXED_SAID} (the attack tool's `run` \"{}\" with `prove: true`). It is proven red where it was confirmed and green at HEAD, and its fix is attacked in its turn.", done.stamp),
+        });
+    }
     if !tried.is_empty() {
         answer["next"] = json!(format!(
             "Run each tried exploit: copy it from the run's {EXPLOITS}/ to its path, run it, and record what it showed with the attack tool's `run` \"{}\" and `verified`: one {{ hypothesis, result, evidence, test }} each. One marked `env_error` failed on its environment or build: run it with the command fixed first. Red is confirmed; a confirmed exploit stays a regression test that must be green once fixed.",
@@ -5729,6 +5814,9 @@ pub fn comment(done: &Done) -> String {
         }
         if let Some(of) = one["bypass_of"].as_str() {
             said.push_str(&format!(" (gets past the fix of {})", plain_id(of)));
+        }
+        if fixed(one) && unproven(one).is_some() {
+            said.push_str(&format!(" ({FIXED_SAID})"));
         }
     }
     for one in report["carried"].as_array().into_iter().flatten() {

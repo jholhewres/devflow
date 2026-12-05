@@ -59,7 +59,9 @@ counts them. A green run with no control named, or one that names no file
 at HEAD, is not reproduced (`refutation: run`): the next attack is told to
 try it another way, and it is never refuted before. A hole an earlier run
 confirmed that runs green again is shut (`refutation: shut`), never not
-reproduced. In the same turn an
+reproduced. One the sandbox confirmed is only fixed until its proof: the
+report says "fixed, run prove to call it shut", and it holds the card
+as it did before its fix. In the same turn an
 attacker whose hole the sandbox confirmed hunts it across the repository:
 each variant it finds of the same cause elsewhere names the hole
 (`variant_of`), runs like any exploit, and says whether it is
@@ -194,6 +196,7 @@ What a confirmed hypothesis holds depends on who ran its exploit:
 | the sandbox, below `block_on` | no: followed up | nothing in this card |
 | the sandbox, a variant outside the diff (`outside_diff`) | no, at any severity: followed up apart | nothing in this card |
 | the sandbox, a bypass of a proven fix (`bypass_of`) | yes, at its severity and never below its hole's | its own proof, from the HEAD it ran at |
+| the sandbox, then run green by a newer attack (`refutation: shut`) | yes, at the severity it was confirmed at: fixed, run prove to call it shut | its proof, from the commit it was confirmed on, with the bypass turn |
 | the sandbox, a chain (`chain`) | when the severity the path reaches is in `block_on` | its proof, whatever its steps' runs showed |
 
 A refuted hypothesis and one not run are followed up, never fixed in this

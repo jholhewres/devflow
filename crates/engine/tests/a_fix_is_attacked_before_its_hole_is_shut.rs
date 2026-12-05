@@ -790,3 +790,316 @@ fn a_hole_confirmed_before_and_run_again_green_is_shut_not_unreproduced() {
     assert!(devflow_engine::attack::not_reproduced_before(Some(&older)).is_empty());
     assert_eq!(devflow_engine::attack::shut_before(Some(&older)).len(), 1);
 }
+
+/// A repository whose first commit has the hole and whose second shuts it,
+/// the hole kept confirmed by the sandbox at `high` in run
+/// `20261204T110000Z` of `card_1`, at the first commit: the scratch folder,
+/// the checkout, the runs' home, that run's folder and the holed commit.
+#[cfg(unix)]
+fn confirmed_then_fixed() -> (
+    tempfile::TempDir,
+    std::path::PathBuf,
+    std::path::PathBuf,
+    std::path::PathBuf,
+    String,
+) {
+    let dir = tempfile::tempdir().expect("dir");
+    let root = dir.path().canonicalize().expect("root");
+    let checkout = root.join("checkout");
+    std::fs::create_dir_all(checkout.join("src/auth")).expect("checkout");
+    git(&checkout, &["init", "-q"]);
+    git(&checkout, &["config", "user.email", "test@example.invalid"]);
+    git(&checkout, &["config", "user.name", "Test"]);
+    git(&checkout, &["config", "commit.gpgsign", "false"]);
+    std::fs::write(checkout.join(SENSITIVE), "accept any key\n").expect("hole");
+    git(&checkout, &["add", "-A"]);
+    git(&checkout, &["commit", "-q", "-m", "hole"]);
+    let holed = devflow_engine::git::head_of(&checkout).expect("head");
+    let home = root.join("home");
+    let run = "20261204T110000Z";
+    let folder = home.join("card_1").join(run);
+    std::fs::create_dir_all(folder.join("exploits/h1")).expect("run");
+    std::fs::write(folder.join("exploits/h1/forged.sh"), HOLE).expect("exploit");
+    let first = json!({ "version": 1, "item": "card_1", "run": run, "head": holed, "mode": "item",
+        "attackers": [{ "agent": "claude", "model": "large", "turns": 1, "duration_ms": 10 }],
+        "hypotheses": [{
+        "id": "h1", "title": "a forged cookie is accepted", "class": "authn", "file": SENSITIVE, "line": 1,
+        "severity": "high", "status": "confirmed", "reason": "the signature is never checked",
+        "cause": "unverified-token", "root": "session::accept", "from": "attack",
+        "verified": { "by": "sandbox", "result": "confirmed", "evidence": "red" },
+        "ran": { "by": "docker", "result": "confirmed", "reason": "red, naming its test", "tail": "FAIL forged-cookie\n" },
+        "exploit": { "path": "tests/forged.sh", "test": "forged-cookie", "saved": "exploits/h1/forged.sh",
+                     "fails_with": FORGED } }] });
+    std::fs::write(
+        folder.join(devflow_engine::attack::REPORT),
+        first.to_string(),
+    )
+    .expect("report");
+    assert!(
+        !gate_missing(&first).is_empty(),
+        "the hole holds the item until proven"
+    );
+    std::fs::write(checkout.join(SENSITIVE), "check the key\n").expect("fix");
+    git(&checkout, &["commit", "-q", "-am", "fix"]);
+    (dir, checkout, home, folder, holed)
+}
+
+/// An attack of `card_1` at the checkout's HEAD in the sandbox `yaml`
+/// names, its change from `base`, made at `at`, its attacker answering no
+/// hypothesis.
+#[cfg(unix)]
+fn attacked_in_sandbox(
+    checkout: &std::path::Path,
+    home: &std::path::Path,
+    yaml: &str,
+    base: &str,
+    at: u64,
+) -> devflow_engine::attack::Done {
+    use std::time::{Duration, SystemTime};
+    let root = checkout.parent().expect("root");
+    let bin = root.join(format!("bin-{at}"));
+    std::fs::create_dir_all(&bin).expect("bin");
+    let claude = answering(&bin, &json!([]));
+    let reach =
+        move |_: config::Agent| -> Result<String, String> { Ok(claude.display().to_string()) };
+    let redact = |text: &str| text.to_owned();
+    let config = parsed(yaml);
+    let head = devflow_engine::git::head_of(checkout).expect("head");
+    let files = vec![SENSITIVE.to_owned()];
+    let runs = devflow_engine::runs::Runs {
+        dialect: &devflow_engine::Dialect::DEVFLOW,
+        home: home.to_path_buf(),
+        checkout: checkout.to_path_buf(),
+    };
+    let diff = "diff --git a/src/auth/session.rs b/src/auth/session.rs\n--- a/src/auth/session.rs\n+++ b/src/auth/session.rs\n@@ -1,1 +1,1 @@\n-accept any key\n+check the key\n";
+    devflow_engine::attack::attacked(&devflow_engine::attack::Given {
+        root: checkout,
+        runs: &runs,
+        config: &config,
+        card: devflow_engine::evidence::Card {
+            id: "card_1",
+            title: "Sessions",
+            body: "",
+        },
+        git: devflow_engine::review::Git {
+            base,
+            head: &head,
+            files: &files,
+            diff,
+        },
+        brief: None,
+        evidence: None,
+        review: None,
+        env: &[],
+        at: SystemTime::UNIX_EPOCH + Duration::from_secs(at),
+        timeout: Duration::from_secs(60),
+        reach: &reach,
+        redact: &redact,
+        personas: devflow_engine::review::Personas::default(),
+        retro: false,
+        scratch: Some(&root.join("trees")),
+        flow: None,
+        stack: None,
+        ledger: None,
+        lineage: None,
+    })
+    .expect("attacked")
+}
+
+/// A proof of the run in `folder` at the checkout's HEAD in the sandbox
+/// `yaml` names, made at `at`, the bypass turn answering no bypass.
+#[cfg(unix)]
+fn proven_in_sandbox(
+    checkout: &std::path::Path,
+    folder: &std::path::Path,
+    yaml: &str,
+    at: u64,
+) -> Value {
+    use std::time::{Duration, SystemTime};
+    let root = checkout.parent().expect("root");
+    let bin = root.join(format!("bin-{at}"));
+    std::fs::create_dir_all(&bin).expect("bin");
+    let claude = answering(&bin, &json!([]));
+    let reach =
+        move |_: config::Agent| -> Result<String, String> { Ok(claude.display().to_string()) };
+    let redact = |text: &str| text.to_owned();
+    let config = parsed(yaml);
+    let head = devflow_engine::git::head_of(checkout).expect("head");
+    devflow_engine::attack::prove_bypassing(
+        &devflow_engine::attack::Proving {
+            root: checkout,
+            folder,
+            config: &config,
+            head: &head,
+            scratch: &root.join("trees"),
+            at: SystemTime::UNIX_EPOCH + Duration::from_secs(at),
+            stack: None,
+        },
+        None,
+        &devflow_engine::attack::Bypassing {
+            reach: &reach,
+            redact: &redact,
+            personas: devflow_engine::review::Personas::default(),
+            timeout: Duration::from_secs(60),
+            env: &[],
+        },
+    )
+    .expect("proved")
+}
+
+/// The hole run again in `report`: the one an earlier run confirmed.
+fn ran_again(report: &Value) -> Value {
+    report["hypotheses"]
+        .as_array()
+        .expect("hypotheses")
+        .iter()
+        .find(|one| one["again"]["was"] == "confirmed")
+        .expect("the hole run again")
+        .clone()
+}
+
+/// A hole the sandbox confirmed at `block_on`, fixed and attacked again
+/// instead of proven, runs green: it is shut (`refutation: shut`), and yet
+/// the gate holds the item until a proof shows it red where it was
+/// confirmed and green at HEAD, with the bypass turn on its fix. Attacking
+/// again does not let it through either; once proven, it does.
+#[cfg(unix)]
+#[test]
+fn a_hole_the_sandbox_confirmed_and_run_green_since_is_held_until_its_proof_runs_the_bypass_turn() {
+    let Some(yaml) = sandboxed("") else {
+        return;
+    };
+    let (_dir, checkout, home, _, holed) = confirmed_then_fixed();
+    let done = attacked_in_sandbox(&checkout, &home, &yaml, &holed, 1_796_500_000);
+    let again = ran_again(&done.report);
+    assert_eq!(again["status"], "refuted", "{again:#}");
+    assert_eq!(again["refutation"], "shut", "{again:#}");
+    assert!(again["proof"].is_null(), "{again:#}");
+    let missing = gate_missing(&done.report);
+    assert!(
+        missing
+            .iter()
+            .any(|why| why.contains("a forged cookie is accepted") && why.contains("`prove`")),
+        "the fixed hole holds until proven: {missing:#?}"
+    );
+    // The report and the attack's answer say what it lacks.
+    let folder = std::path::Path::new(&done.folder);
+    devflow_engine::attack_report::written(folder, &done.report).expect("reports");
+    let markdown =
+        std::fs::read_to_string(folder.join(devflow_engine::attack_report::MARKDOWN)).expect("md");
+    assert!(
+        markdown.contains("fixed, run prove to call it shut"),
+        "{markdown}"
+    );
+    let answer = devflow_engine::attack::summary(&done);
+    assert_eq!(answer["fixed"]["holes"][0]["id"], again["id"], "{answer:#}");
+    let next = answer["fixed"]["next"].as_str().expect("next");
+    assert!(next.contains("fixed, run prove to call it shut"), "{next}");
+    assert!(
+        devflow_engine::attack::comment(&done).contains("fixed, run prove to call it shut"),
+        "{}",
+        devflow_engine::attack::comment(&done)
+    );
+    // Attacked again, it comes back, still held.
+    let more = attacked_in_sandbox(&checkout, &home, &yaml, &holed, 1_796_500_060);
+    let again = ran_again(&more.report);
+    assert_eq!(again["refutation"], "shut", "{again:#}");
+    assert!(
+        !gate_missing(&more.report).is_empty(),
+        "attacking again lets nothing through: {:#}",
+        more.report
+    );
+    // Proven: red where it was confirmed, green at HEAD, and its fix given
+    // to the attacker to get past.
+    let proven = proven_in_sandbox(
+        &checkout,
+        std::path::Path::new(&more.folder),
+        &yaml,
+        1_796_500_120,
+    );
+    let one = proven["hypotheses"]
+        .as_array()
+        .expect("hypotheses")
+        .iter()
+        .find(|one| one["id"] == again["id"])
+        .expect("it")
+        .clone();
+    assert_eq!(one["refutation"], "shut", "{one:#}");
+    assert_eq!(one["proof"]["base"]["commit"], holed.as_str(), "{one:#}");
+    assert_eq!(one["proof"]["base"]["result"], "red", "{one:#}");
+    assert_eq!(one["proof"]["head"]["result"], "green", "{one:#}");
+    assert_eq!(one["proof"]["bypass"]["asked"], true, "{one:#}");
+    assert_eq!(one["proof"]["bypass"]["result"], "held", "{one:#}");
+    assert_eq!(gate_missing(&proven), Vec::<String>::new());
+    // Proven, it is shut for the attacks after.
+    let after = attacked_in_sandbox(&checkout, &home, &yaml, &holed, 1_796_500_180);
+    assert_eq!(gate_missing(&after.report), Vec::<String>::new());
+}
+
+/// A hole proven first and attacked again after, as `per-item` asks once
+/// fixed, runs green: the proof that showed it shut at this HEAD shuts it
+/// in the newer run too, its bypass turn taken there, so neither is asked
+/// again and the gate passes.
+#[cfg(unix)]
+#[test]
+fn a_hole_proven_before_it_runs_green_again_keeps_that_proof_and_its_bypass_turn() {
+    let Some(yaml) = sandboxed("") else {
+        return;
+    };
+    let (_dir, checkout, home, folder, holed) = confirmed_then_fixed();
+    let proven = proven_in_sandbox(&checkout, &folder, &yaml, 1_796_500_000);
+    let proof = proven["hypotheses"][0]["proof"].clone();
+    assert_eq!(proof["bypass"]["asked"], true, "{proof:#}");
+    assert_eq!(gate_missing(&proven), Vec::<String>::new());
+    let done = attacked_in_sandbox(&checkout, &home, &yaml, &holed, 1_796_500_060);
+    let again = ran_again(&done.report);
+    assert_eq!(again["refutation"], "shut", "{again:#}");
+    assert_eq!(again["proof"], proof, "{again:#}");
+    assert_eq!(gate_missing(&done.report), Vec::<String>::new());
+    let head = devflow_engine::git::head_of(&checkout).expect("head");
+    let block_on = [config::Severity::Critical, config::Severity::High];
+    assert!(devflow_engine::attack::bypass_due(&done.report, &block_on, &head).is_empty());
+}
+
+/// Of the holes an earlier run confirmed and this one runs green, the gate
+/// holds one the sandbox confirmed at `block_on` until it is proven; one
+/// the session confirmed, one below `block_on` and a variant outside the
+/// diff hold nothing, as before.
+#[test]
+fn only_a_hole_the_sandbox_confirmed_at_block_on_holds_once_fixed_until_proven() {
+    let fixed = |id: &str| {
+        json!({ "id": id, "title": format!("hole {id}"), "file": SENSITIVE, "line": 1,
+            "status": "refuted", "refutation": "shut", "severity": "info",
+            "estimated_severity": "high",
+            "ran": { "by": "docker", "result": "refuted" },
+            "verified": { "by": "sandbox", "result": "refuted" },
+            "again": { "item": "card_1", "run": "20261204T110000Z", "id": "h1",
+                       "was": "confirmed", "by": "sandbox", "head": "a1b2c3d4e5f6" } })
+    };
+    let by_session = {
+        let mut one = fixed("h2");
+        one["again"].as_object_mut().expect("again").remove("by");
+        one
+    };
+    let below = {
+        let mut one = fixed("h3");
+        one["estimated_severity"] = json!("medium");
+        one
+    };
+    let outside = {
+        let mut one = fixed("h4");
+        one["outside_diff"] = json!(true);
+        one["variant_of"] = json!("h9");
+        one
+    };
+    for (one, holds) in [
+        (fixed("h1"), true),
+        (by_session, false),
+        (below, false),
+        (outside, false),
+    ] {
+        let report = json!({ "version": 1, "item": "card_1", "mode": "item", "hypotheses": [one] });
+        let missing = gate_missing(&report);
+        assert_eq!(!missing.is_empty(), holds, "{report:#}: {missing:#?}");
+    }
+}

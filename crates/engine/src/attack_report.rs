@@ -1087,6 +1087,9 @@ fn shown(one: &Value, known: &Known) -> Value {
         "outside_diff": (!variant_of(one).is_null()).then(|| crate::attack::outside_diff(one)),
         // A way past a proven fix, by the id of the hole it gets past.
         "bypass_of": id_of(&one["bypass_of"]),
+        // A hole the sandbox confirmed, green since and not proven yet.
+        "fixed": (crate::attack::fixed(one) && crate::attack::unproven(one).is_some())
+            .then_some(true),
         // Holes that together reach what none does alone: its steps' ids,
         // or why it keeps none, in devflow's words. One run again keeps no
         // steps, theirs the run's it came from (`chain_from`).
@@ -1659,6 +1662,10 @@ fn ran_by(one: &Value) -> String {
     let ran = match text(one, "status") {
         "confirmed" => format!("confirmed by {by}"),
         "refuted" if one["refutation"] == "run" => format!("green in {by}, not reproduced"),
+        "refuted" if one["refutation"] == SHUT && one["fixed"] == true => format!(
+            "confirmed before, green in {by}: {}",
+            crate::attack::FIXED_SAID
+        ),
         "refuted" if one["refutation"] == SHUT => format!("confirmed before, green in {by}: shut"),
         "refuted" => format!("refuted by {by}"),
         _ => return "not run by devflow".to_owned(),
