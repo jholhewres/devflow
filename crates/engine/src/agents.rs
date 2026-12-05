@@ -34,6 +34,10 @@ pub trait ReviewAgent: Sync {
     fn tokens_of(&self, _stdout: &str) -> Option<Tokens> {
         None
     }
+    /// What its turn cost, when its output says, an answer or not.
+    fn cost_of(&self, _stdout: &str) -> Option<f64> {
+        None
+    }
 }
 
 /// The agent CLIs a review runs on.
@@ -102,6 +106,10 @@ impl ReviewAgent for Cli {
 
     fn tokens_of(&self, stdout: &str) -> Option<Tokens> {
         tokens_of(*self, stdout)
+    }
+
+    fn cost_of(&self, stdout: &str) -> Option<f64> {
+        cost_of(*self, stdout)
     }
 }
 
@@ -180,6 +188,12 @@ pub enum Unreviewed {
     SignedOut(String),
     Failed(String),
     TimedOut,
+    /// It failed after its CLI said what the turn cost, in millionths of a
+    /// dollar (a whole number, so the error stays `Eq`).
+    Charged {
+        why: String,
+        micro_usd: u64,
+    },
 }
 
 /// Why a turn that ran out of its time gave no answer.
@@ -195,6 +209,15 @@ impl Unreviewed {
             Unreviewed::SignedOut(said) => format!("not signed in: {said}"),
             Unreviewed::Failed(why) => why.clone(),
             Unreviewed::TimedOut => TIMED_OUT.to_owned(),
+            Unreviewed::Charged { why, .. } => why.clone(),
+        }
+    }
+
+    /// What the failed turn cost, when its CLI said.
+    pub fn cost_usd(&self) -> Option<f64> {
+        match self {
+            Unreviewed::Charged { micro_usd, .. } => Some(*micro_usd as f64 / 1e6),
+            _ => None,
         }
     }
 }
@@ -327,11 +350,23 @@ pub fn answer_of(cli: Cli, stdout: &str) -> Result<(String, Option<f64>), String
         .get(field)
         .and_then(Value::as_str)
         .map_or_else(|| stdout.to_owned(), str::to_owned);
-    let cost = printed
+    Ok((text, cost_in(&printed)))
+}
+
+/// What a turn cost, as the result object its CLI printed says: Claude Code
+/// says it of a turn that failed too.
+pub fn cost_of(cli: Cli, stdout: &str) -> Option<f64> {
+    if matches!(cli, Cli::Codex | Cli::OpenCode) {
+        return None;
+    }
+    cost_in(&last_result(serde_json::from_str(stdout.trim()).ok()?))
+}
+
+fn cost_in(printed: &Value) -> Option<f64> {
+    printed
         .get("total_cost_usd")
         .or_else(|| printed.get("cost_usd"))
-        .and_then(Value::as_f64);
-    Ok((text, cost))
+        .and_then(Value::as_f64)
 }
 
 /// The result object of what a CLI printed. With `"verbose": true` in the
@@ -449,12 +484,20 @@ pub fn review(asked: &Review<'_>) -> Result<Reviewed, Unreviewed> {
     let stdout = stdout.join().unwrap_or_default();
     let stderr = stderr.join().unwrap_or_default();
     let duration_ms = began.elapsed().as_millis() as u64;
+    // A turn that failed keeps what its CLI said it cost.
+    let failed = |why: String| match agent.cost_of(&stdout).filter(|usd| *usd >= 0.0) {
+        Some(usd) => Unreviewed::Charged {
+            why,
+            micro_usd: (usd * 1e6).round() as u64,
+        },
+        None => Unreviewed::Failed(why),
+    };
     if !status.success() {
         let said = format!("{stderr}\n{stdout}");
         if agent.signed_out(&said) {
             return Err(Unreviewed::SignedOut(first_line(&said)));
         }
-        return Err(Unreviewed::Failed(format!(
+        return Err(failed(format!(
             "ended with {status}: {}",
             first_line(&said)
         )));
@@ -463,7 +506,7 @@ pub fn review(asked: &Review<'_>) -> Result<Reviewed, Unreviewed> {
         if agent.signed_out(&why) {
             Unreviewed::SignedOut(why)
         } else {
-            Unreviewed::Failed(why)
+            failed(why)
         }
     })?;
     Ok(Reviewed {

@@ -593,7 +593,8 @@ usual choice. Nothing caps it unless the person sets `stages.attack.budget`
   `feedback` saying so.
 - `month_usd` refuses a run before it starts once the month's attacks spent
   it. A ledger devflow cannot read refuses too: it never counts as nothing
-  spent.
+  spent. A turn that gave no answer counts what its CLI said it spent;
+  only when it said nothing does its cap stand for it, as `cost_estimated`.
 
 The question of devflow 0.6.2 and 0.6.3 filled the budget in with US$ 5 per
 attack and US$ 50 a month. Where consent.json says it asked them and the

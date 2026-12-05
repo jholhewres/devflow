@@ -2970,6 +2970,26 @@ impl ReviewAgent for Capped {
     fn tokens_of(&self, stdout: &str) -> Option<crate::agents::Tokens> {
         self.cli.tokens_of(stdout)
     }
+
+    fn cost_of(&self, stdout: &str) -> Option<f64> {
+        self.cli.cost_of(stdout)
+    }
+}
+
+/// Why an attacker's turn gave no answer, and what its CLI said the turn
+/// cost all the same.
+struct Unanswered {
+    why: String,
+    cost_usd: Option<f64>,
+}
+
+impl From<String> for Unanswered {
+    fn from(why: String) -> Self {
+        Unanswered {
+            why,
+            cost_usd: None,
+        }
+    }
 }
 
 /// What an attacker's headless turn is run with: the checkout it reads,
@@ -3003,9 +3023,9 @@ fn turn(
     prompt: &str,
     env: &[(String, String)],
     cents: Option<u64>,
-) -> Result<crate::agents::Reviewed, String> {
+) -> Result<crate::agents::Reviewed, Unanswered> {
     let program = (given.reach)(agent)?;
-    let cli = Cli::of(agent.word()).ok_or("this CLI does not run headless")?;
+    let cli = Cli::of(agent.word()).ok_or_else(|| "this CLI does not run headless".to_owned())?;
     let model = review::model_for(agent, model);
     let capped = Capped {
         cli,
@@ -3020,7 +3040,10 @@ fn turn(
         env,
         deadline: given.budget,
     })
-    .map_err(|unreviewed| unreviewed.reason())
+    .map_err(|unreviewed| Unanswered {
+        why: unreviewed.reason(),
+        cost_usd: unreviewed.cost_usd(),
+    })
 }
 
 /// Two hypotheses at one place: the same file and family of class (`tls`
@@ -3587,43 +3610,46 @@ fn turn_read(
     given: &Asking,
     path: &Path,
     raw: &str,
-    outcome: Option<Result<crate::agents::Reviewed, String>>,
+    outcome: Option<Result<crate::agents::Reviewed, Unanswered>>,
     cap: Option<u64>,
     read: &dyn Fn(&str) -> Result<Value, String>,
 ) -> Result<(Value, Option<Value>), String> {
     let mut ran = json!({});
-    let answer =
-        match outcome.unwrap_or_else(|| Err("its turn stopped before it answered".to_owned())) {
-            Ok(said) => {
-                ran["duration_ms"] = json!(said.duration_ms);
-                ran["cost_usd"] = json!(said.cost_usd);
-                if let Some(tokens) = said.tokens {
-                    ran["tokens"] = json!(tokens);
-                }
-                match read(&(given.redact)(&said.text)) {
-                    Ok(answer) => Some(answer),
-                    Err(why) => {
-                        write(path, raw, &said.text)?;
-                        ran["reason"] = json!(why);
-                        ran["result"] = json!("not_run");
-                        None
-                    }
+    let answer = match outcome
+        .unwrap_or_else(|| Err("its turn stopped before it answered".to_owned().into()))
+    {
+        Ok(said) => {
+            ran["duration_ms"] = json!(said.duration_ms);
+            ran["cost_usd"] = json!(said.cost_usd);
+            if let Some(tokens) = said.tokens {
+                ran["tokens"] = json!(tokens);
+            }
+            match read(&(given.redact)(&said.text)) {
+                Ok(answer) => Some(answer),
+                Err(why) => {
+                    write(path, raw, &said.text)?;
+                    ran["reason"] = json!(why);
+                    ran["result"] = json!("not_run");
+                    None
                 }
             }
-            Err(why) => {
-                // Whether its cap ended it, or it failed on its own.
-                ran["cap_hit"] = json!(cap_hit(&why));
-                ran["reason"] = json!(why);
-                ran["result"] = json!("not_run");
-                // What a turn that never answered spent is not known: its cap,
-                // when it has one, stands for it, said as an estimate.
-                if let Some(cents) = cap {
-                    ran["cost_usd"] = json!(Budget::usd(cents));
-                    ran["cost_estimated"] = json!(true);
-                }
-                None
+        }
+        Err(Unanswered { why, cost_usd }) => {
+            // Whether its cap ended it, or it failed on its own.
+            ran["cap_hit"] = json!(cap_hit(&why));
+            ran["reason"] = json!(why);
+            ran["result"] = json!("not_run");
+            // What its CLI said it spent stands; when it said nothing, its
+            // cap, when it has one, stands for it, said as an estimate.
+            if let Some(usd) = cost_usd {
+                ran["cost_usd"] = json!(usd);
+            } else if let Some(cents) = cap {
+                ran["cost_usd"] = json!(Budget::usd(cents));
+                ran["cost_estimated"] = json!(true);
             }
-        };
+            None
+        }
+    };
     Ok((ran, answer))
 }
 
@@ -3650,7 +3676,7 @@ fn answers_of(
     given: &Given,
     path: &Path,
     declared: &[Attacker],
-    outcomes: Vec<Option<Result<crate::agents::Reviewed, String>>>,
+    outcomes: Vec<Option<Result<crate::agents::Reviewed, Unanswered>>>,
     share: Option<u64>,
 ) -> Result<Answers, String> {
     let budget = given.config.stages.attack.budget;

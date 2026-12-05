@@ -1009,6 +1009,101 @@ fn the_months_budget_never_counts_what_it_cannot_read_as_nothing() {
     assert_eq!(fresh.expect("nothing yet").len(), 0);
 }
 
+/// A turn that failed after its CLI said what it spent keeps that cost, on
+/// the report and in the ledger, where an estimate would stand for it.
+#[cfg(unix)]
+#[test]
+fn a_failed_turn_keeps_the_cost_its_cli_reported() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, SystemTime};
+    let dir = tempfile::tempdir().expect("dir");
+    let root = dir.path().canonicalize().expect("root");
+    let home = root.join("home");
+    std::fs::create_dir_all(&home).expect("home");
+    let redact = |text: &str| text.to_owned();
+    let files = vec![SENSITIVE.to_owned()];
+    let runs = devflow_engine::runs::Runs {
+        dialect: &Dialect::DEVFLOW,
+        home: home.clone(),
+        checkout: root.clone(),
+    };
+    for (exit, said) in [
+        (
+            0,
+            r#"{"type":"result","subtype":"error_max_turns","is_error":true,"total_cost_usd":1.25}"#,
+        ),
+        (
+            1,
+            r#"{"type":"result","subtype":"success","is_error":true,"result":"API Error: 500","total_cost_usd":1.25}"#,
+        ),
+    ] {
+        let claude = root.join(format!("claude-{exit}"));
+        std::fs::write(
+            &claude,
+            format!(
+                "#!/bin/sh
+cat > /dev/null
+echo '{said}'
+exit {exit}
+"
+            ),
+        )
+        .expect("script");
+        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        let reach =
+            move |_: config::Agent| -> Result<String, String> { Ok(claude.display().to_string()) };
+        let config = parsed(
+            "version: 1\nstages:\n  attack:\n    run: sensitive\n    budget: { run_usd: 3, month_usd: 40 }\n",
+        );
+        let failed = attack::attacked(&attack::Given {
+            root: &root,
+            runs: &runs,
+            config: &config,
+            card: devflow_engine::evidence::Card {
+                id: "card_1",
+                title: "Sessions",
+                body: "",
+            },
+            git: devflow_engine::review::Git {
+                base: "b4se",
+                head: "he4d",
+                files: &files,
+                diff: DIFF,
+            },
+            brief: None,
+            evidence: None,
+            review: None,
+            env: &[],
+            at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_792_000_000 + exit),
+            budget: Duration::from_secs(60),
+            reach: &reach,
+            redact: &redact,
+            personas: devflow_engine::review::Personas::default(),
+            retro: false,
+            scratch: None,
+            flow: None,
+            stack: None,
+            ledger: None,
+            lineage: None,
+        })
+        .expect("a run with no answer");
+        let ran = &failed.report["attackers"][0];
+        assert_eq!(ran["result"], "not_run", "{ran}");
+        assert_eq!(ran["cost_usd"], 1.25, "what its CLI said it spent: {ran}");
+        assert!(ran.get("cost_estimated").is_none(), "{ran}");
+    }
+    let spent = devflow_engine::attack_metrics::ledger(&home);
+    let month = spent[0]["run"].as_str().expect("a run's stamp").to_owned();
+    assert_eq!(
+        devflow_engine::attack_metrics::spent_in(
+            &spent,
+            devflow_engine::attack_metrics::month_of(&month)
+        ),
+        2.5,
+        "the ledger counts what each failed turn spent: {spent:?}"
+    );
+}
+
 /// The attack reads the project's threat model and its overlay, proposes the
 /// threat model's update as a diff, and does not run again what it refuted
 /// before while that control is unchanged.
