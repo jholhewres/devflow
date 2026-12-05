@@ -82,6 +82,9 @@ pub struct Flowed {
     pub name: String,
     pub repos: Vec<String>,
     pub section: String,
+    /// Each of [`Flowed::repos`] at its root, resolved inside the
+    /// workspace's root as the manifest was read.
+    pub homes: BTreeMap<String, PathBuf>,
 }
 
 /// The project's manifest, or `None` when it has none.
@@ -230,11 +233,29 @@ pub fn flowed(workspace: &Workspace, name: &str) -> Result<Flowed, String> {
             repos.push(repo.clone());
         }
     }
+    let homes = repos
+        .iter()
+        .filter_map(|repo| Some((repo.clone(), workspace.repositories.get(repo)?.clone())))
+        .collect();
     Ok(Flowed {
         name: name.to_owned(),
         repos,
         section,
+        homes,
     })
+}
+
+/// Whether `said`, `<repository>/<path>`, is a file at HEAD of that
+/// repository of the flow: what its git carries, never a file written
+/// into it since.
+pub fn has_file(flowed: &Flowed, said: &str) -> bool {
+    let Some((repo, path)) = said.split_once('/') else {
+        return false;
+    };
+    flowed
+        .homes
+        .get(repo)
+        .is_some_and(|home| crate::git::has_file_at(home, "HEAD", path))
 }
 
 /// A hypothesis's `fixes`, each held to a repository of the flow.

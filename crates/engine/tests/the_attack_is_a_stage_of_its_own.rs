@@ -1726,7 +1726,8 @@ fn declared_attackers_are_consolidated_and_a_failed_one_is_not_replaced() {
 }
 
 /// An attack given a workspace flow reads both sides and the contract, and
-/// a hole across the repositories names the fix on each side.
+/// a hole across the repositories names the fix on each side. A control in
+/// another repository of the flow is checked against that repository.
 #[cfg(unix)]
 #[test]
 fn an_attack_on_a_flow_reads_both_sides_and_names_each_sides_fix() {
@@ -1741,12 +1742,26 @@ fn an_attack_on_a_flow_reads_both_sides_and_names_each_sides_fix() {
         ),
         ("api", "schemas/job.json", "{ \"path\": \"string\" }"),
         ("worker", "src/consume.ts", "fs.readFile(job.path)"),
+        (
+            "worker",
+            "src/jobs_root.ts",
+            "export const under = (path) => resolve(JOBS, path)",
+        ),
     ] {
         let at = root.join(repo).join(file);
         std::fs::create_dir_all(at.parent().expect("parent")).expect("dirs");
         std::fs::create_dir_all(root.join(repo).join(".git")).expect("git");
         std::fs::write(at, text).expect("file");
     }
+    // The worker is a repository of its own, its files at its own HEAD.
+    let worker = root.join("worker");
+    std::fs::remove_dir_all(worker.join(".git")).expect("no fake git");
+    git(&worker, &["init", "-q"]);
+    git(&worker, &["config", "user.email", "test@example.invalid"]);
+    git(&worker, &["config", "user.name", "Test"]);
+    git(&worker, &["config", "commit.gpgsign", "false"]);
+    git(&worker, &["add", "-A"]);
+    git(&worker, &["commit", "-q", "-m", "first"]);
     let checkout = root.join("api");
     // The project's own checkout is a repository whose commit is attacked;
     // a file written into it after that commit is not one of its files.
@@ -1792,7 +1807,13 @@ fn an_attack_on_a_flow_reads_both_sides_and_names_each_sides_fix() {
                   { "repo": "worker", "fix": "read only under the jobs folder" },
                   { "repo": "elsewhere", "fix": "nothing" } ] },
             { "id": "h2", "title": "a file the attack wrote", "class": "traversal", "file": "src/written-later.ts", "line": 1,
-              "severity": "low", "status": "refuted", "reason": "shown on paper" } ] }),
+              "severity": "low", "status": "refuted", "reason": "shown on paper" },
+            { "id": "h3", "title": "the worker reads outside its jobs", "class": "ssrf", "file": "schemas/job.json", "line": 1,
+              "severity": "high", "status": "refuted", "reason": "the worker resolves under its root",
+              "control": "worker/src/jobs_root.ts:1" },
+            { "id": "h4", "title": "the worker follows a link", "class": "secrets", "file": "src/publish.ts", "line": 9,
+              "severity": "high", "status": "refuted", "reason": "said, not shown",
+              "control": "worker/src/no_such_guard.ts" } ] }),
     );
     let reach =
         move |_: config::Agent| -> Result<String, String> { Ok(claude.display().to_string()) };
@@ -1847,10 +1868,31 @@ fn an_attack_on_a_flow_reads_both_sides_and_names_each_sides_fix() {
         .filter_map(|fix| fix["repo"].as_str())
         .collect();
     assert_eq!(repos, ["api", "worker"], "each side, and only the flow's");
+    let by_id = |id: &str| {
+        done.report["hypotheses"]
+            .as_array()
+            .expect("hypotheses")
+            .iter()
+            .find(|one| {
+                one["title"]
+                    .as_str()
+                    .is_some_and(|title| title.contains(id))
+            })
+            .cloned()
+            .expect(id)
+    };
+    let guarded = by_id("outside its jobs");
+    assert_eq!(
+        guarded["control"], "worker/src/jobs_root.ts:1",
+        "a file of the worker at its HEAD: {guarded:#}"
+    );
+    let unguarded = by_id("follows a link");
+    assert_eq!(unguarded["control"], "", "{unguarded:#}");
+    assert_eq!(unguarded["control_said"], "worker/src/no_such_guard.ts");
     assert_eq!(done.report["flow"]["name"], "jobs");
     assert_eq!(
         done.report["in_repo"],
-        json!(["src/publish.ts"]),
+        json!(["schemas/job.json", "src/publish.ts"]),
         "the files of the commit attacked, not one written since"
     );
     let known = devflow_engine::attack_report::Known::of(&done.report);

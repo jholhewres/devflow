@@ -333,6 +333,16 @@ fn records_at_head(hypotheses: &mut [Value], at_head: &dyn Fn(&str) -> bool) {
     }
 }
 
+/// Whether a control's `file` is one at HEAD: of the checkout, or, with a
+/// flow in force, `<repository>/<path>` of one of its repositories at that
+/// repository's own HEAD ([`crate::workspace::has_file`]).
+fn control_at(given: &Given, file: &str) -> bool {
+    crate::git::has_file_at(given.root, given.git.head, file)
+        || given
+            .flow
+            .is_some_and(|flowed| crate::workspace::has_file(flowed, file))
+}
+
 /// Whether `one` names a control that is a file of the checkout at HEAD.
 /// One that names no file there is no control named: what its attacker
 /// said is kept apart as `control_said`, in attack.json only.
@@ -4490,7 +4500,8 @@ fn fed_back(
         if let Some(answer) = answer {
             let mut taken =
                 second_answer_taken(&second.shown, &second.confirmed, &answer, &second.printed);
-            let (ids, named) = second_answer_kept(hypotheses, &taken, &at_head);
+            let (ids, named) =
+                second_answer_kept(hypotheses, &taken, &|file| control_at(given, file));
             rewrote.extend(ids);
             controls += named;
             // Its variants, each found by it, taken in after the run's.
@@ -4721,9 +4732,7 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
     // Who wrote each exploit, before they are merged: its second turn's.
     let wrote = answers.found.clone();
     let mut hypotheses = hypotheses_of(given, answers.found, &mut refuted, &not_run, &mut again);
-    controls_at_head(&mut hypotheses, &|file| {
-        crate::git::has_file_at(given.root, given.git.head, file)
-    });
+    controls_at_head(&mut hypotheses, &|file| control_at(given, file));
     let proved_at = std::time::Instant::now();
     let mut printed = PrintedBy::new();
     let proof_timing_ms = proven(given, &stamp, &mut hypotheses, &mut warm, &mut printed);
