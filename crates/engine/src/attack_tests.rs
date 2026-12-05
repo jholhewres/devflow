@@ -2869,17 +2869,23 @@ fn a_not_reproduced_hypothesis_is_not_listed_as_refuted_before() {
     assert_eq!(listed[0]["severity"], "high", "its estimate");
     assert_eq!(listed[0]["file"], "store/store.go");
 
-    // An older report: the same rule read from how each was refuted.
+    // An older report, which had no second turn: a control beside a green
+    // run was said before it ran, so a run alone refuted each; one refuted
+    // reading the code is refuted before.
     let mut older = report.clone();
     for one in older["hypotheses"].as_array_mut().expect("hypotheses") {
         one.as_object_mut().expect("object").remove("refutation");
     }
+    older["hypotheses"]
+        .as_array_mut()
+        .expect("hypotheses")
+        .push(json!({ "id": "h3", "title": "read", "status": "refuted", "control": "" }));
     let ids: Vec<String> = still_refuted(Some(&older), Since::Earlier(&[]))
         .iter()
         .map(|one| text(one, "id"))
         .collect();
-    assert_eq!(ids, ["h2"]);
-    assert_eq!(not_reproduced_before(Some(&older)).len(), 1);
+    assert_eq!(ids, ["h3"]);
+    assert_eq!(not_reproduced_before(Some(&older)).len(), 2);
 
     // What a report carried: one said refuted by its control, or an older
     // one with a control named; not an older one with none.

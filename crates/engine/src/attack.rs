@@ -270,9 +270,15 @@ fn refutation_of(one: &Value) -> Option<&'static str> {
 }
 
 /// How `one`, of an earlier report, was refuted: as it says, or, said by
-/// a report older than the word, as [`refutation_of`] reads it.
+/// a report older than the word, by a run whenever a run refuted it: those
+/// had no second turn, so a control beside it was said before it ran.
 fn refuted_by(one: &Value) -> Option<&str> {
-    one["refutation"].as_str().or_else(|| refutation_of(one))
+    match one["refutation"].as_str() {
+        Some(by) => Some(by),
+        None if one["status"] != "refuted" => None,
+        None if shut_by_run(one) => Some("run"),
+        None => Some("control"),
+    }
 }
 
 /// What changed since an earlier attack, against which its refutations are

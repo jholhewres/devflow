@@ -2,7 +2,8 @@
 //! that stops it, is not reproduced: attack.json says a green run alone
 //! refuted it, the reports list it apart with the severity it would have,
 //! and the next attack is free to try it again. Only a refutation with its
-//! control named, a file of the checkout at HEAD, is refuted before.
+//! control named for its run, or read in the code, is refuted before; a
+//! control counts only when it names a file of the checkout at HEAD.
 #![cfg(unix)]
 
 use std::path::{Path, PathBuf};
