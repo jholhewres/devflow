@@ -321,7 +321,9 @@ on `asked`, and what it confirms is followed up, never held, as a retro's
 is; a variant found under its paths is in scope, one elsewhere is followed
 up apart, said outside the surface where an item's would be outside the
 diff. `verified` goes with the same `surface` and its `run`; there is no
-fix to prove.
+fix to prove. Once HEAD moved past the run's, `verified` is refused with the
+run's head and HEAD's, saying to attack the surface again at this HEAD or to
+check out the run's head to record what its exploits showed.
 
 ## The second turn
 

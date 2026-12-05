@@ -176,6 +176,25 @@ pub fn of(name: &str) -> Option<&str> {
         .then_some(hash)
 }
 
+/// The most names of the vault read for a surface's run kept at another
+/// HEAD.
+const MOST_NAMES: usize = 10_000;
+
+/// The head, twelve hex characters, of the same paths as `label`'s attacked
+/// at another HEAD whose run `run` holds `file`: where that run is kept
+/// once HEAD moved. `None` when no such run is in the vault.
+pub fn moved_from(runs: &crate::runs::Runs, label: &str, run: &str, file: &str) -> Option<String> {
+    let hash = of(label)?;
+    std::fs::read_dir(&runs.home)
+        .ok()?
+        .take(MOST_NAMES)
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| name != label && of(name) == Some(hash))
+        .find(|name| runs.found(name, Some(run), file).is_some())
+        .and_then(|name| name.rsplit('-').next().map(str::to_owned))
+}
+
 #[cfg(test)]
 #[path = "surface_tests.rs"]
 mod tests;

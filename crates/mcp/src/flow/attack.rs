@@ -214,6 +214,15 @@ pub fn on_surface(
         if verified_of(params)?.is_empty() {
             return Err("with `run`, send `verified`: what each exploit run showed".to_owned());
         }
+        // Kept by the HEAD it was attacked at: one that moved since is said.
+        if runs.found(&label, Some(&run), attack::REPORT).is_none() {
+            if let Some(was) = surface::moved_from(&runs, &label, &run, attack::REPORT) {
+                let now: String = head.chars().take(12).collect();
+                return Err(format!(
+                    "HEAD moved since this surface's attack: run {run} was at {was}, HEAD is at {now}. A surface's run is kept by the HEAD it was attacked at: attack the surface again at this HEAD, or check out {was} to record what its exploits showed"
+                ));
+            }
+        }
         return range_run(
             server,
             project,

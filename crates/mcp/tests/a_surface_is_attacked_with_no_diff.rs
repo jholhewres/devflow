@@ -382,3 +382,30 @@ fn a_surface_with_more_files_than_the_ceiling_is_refused_saying_it() {
     assert!(String::from_utf8_lossy(&cli.stderr).contains("200"));
     assert!(!project.called());
 }
+
+/// A surface's runs are kept by the HEAD it was attacked at: once HEAD
+/// moved, its `verified` says so, with the commit the run was at and what
+/// to do, never that the run has no report.
+#[test]
+fn a_surface_verified_after_head_moved_says_head_moved_and_what_to_do() {
+    let project = project();
+    let root = &project.root;
+    let mut mcp = project.mcp();
+    let first = mcp.call("attack", json!({ "surface": ["src/auth"] }));
+    let attacked_at = git(root, &["rev-parse", "--short=12", "HEAD"]);
+    std::fs::write(
+        root.join("src/auth/session.rs"),
+        "fn check() { verify() }\n",
+    )
+    .unwrap();
+    git(root, &["commit", "-q", "-am", "a fix"]);
+    let refused = mcp.refused(
+        "attack",
+        json!({ "surface": ["src/auth"], "run": first["run"], "verified": [{
+            "hypothesis": "h1", "result": "confirmed",
+            "evidence": "red: devflow-hole h1: forged cookie accepted" }] }),
+    );
+    assert!(refused.contains("HEAD moved"), "{refused}");
+    assert!(refused.contains(attacked_at.trim()), "{refused}");
+    assert!(!refused.contains("has no attack.json"), "{refused}");
+}
