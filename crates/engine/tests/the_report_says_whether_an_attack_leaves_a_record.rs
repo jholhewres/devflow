@@ -139,7 +139,19 @@ fn attacked(root: &std::path::Path) -> Value {
         lineage: None,
     })
     .expect("attacked");
-    let ran = |id: &str, result: &str| json!({ "hypothesis": id, "result": result, "evidence": format!("{result} in the session's run") });
+    // A confirmed run quotes the words its exploit said it fails with.
+    let ran = |id: &str, result: &str| {
+        let said = done.report["hypotheses"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|one| one["id"] == id)
+            .and_then(|one| one["exploit"]["fails_with"].as_str())
+            .filter(|_| result == "confirmed")
+            .map(|words| format!(": {words}"))
+            .unwrap_or_default();
+        json!({ "hypothesis": id, "result": result, "evidence": format!("{result} in the session's run{said}") })
+    };
     attack::verified(
         std::path::Path::new(&done.folder),
         &config,

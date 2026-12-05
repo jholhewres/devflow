@@ -195,7 +195,19 @@ fn a_chain_is_confirmed_only_by_its_own_exploits_run_never_by_its_steps() {
     let root = dir.path().canonicalize().expect("root");
     let (done, config) = attacked(&root);
     let folder = std::path::Path::new(&done.folder);
-    let ran = |id: &str, result: &str| json!({ "hypothesis": id, "result": result, "evidence": format!("{result} in the session's run") });
+    // A confirmed run quotes the words its exploit said it fails with.
+    let ran = |id: &str, result: &str| {
+        let said = done.report["hypotheses"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|one| one["id"] == id)
+            .and_then(|one| one["exploit"]["fails_with"].as_str())
+            .filter(|_| result == "confirmed")
+            .map(|words| format!(": {words}"))
+            .unwrap_or_default();
+        json!({ "hypothesis": id, "result": result, "evidence": format!("{result} in the session's run{said}") })
+    };
     // Both steps confirmed: the chain is still only tried, and the low
     // steps hold nothing.
     let steps = attack::verified(
