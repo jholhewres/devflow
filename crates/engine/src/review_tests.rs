@@ -2403,8 +2403,9 @@ fn a_reader_that_timed_out_is_asked_again() {
         evidence: None,
         env: &[],
         at: SystemTime::now(),
-        // Ten seconds after the consolidating pass's share.
-        budget: PASS + Duration::from_secs(10),
+        // After the consolidating pass's share, five seconds for the first
+        // try and all that one more try needs.
+        budget: PASS + Duration::from_secs(5) + LEAST_TRY + TO_END + RETRY_PAUSES[0],
         reach: &reach,
         redact: &no_redaction,
         personas: Personas::default(),
@@ -2534,13 +2535,24 @@ fn the_packet_names_only_the_overlays_someone_reads() {
 #[test]
 fn the_first_try_keeps_all_but_what_one_more_try_needs() {
     let long = Duration::from_secs(600);
-    assert_eq!(
-        first_try(long),
-        long - LEAST_TRY - LEAST_TRY / 2 - RETRY_PAUSES[0]
-    );
+    assert_eq!(first_try(long), long - LEAST_TRY - TO_END - RETRY_PAUSES[0]);
     assert!(first_try(long) > long * 3 / 4);
     let short = LEAST_TRY / 2;
     assert_eq!(first_try(short), short, "a short deadline is given whole");
     let tight = LEAST_TRY + LEAST_TRY / 8;
     assert_eq!(first_try(tight), LEAST_TRY, "never under the least try");
+}
+
+/// What the first try holds back beyond one more try leaves seconds to end
+/// the one that ran out, in a test too: a loaded machine stalls a process
+/// that long whether its reader is real or fake, and the try asked again
+/// would then never be made.
+#[test]
+fn the_first_try_leaves_seconds_to_end_it_on_a_busy_machine() {
+    let long = Duration::from_secs(600);
+    let to_end = long - first_try(long) - LEAST_TRY - RETRY_PAUSES[0];
+    assert!(
+        to_end >= Duration::from_secs(10),
+        "{to_end:?} to end a try that ran out"
+    );
 }
