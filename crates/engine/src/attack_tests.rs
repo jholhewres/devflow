@@ -691,6 +691,22 @@ fn a_declared_target_is_on_the_stack_however_it_is_written() {
     assert!(!on_stack(None, &declaring("http://web:8080")), "no stack");
 }
 
+/// A target is matched by its origin: the scheme's default port said or
+/// not, a path or none.
+#[test]
+fn a_declared_target_is_on_the_stack_by_its_origin() {
+    let declaring = |target: &str| json!({ "exploit": { "target": target } });
+    let web = ["http://web".to_owned()];
+    for said in ["http://web:80/api", "http://web/api?id=1", "http://WEB:80"] {
+        assert!(on_stack(Some(&web), &declaring(said)), "{said}");
+    }
+    for said in ["https://web", "http://web:8080/api", "http://api"] {
+        assert!(!on_stack(Some(&web), &declaring(said)), "{said}");
+    }
+    let api = ["http://api:8080".to_owned()];
+    assert!(on_stack(Some(&api), &declaring("http://api:8080/users/1")));
+}
+
 /// A later attacker's own hypotheses stay apart too: two of its own at one
 /// place are two, and one already merged with an earlier attacker's takes
 /// no other of the same attacker.

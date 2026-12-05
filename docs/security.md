@@ -1028,7 +1028,9 @@ the test's path as `$DEVFLOW_EXPLOIT`), and devflow runs each exploit itself
 in a throwaway worktree of HEAD, as your own user: in bwrap with a network
 namespace of its own, or in docker with no network and the image
 `stages.attack.image` names. With a stack, an exploit that names one of its
-targets joins only the stack's internal network. Each exploit gets a
+targets joins only the stack's internal network. A target is matched by its
+origin: `http://web:80/api` names the stack's `http://web`, never
+`http://web:8080`. Each exploit gets a
 worktree of its own, dropped whole after it ran. The checkout is out of
 reach there, only the throwaway copy is written, and time, CPU and memory
 are capped: docker caps the container's memory, CPUs and process count;

@@ -3221,11 +3221,18 @@ fn chains_named(hypotheses: &mut [Value], places: &[usize]) {
 /// Whether a hypothesis's exploit said it reaches one of the stack's
 /// targets: only then does it run on the stack's network.
 fn on_stack(targets: Option<&[String]>, one: &Value) -> bool {
-    // Said as the attacker writes it: any case, a trailing slash or not.
-    let plain = |target: &str| target.trim().trim_end_matches('/').to_ascii_lowercase();
-    let said = plain(&text(&one["exploit"], "target"));
+    // Compared by origin, the scheme's default port said or not and the path
+    // left out; one that reads as no target, as it is written, in any case.
+    let origin = |target: &str| {
+        let target = target.trim();
+        crate::security::target(target).map_or_else(
+            |_| target.trim_end_matches('/').to_ascii_lowercase(),
+            |read| read.origin(),
+        )
+    };
+    let said = origin(&text(&one["exploit"], "target"));
     targets.is_some_and(|targets| {
-        !said.is_empty() && targets.iter().any(|target| plain(target) == said)
+        !said.is_empty() && targets.iter().any(|target| origin(target) == said)
     })
 }
 
