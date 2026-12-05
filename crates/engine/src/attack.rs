@@ -2817,6 +2817,7 @@ pub fn followed_up(report: &Value) -> bool {
 /// hypotheses.
 pub fn settled(report: &mut Value, block_on: &[Severity]) {
     let retro = followed_up(report);
+    logging_held(report);
     estimates_apart(report);
     proven_before(report);
     refutations(report);
@@ -2860,6 +2861,29 @@ fn refutations(report: &mut Value) {
                 }
             }
         }
+    }
+}
+
+/// A refusal or a privileged action left unrecorded (class `logging`) is
+/// at most `medium` on its own, as [`ASK`] says, whatever its attacker
+/// said: only a chain it is a step of reaches further, at its own severity.
+fn logging_held(report: &mut Value) {
+    let carried = report["carried"].as_array_mut().map(std::mem::take);
+    let mut carried = carried.unwrap_or_default();
+    let own = report["hypotheses"].as_array_mut().into_iter().flatten();
+    for one in own.chain(carried.iter_mut()) {
+        if one["class"] != "logging" || chained(one) {
+            continue;
+        }
+        for key in ["severity", "estimated_severity"] {
+            let said = findings::severity_of(one[key].as_str().unwrap_or_default());
+            if let Some(held) = said.map(|said| said.max(Severity::Medium)) {
+                one[key] = json!(held.word());
+            }
+        }
+    }
+    if report["carried"].is_array() {
+        report["carried"] = json!(carried);
     }
 }
 

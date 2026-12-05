@@ -717,7 +717,8 @@ its name or declared type (`unchecked-upload`) is checked by its content
 and size and stored under a name of the project's own, outside what is
 served or run, and a refusal or a privileged action that leaves no record
 (`no-security-record`) writes who, what and when where the actor cannot
-change it. A class devflow does not
+change it. A `logging` hypothesis is held at `medium` at most, whatever its
+attacker said, unless it is a step of a chain. A class devflow does not
 name is said in the words of the class its attacker said it is nearest
 (`near`), else the report sends the reader to attack.json.
 

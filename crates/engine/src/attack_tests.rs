@@ -4814,3 +4814,35 @@ fn a_run_that_could_not_start_keeps_dockers_line_redacted_and_plain() {
     assert!(!reason.contains("sk-live-abcdef123456"), "{reason}");
     assert!(!reason.chars().any(char::is_control), "{reason:?}");
 }
+
+/// A refusal or privileged action left unrecorded (class `logging`) is at
+/// most `medium` on its own, as the ask says, whatever its attacker said,
+/// so a confirmed one holds nothing at the default `block_on`; its
+/// estimate too, once refuted. A chain that ends there keeps what it
+/// reaches, and any other class keeps its own severity.
+#[test]
+fn a_logging_hypothesis_on_its_own_is_held_at_medium_at_most() {
+    let one = |id: &str, class: &str, status: &str| {
+        json!({ "id": id, "title": format!("t {id}"), "class": class, "file": "a.go", "line": 1,
+            "severity": "high", "status": status, "reason": "r",
+            "verified": { "by": "sandbox", "result": status } })
+    };
+    let mut chain = one("h4", "logging", "confirmed");
+    chain["chain"] = json!(["h1", "h3"]);
+    let mut report = json!({ "hypotheses": [
+        one("h1", "logging", "confirmed"),
+        one("h2", "logging", "refuted"),
+        one("h3", "authz", "confirmed"),
+        chain,
+    ] });
+    let block_on = [Severity::Critical, Severity::High];
+    settled(&mut report, &block_on);
+    let list = &report["hypotheses"];
+    assert_eq!(list[0]["severity"], "medium", "{report:#}");
+    assert_eq!(list[1]["severity"], "info", "{report:#}");
+    assert_eq!(list[1]["estimated_severity"], "medium", "{report:#}");
+    assert_eq!(list[2]["severity"], "high", "{report:#}");
+    assert_eq!(list[3]["severity"], "high", "{report:#}");
+    let alone = json!({ "hypotheses": [list[0].clone()] });
+    assert_eq!(verdict(&alone, &block_on, false), "approve");
+}
