@@ -625,9 +625,10 @@ stays open, not counting again), how many places a control was said to stop
 were confirmed by a later run of the same work (`refuted_wrongly`; one a
 green run alone refuted is not counted), and `advice` to write a cause that
 comes back into the security reader's overlay. A work is an item, a
-surface whatever its head, or the ranges, which the attack runs again as
-siblings; a hole a proof shut and a later run confirmed again counts as
-its cause coming back. A session's or a sandbox's run of an exploit
+surface whatever its head, or the ranges, all of them one work (the
+attack runs a range's holes again in a later range of its line, and the
+ledger keeps no head to tell two lines apart); a hole a proof shut and a
+later run confirmed again counts as its cause coming back. A session's or a sandbox's run of an exploit
 says when it was recorded (`verified.when`, `ran.when`; the first, while
 its result stands), and a proof made again keeps when its hole was first
 shown shut (`proof.shut_at`).

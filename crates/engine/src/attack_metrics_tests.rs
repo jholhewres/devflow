@@ -671,6 +671,34 @@ fn a_hole_confirmed_again_in_a_later_run_of_its_work_is_no_cause_coming_back() {
         json!([{ "cause": "missing-ownership-check", "times": 3 }]),
         "{said:#}"
     );
+    // A hole first confirmed with no cause devflow names counts the one it
+    // is given when run again.
+    let named_later = vec![
+        line(
+            "card_7",
+            "20261101T000000Z",
+            json!([hole("k7", "a hand-made word")]),
+            json!([]),
+        ),
+        line(
+            "card_7",
+            "20261102T000000Z",
+            json!([hole("k7", "unverified-peer")]),
+            json!([]),
+        ),
+        line(
+            "card_8",
+            "20261103T000000Z",
+            json!([hole("k8", "unverified-peer")]),
+            json!([]),
+        ),
+    ];
+    let said = project(&named_later, AttackRun::Sensitive);
+    assert_eq!(
+        said["causes_again"],
+        json!([{ "cause": "unverified-peer", "times": 2 }]),
+        "{said:#}"
+    );
 }
 
 /// A hole proven again after the proof that shut it keeps when it was

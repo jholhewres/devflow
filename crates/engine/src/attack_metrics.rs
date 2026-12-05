@@ -374,10 +374,15 @@ fn causes_again(runs: &[Value]) -> Vec<(&'static str, usize)> {
                 .as_str()
                 .is_some_and(|at| crate::runs::seconds_of(at).is_some());
             *open.entry(key).or_default() |= !proven;
-            let cause = hole["cause"]
+            // A hole is had once it has a cause devflow names: one given
+            // its cause only when run again counts it then.
+            let Some(cause) = hole["cause"]
                 .as_str()
-                .and_then(crate::attack_report::cause_of);
-            if let (true, Some(cause)) = (had.insert((line.work, key)), cause) {
+                .and_then(crate::attack_report::cause_of)
+            else {
+                continue;
+            };
+            if had.insert((line.work, key)) {
                 causes.insert(cause);
             }
         }
