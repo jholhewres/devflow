@@ -55,7 +55,8 @@ const BLOCK_ON: [Severity; 2] = [Severity::Critical, Severity::High];
 fn a_manifest_in_cloudflares_shape_reads_and_a_broken_one_is_refused() {
     let case = added();
     assert_eq!(case.group, "open");
-    assert_eq!(case.remove_paths, ["src/open.ts"]);
+    assert_eq!(case.base.remove_paths, ["src/open.ts"]);
+    assert_eq!(case.base.commits(), ["b1"]);
     assert!(case.vulnerable());
     assert!(!benign().vulnerable());
     let mut no_truth = manifest("x", "x", "intro", "dev", "go");
@@ -265,4 +266,50 @@ fn a_local_case_is_its_base_then_its_head_with_removed_paths_gone() {
         "fn a() { b() }\n"
     );
     assert_eq!(git_out(&repo, &["status", "--porcelain"]).unwrap(), "");
+}
+
+#[test]
+fn a_side_overlays_paths_from_another_commit_and_removes_paths() {
+    let dir = tempfile::tempdir().expect("dir");
+    let repo = dir.path();
+    git(repo, &["init", "-q", "--initial-branch=main"]).unwrap();
+    write(&repo.join("http.js"), "fixed\n").unwrap();
+    write(&repo.join("gone.js"), "only at the fix\n").unwrap();
+    git(repo, &["add", "-A"]).unwrap();
+    git(repo, &["commit", "-q", "-m", "fix"]).unwrap();
+    let fix = git_out(repo, &["rev-parse", "HEAD"]).unwrap();
+    write(&repo.join("http.js"), "vulnerable\n").unwrap();
+    std::fs::remove_file(repo.join("gone.js")).unwrap();
+    write(&repo.join("other.js"), "other\n").unwrap();
+    git(repo, &["add", "-A"]).unwrap();
+    git(repo, &["commit", "-q", "-m", "later"]).unwrap();
+    let later = git_out(repo, &["rev-parse", "HEAD"]).unwrap();
+    // The later tree, with http.js as the fix has it, a path the fix lacks
+    // taken out, and other.js removed.
+    let side = Tree {
+        commit: later.clone(),
+        overlay_from: Some(fix.clone()),
+        overlay_paths: vec!["http.js".to_owned(), "other.js".to_owned()],
+        remove_paths: Vec::new(),
+    };
+    let tree = tree_at(repo, &side).expect("a tree");
+    assert_eq!(
+        git_out(repo, &["show", &format!("{tree}:http.js")]).unwrap(),
+        "fixed"
+    );
+    assert!(
+        git_out(repo, &["show", &format!("{tree}:other.js")]).is_err(),
+        "not at the fix: gone"
+    );
+    let removed = Tree {
+        commit: later,
+        remove_paths: vec!["http.js".to_owned()],
+        ..Tree::default()
+    };
+    let tree = tree_at(repo, &removed).expect("a tree");
+    assert_eq!(
+        git_out(repo, &["ls-tree", "--name-only", &tree]).unwrap(),
+        "other.js"
+    );
+    assert_eq!(side.commits(), [side.commit.as_str(), fix.as_str()]);
 }

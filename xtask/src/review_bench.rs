@@ -70,10 +70,8 @@ pub struct Case {
     pub language: String,
     pub kind: String,
     pub split: String,
-    pub base: String,
-    pub head: String,
-    /// Paths taken out of the base, for an `added` case.
-    pub remove_paths: Vec<String>,
+    pub base: Tree,
+    pub head: Tree,
     /// The acceptance criteria the review is given, for a case on the spec.
     pub criteria: Vec<String>,
     pub truth: Option<Value>,
@@ -84,6 +82,47 @@ impl Case {
     /// Whether a blocking finding must name the weakness.
     pub fn vulnerable(&self) -> bool {
         VULNERABLE.contains(&self.kind.as_str())
+    }
+}
+
+/// One side of a case, as Cloudflare's bench says it: the tree of
+/// `commit`, each of `overlay_paths` as it is at `overlay_from` (or gone,
+/// where it is not there), and `remove_paths` taken out.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Tree {
+    pub commit: String,
+    pub overlay_from: Option<String>,
+    pub overlay_paths: Vec<String>,
+    pub remove_paths: Vec<String>,
+}
+
+impl Tree {
+    fn of(side: &Value) -> Tree {
+        let texts = |value: &Value| -> Vec<String> {
+            value
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        };
+        Tree {
+            commit: side["commit"].as_str().unwrap_or_default().to_owned(),
+            overlay_from: side["overlay_from"]
+                .as_str()
+                .filter(|from| !from.is_empty())
+                .map(str::to_owned),
+            overlay_paths: texts(&side["overlay_paths"]),
+            remove_paths: texts(&side["remove_paths"]),
+        }
+    }
+
+    /// The commits this side needs fetched.
+    pub fn commits(&self) -> Vec<&str> {
+        std::iter::once(self.commit.as_str())
+            .chain(self.overlay_from.as_deref())
+            .collect()
     }
 }
 
@@ -121,18 +160,11 @@ pub fn case_of(manifest: &Value) -> Result<Case, String> {
     if VULNERABLE.contains(&kind.as_str()) && truth.is_none() {
         return refused("a vulnerable kind needs its truth");
     }
-    let (base, head) = (
-        manifest["base"]["commit"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned(),
-        manifest["head"]["commit"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned(),
-    );
+    let (base, head) = (Tree::of(&manifest["base"]), Tree::of(&manifest["head"]));
     let repo = text("repo");
-    if repo != "local" && (base.is_empty() || head.is_empty() || repo.split('/').count() != 2) {
+    if repo != "local"
+        && (base.commit.is_empty() || head.commit.is_empty() || repo.split('/').count() != 2)
+    {
         return refused("it needs repo as owner/name and both commits");
     }
     Ok(Case {
@@ -147,7 +179,6 @@ pub fn case_of(manifest: &Value) -> Result<Case, String> {
         split,
         base,
         head,
-        remove_paths: list(&manifest["base"]["remove_paths"]),
         criteria: list(&manifest["criteria"]),
         truth,
         flags: list(&manifest["flags"]),
@@ -674,6 +705,8 @@ fn reviewed(
         .and_then(|()| person(&work.join("config/devflow"), arm))
         .and_then(|()| review_over_mcp(devflow, &work, case));
     let ms = started.elapsed().as_millis() as u64;
+    // The case's checkout and caches are large, and graded: gone.
+    let _ = std::fs::remove_dir_all(&work);
     match ran {
         Ok((answer, findings)) => {
             let grade = graded(case, &answer, &findings, block_on);
@@ -737,6 +770,17 @@ pub fn checked_out(bench: &Path, case: &Case, repo: &Path, mirrors: &Path) -> Re
             let scratch = repo.with_file_name(format!("tree-{side}"));
             let _ = std::fs::remove_dir_all(&scratch);
             copy_tree(&trees.join(side), &scratch)?;
+            let removed = match side {
+                "base" => &case.base.remove_paths,
+                _ => &case.head.remove_paths,
+            };
+            for path in removed {
+                if path.split('/').any(|part| part == ".." || part.is_empty()) {
+                    return Err(format!("{path} leads out of the case"));
+                }
+                let gone = scratch.join(path);
+                let _ = std::fs::remove_file(&gone).or_else(|_| std::fs::remove_dir_all(&gone));
+            }
             let index = git_dir.join(format!("bench-index-{side}"));
             let in_tree = |args: &[&str]| -> Result<String, String> {
                 let ran = Command::new("git")
@@ -763,7 +807,9 @@ pub fn checked_out(bench: &Path, case: &Case, repo: &Path, mirrors: &Path) -> Re
     } else {
         let url = format!("https://github.com/{}.git", case.repo);
         let mirror = mirrors.join(format!("{}.git", case.repo.replace('/', "__")));
-        for commit in [&case.base, &case.head] {
+        let mut commits = case.base.commits();
+        commits.extend(case.head.commits());
+        for commit in commits {
             mirrored(&mirror, &url, commit)?;
             let kept = format!("refs/bench/{commit}");
             git_out(
@@ -777,19 +823,9 @@ pub fn checked_out(bench: &Path, case: &Case, repo: &Path, mirrors: &Path) -> Re
                 ],
             )?;
         }
-        (
-            format!("{}^{{tree}}", case.base),
-            format!("{}^{{tree}}", case.head),
-        )
+        (tree_at(repo, &case.base)?, tree_at(repo, &case.head)?)
     };
-    git_out(repo, &["read-tree", &base_tree])?;
-    if !case.remove_paths.is_empty() {
-        let mut args = vec!["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--"];
-        args.extend(case.remove_paths.iter().map(String::as_str));
-        git_out(repo, &args)?;
-    }
-    let tree = git_out(repo, &["write-tree"])?;
-    let base = git_out(repo, &["commit-tree", &tree, "-m", "base"])?;
+    let base = git_out(repo, &["commit-tree", &base_tree, "-m", "base"])?;
     let head = git_out(
         repo,
         &["commit-tree", &head_tree, "-p", &base, "-m", "head"],
@@ -798,6 +834,55 @@ pub fn checked_out(bench: &Path, case: &Case, repo: &Path, mirrors: &Path) -> Re
     git_out(repo, &["checkout", "-q", "-f", "main"])?;
     git_out(repo, &["clean", "-q", "-fdx"])?;
     Ok(())
+}
+
+/// The tree `side` names, built in a scratch index of `repo`.
+fn tree_at(repo: &Path, side: &Tree) -> Result<String, String> {
+    let index = repo.join(".git/bench-index");
+    let _ = std::fs::remove_file(&index);
+    let in_index = |args: &[&str]| -> Result<String, String> {
+        let ran = Command::new("git")
+            .args(args)
+            .current_dir(repo)
+            .env("GIT_INDEX_FILE", &index)
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .output()
+            .map_err(|e| format!("git: {e}"))?;
+        match ran.status.success() {
+            true => Ok(String::from_utf8_lossy(&ran.stdout).trim().to_owned()),
+            false => Err(format!("git {}: {}", args.join(" "), said(&ran))),
+        }
+    };
+    in_index(&["read-tree", &side.commit])?;
+    if let Some(from) = &side.overlay_from {
+        for path in &side.overlay_paths {
+            let there = in_index(&["ls-tree", from, "--", path])?;
+            let said: Vec<&str> = there
+                .split_once('\t')
+                .map(|(said, _)| said.split_whitespace().collect())
+                .unwrap_or_default();
+            match said.as_slice() {
+                [mode, "blob", sha] => {
+                    in_index(&[
+                        "update-index",
+                        "--add",
+                        "--cacheinfo",
+                        &format!("{mode},{sha},{path}"),
+                    ])?;
+                }
+                _ => {
+                    in_index(&["update-index", "--force-remove", "--", path])?;
+                }
+            }
+        }
+    }
+    if !side.remove_paths.is_empty() {
+        let mut args = vec!["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--"];
+        args.extend(side.remove_paths.iter().map(String::as_str));
+        in_index(&args)?;
+    }
+    in_index(&["write-tree"])
 }
 
 /// `commit` kept in `mirror`, a bare repository of the case's own, under
