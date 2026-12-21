@@ -981,7 +981,11 @@ review finding had no `class`, so floors could not reach it; a step of a chain
 must keep its own severity, or low steps block on their own; "deserialization
 reaching code is critical" is not something code can decide, so its floor is
 high; and `prove` does not yet run the control (0.10.0). A session's own run
-of an exploit still confirms without a control.
+of an exploit still confirms without a control. The proposal's "verbatim
+evidence checked at the cited lines", applied strictly, dropped real
+findings: readers quote context and other files, and the bench's found fell
+from 15 to 4 of 20. A finding is now held back only when nothing it quotes is
+found at HEAD.
 
 **Phase 2: the review bench.** `cargo xtask review-bench` reviews 84 cases
 (80 from cloudflare/security-audit-skill's bench, MIT, in devflow's
@@ -990,7 +994,9 @@ arms, and grades found, missed, wrong blocks, tokens and time per split.
 Tests: 10 unit tests, none calling a model. What the proposal got wrong: the
 place of a finding is judged in code; a model judge of the mechanism waits;
 and phase 1's checks have no switch, so `baseline` is the same arm run by
-devflow 0.8.0. Numbers: [measurements](measurements/2026-12-review-bench.md).
+devflow 0.8.0. On the 44 dev cases, 0.8.0 found 15 of 20 and blocked 4 of 24
+clean changes; 0.9.0 finds 14 and blocks 2, with fewer tokens:
+[measurements](measurements/2026-12-review-bench.md).
 
 ## Release
 
