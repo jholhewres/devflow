@@ -293,6 +293,36 @@ devflow config set security.targets '["http://localhost:8080"]'
 - Publish anything: hypotheses, reports and issue drafts stay in the run's
   files until the person acts.
 
+### On its own, with no devflow.yaml
+
+A range (`attack` with `base` and `head`, `devflow attack --range A..B`) or
+a surface (`surface`, `devflow attack --surface <path>...`) needs none of
+the flow: no devflow.yaml, no switch, no brief, plan, work item or gate.
+Where devflow is not on in the project (it has no devflow.yaml, or one the
+person never switched on, or one that says `enabled: false`), such an
+attack asks nothing and runs on its own:
+
+- on the person's own layer over the defaults
+  (`$XDG_CONFIG_HOME/devflow/devflow.yaml`), never on the project's file: a
+  devflow.yaml the person has not switched on is somebody else's until they
+  do, and its exploit command, image and sandbox choice are not read;
+- with the exploit test command and the docker image devflow detects from
+  the project's runner, where the person's layer names none. With no runner
+  devflow knows, or no sandbox here, the exploits wait for the session, as
+  always;
+- with no target in force: a target is the project's to list and the
+  person's to confirm;
+- writing nothing in the repository. The run and its exploits are in the
+  vault, its numbers in devflow's cache beside it, and no consent is kept.
+  `devflow status --attack` counts the project's own ledger, so it says
+  nothing of these runs.
+
+The answer says so in `on_its_own`. A devflow.yaml that does not read is
+said, never passed over. An item's attack still wants devflow switched on,
+and asks as above. Where devflow is on, a range and a surface run as the
+project's file says, and ask what it lacks. A review without an item runs
+the same way: `review` with `pr`, `base` and `head`, or `path`.
+
 ## A retro of code in production
 
 A range already merged can be reviewed for security alone: `review` with
@@ -305,8 +335,8 @@ medium or worse defect carries `impact`, the read-only query that shows what
 it touched since the deploy.
 
 An attack on a range (`attack` with `base` and `head`, no item) keeps its run
-and exploits in the same vault, and its spend counts against the project's
-month like any other. `devflow attack <range> --promote <hypothesis> --run
+and exploits in the same vault, and its numbers go to the project's ledger
+like any other. `devflow attack <range> --promote <hypothesis> --run
 <run>` copies one exploit into the repository at its own path once its fix
 lands, refusing a path that leads out of it (before 0.7.0 it was
 `devflow attack promote <range> <hypothesis>`). devflow refuses a vault that

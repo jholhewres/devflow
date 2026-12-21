@@ -145,8 +145,8 @@ fn headless(
     let server = server::Server::new(root);
     let project = project::Project::at(root);
     let state = project.read();
-    let block_on = match flow::config_for(&project, &state, &server.consent, "attack") {
-        Ok(config) => config.review.block_on.clone(),
+    let block_on = match flow::attack::config_without_item(&project, &state, &server.consent) {
+        Ok(config) => config.review.block_on,
         Err(why) => return could_not(why),
     };
     let said = match flow::attack::attack(&server, asked) {

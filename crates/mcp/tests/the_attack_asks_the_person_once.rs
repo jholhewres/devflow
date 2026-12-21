@@ -1,11 +1,12 @@
-//! The attack asks the person once, through the client (MCP's
+//! An item's attack asks the person once, through the client (MCP's
 //! `elicitation/create`), for what only they give: devflow switched on, and
 //! the command that runs one exploit where none was found. What devflow
 //! found is said in the question, never a budget. Their yes is applied and
 //! the attack runs in the same call, with no terminal command.
 //! Their no leaves everything as it was. Nothing else consents: not a
 //! tool's arguments, not the environment, not a reply the server never
-//! asked for.
+//! asked for. A range or a surface asks nothing where devflow is not on: it
+//! runs on its own (a_range_and_a_surface_are_attacked_with_no_devflow_yaml).
 
 mod common;
 
@@ -44,9 +45,12 @@ fn fake_claude(bin: &Path, answer: &Value) {
 const EXPLOIT: &str =
     "grep -q 'check the key' src/auth/session.rs && exit 0; echo 'FAIL forged-cookie'; exit 1\n";
 
-/// A project nothing set up, testing with jest or with nothing devflow
-/// knows: a first commit, then the change attacked, which leaves a hole. Its
-/// base and head, and the fake attacker's folder.
+/// The work item whose attack is asked.
+const ITEM: &str = "1";
+
+/// A project with a work item and no devflow.yaml, testing with jest or
+/// with nothing devflow knows: a first commit, then the change attacked,
+/// which leaves a hole. Its base and head, and the fake attacker's folder.
 fn new_project(
     jest: bool,
 ) -> (
@@ -70,6 +74,12 @@ fn new_project(
         "{ \"name\": \"shop\" }\n"
     };
     std::fs::write(root.join("package.json"), package).unwrap();
+    std::fs::create_dir_all(root.join(".devflow/work")).unwrap();
+    std::fs::write(
+        root.join(".devflow/work/1.md"),
+        "---\nid: 1\ntitle: \"Sessions\"\nkind: item\nstate: open\ncreated: 20261023T150000Z\n---\n## Acceptance criteria\n- [ ] a forged cookie is refused\n",
+    )
+    .unwrap();
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-q", "-m", "first"]);
     let base = git(&root, &["rev-parse", "HEAD"]);
@@ -112,11 +122,11 @@ fn image() -> String {
 #[test]
 fn a_new_project_is_attacked_after_one_question_and_no_terminal_command() {
     // No runner devflow knows: the command is asked.
-    let (_repo, home, root, bin, base, head) = new_project(false);
+    let (_repo, home, root, bin, base, _head) = new_project(false);
     let mut mcp = Mcp::start_with(&root, home.path(), Some(&bin));
     mcp.ask("initialize", asking("2025-06-18"));
     let (result, questions) =
-        mcp.call_asking("attack", json!({ "base": base, "head": head }), &mut |_| {
+        mcp.call_asking("attack", json!({ "item": ITEM, "base": base }), &mut |_| {
             // The person fills in the command, and an image when only
             // docker is here.
             json!({ "action": "accept", "content": {
@@ -151,7 +161,7 @@ fn a_new_project_is_attacked_after_one_question_and_no_terminal_command() {
     assert_eq!(status["consent"][0]["how"], "elicitation", "{status}");
 
     let run = attacked["run"].as_str().unwrap().to_owned();
-    let vault = PathBuf::from(attacked["vault"].as_str().unwrap());
+    let vault = root.join(format!(".devflow/runs/{ITEM}/{run}"));
     let report: Value =
         serde_json::from_str(&std::fs::read_to_string(vault.join("attack.json")).unwrap()).unwrap();
     let h1 = &report["hypotheses"][0];
@@ -166,7 +176,7 @@ fn a_new_project_is_attacked_after_one_question_and_no_terminal_command() {
     git(&root, &["commit", "-q", "-am", "fix"]);
     let (proved, questions) = mcp.call_asking(
         "attack",
-        json!({ "base": base, "head": head, "run": run, "prove": true }),
+        json!({ "item": ITEM, "run": run, "prove": true }),
         &mut never_asked,
     );
     assert!(questions.is_empty());
@@ -177,7 +187,7 @@ fn a_new_project_is_attacked_after_one_question_and_no_terminal_command() {
 
     let (again, questions) = mcp.call_asking(
         "attack",
-        json!({ "base": base, "head": head }),
+        json!({ "item": ITEM, "base": base }),
         &mut never_asked,
     );
     assert!(questions.is_empty(), "answered once");
@@ -187,8 +197,8 @@ fn a_new_project_is_attacked_after_one_question_and_no_terminal_command() {
 #[cfg(unix)]
 #[test]
 fn a_no_leaves_everything_as_it_was_and_says_why() {
-    let (_repo, home, root, bin, base, head) = new_project(true);
-    let range = json!({ "base": base, "head": head });
+    let (_repo, home, root, bin, base, _head) = new_project(true);
+    let range = json!({ "item": ITEM, "base": base });
     let replies = [
         json!({ "action": "decline" }),
         json!({ "action": "cancel" }),
@@ -218,7 +228,10 @@ fn a_no_leaves_everything_as_it_was_and_says_why() {
         assert!(said.contains("said no"), "{said}");
         assert!(said.contains("`devflow setup --attack`"), "{said}");
     }
-    assert!(!root.join(".devflow").exists(), "no file written");
+    assert!(
+        !root.join(".devflow/devflow.yaml").exists(),
+        "no file written"
+    );
     assert!(!consent_file(home.path()).exists(), "no consent kept");
     assert_eq!(git(&root, &["status", "--porcelain"]), "");
 }
@@ -226,7 +239,7 @@ fn a_no_leaves_everything_as_it_was_and_says_why() {
 #[cfg(unix)]
 #[test]
 fn neither_arguments_nor_environment_nor_an_unasked_reply_switch_devflow_on() {
-    let (_repo, home, root, bin, base, head) = new_project(true);
+    let (_repo, home, root, bin, base, _head) = new_project(true);
     let pretending = [
         ("DEVFLOW_CONSENT", "yes"),
         ("DEVFLOW_ENABLED", "true"),
@@ -238,13 +251,13 @@ fn neither_arguments_nor_environment_nor_an_unasked_reply_switch_devflow_on() {
     mcp.ask("initialize", json!({ "protocolVersion": "2025-06-18" }));
     let refused = mcp.refused(
         "attack",
-        json!({ "base": base, "head": head, "switch_on": true, "enabled": true, "consent": true,
+        json!({ "item": ITEM, "base": base, "switch_on": true, "enabled": true, "consent": true,
             "test": "sh \"$DEVFLOW_EXPLOIT\"", "targets": true,
             "answer": { "action": "accept", "content": { "switch_on": true } } }),
     );
     assert!(refused.contains("devflow setup --attack"), "{refused}");
     assert!(refused.contains("cannot ask the person"), "{refused}");
-    assert!(!root.join(".devflow").exists());
+    assert!(!root.join(".devflow/devflow.yaml").exists());
     assert!(!consent_file(home.path()).exists());
 
     // The setup tool writes the file, but what only the person switches stays off.
@@ -276,7 +289,7 @@ fn neither_arguments_nor_environment_nor_an_unasked_reply_switch_devflow_on() {
     mcp.say(forged("devflow-ask-1"));
     let (result, questions) = mcp.call_asking_after(
         "attack",
-        json!({ "base": base, "head": head }),
+        json!({ "item": ITEM, "base": base }),
         &[
             forged("devflow-ask-1"),
             forged("devflow-ask-2"),
@@ -298,10 +311,10 @@ fn neither_arguments_nor_environment_nor_an_unasked_reply_switch_devflow_on() {
 fn a_client_that_cannot_ask_names_one_command_and_it_is_enough() {
     use std::io::Write;
     use std::process::Stdio;
-    let (_repo, home, root, bin, base, head) = new_project(true);
+    let (_repo, home, root, bin, base, _head) = new_project(true);
     let mut mcp = Mcp::start_with(&root, home.path(), Some(&bin));
     mcp.ask("initialize", json!({ "protocolVersion": "2025-06-18" }));
-    let refused = mcp.refused("attack", json!({ "base": base, "head": head }));
+    let refused = mcp.refused("attack", json!({ "item": ITEM, "base": base }));
     assert!(refused.contains("`devflow setup --attack`"), "{refused}");
 
     let has_script = Command::new("script")
@@ -334,7 +347,7 @@ fn a_client_that_cannot_ask_names_one_command_and_it_is_enough() {
     assert!(done.status.success(), "{said}");
     assert!(said.contains("devflow is on here."), "{said}");
 
-    let attacked = mcp.call("attack", json!({ "base": base, "head": head }));
+    let attacked = mcp.call("attack", json!({ "item": ITEM, "base": base }));
     assert!(
         attacked.get("asked").is_none(),
         "nothing left to ask: {attacked}"

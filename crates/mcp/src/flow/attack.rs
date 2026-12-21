@@ -55,8 +55,99 @@ fn held_in_lineage<'a>(
     devflow_engine::lineage::held(&lineage.home, item, folder).map(|()| lineage)
 }
 
+/// What an attack that ran on its own says of how it ran.
+pub const ON_ITS_OWN: &str = "devflow is not on in this project: the attack ran on your own layer and the exploit command devflow detected, with no target in force, and wrote nothing in the repository. `devflow setup --attack` on a terminal sets its command, sandbox and targets.";
+
+/// Whether a call names no work item: a surface, or a range by its `head`.
+pub fn without_item(params: &Value) -> bool {
+    params.get("surface").is_some_and(|said| !said.is_null())
+        || (item_of(params).is_none() && super::text(params, "head").is_some())
+}
+
+/// Whether an attack with no item runs on its own here: on the person's
+/// layer and what devflow detects, asking nothing and writing nothing in
+/// the repository. So where the project has no devflow.yaml, or one the
+/// person has not switched on, whose commands are then not theirs yet. A
+/// file that does not read is said, never passed over.
+pub fn runs_on_its_own(state: &devflow_engine::State, switched_on: bool) -> Result<bool, String> {
+    match state {
+        devflow_engine::State::Invalid(..) => {
+            Err("devflow.yaml does not read: `status` says why.".to_owned())
+        }
+        state => Ok(super::offered(state, switched_on) == super::Offered::Setup),
+    }
+}
+
+/// What an attack on its own runs on: the person's layer over the defaults,
+/// with the command that runs one exploit, and its image, as devflow detects
+/// them where the person's layer names none. No target is in force: one is
+/// the project's to list and the person's to confirm.
+pub fn own_config(project: &Project) -> Result<Config, String> {
+    let mut config = devflow_engine::layers::personal_only(&project::home())
+        .map_err(|invalid| invalid.to_string())?;
+    let root = project.root.as_path();
+    let attack = &mut config.stages.attack;
+    if attack.test.is_none() {
+        let detected = devflow_engine::detect::detected(root, super::setup::machine(root));
+        if let Some(found) = devflow_engine::detect::exploit_test_at(root, &detected) {
+            attack.test = Some(found.command);
+            attack.image.get_or_insert(found.image);
+        }
+    }
+    config.security.targets.clear();
+    Ok(config)
+}
+
+/// The configuration an attack with no item runs on: its own where devflow
+/// is not on here, else the project's with its attack stage on.
+pub fn config_without_item(
+    project: &Project,
+    state: &devflow_engine::State,
+    consent: &crate::consent::Consent,
+) -> Result<Config, String> {
+    if runs_on_its_own(
+        state,
+        consent.made(&project.root, devflow_engine::Ask::Enable),
+    )? {
+        return own_config(project);
+    }
+    super::config_for(project, state, consent, "attack").cloned()
+}
+
+/// Where an attack with no item keeps its numbers: the project's ledger,
+/// or devflow's cache where devflow is not on here, so a repository with no
+/// devflow folder is left as it was.
+fn ledger_of(project: &Project, consent: &crate::consent::Consent) -> std::path::PathBuf {
+    let on_its_own = runs_on_its_own(
+        &project.read(),
+        consent.made(&project.root, devflow_engine::Ask::Enable),
+    )
+    .unwrap_or(false);
+    if on_its_own {
+        project.cache().join("ledger")
+    } else {
+        project.runs().home
+    }
+}
+
 pub fn attack(server: &Server, params: Value) -> Result<Value, String> {
     let project = server.project();
+    if without_item(&params) {
+        let state = project.read();
+        let switched_on = server
+            .consent
+            .made(&project.root, devflow_engine::Ask::Enable);
+        if runs_on_its_own(&state, switched_on)? {
+            let config = own_config(&project)?;
+            let mut answer = if params.get("surface").is_some_and(|said| !said.is_null()) {
+                on_surface(server, &project, &config, &params, &super::review::reach)
+            } else {
+                on_range(server, &project, &config, &params, &super::review::reach)
+            }?;
+            answer["on_its_own"] = json!(ON_ITS_OWN);
+            return Ok(answer);
+        }
+    }
     // What only the person gives is asked of them, never read from `params`.
     let launching = super::text(&params, "run").is_none();
     let asked = crate::ready::before_attack(server, &project, launching)?;
@@ -64,7 +155,7 @@ pub fn attack(server: &Server, params: Value) -> Result<Value, String> {
     let config = super::config_for(&project, &state, &server.consent, "attack")?;
     let mut answer = if params.get("surface").is_some_and(|said| !said.is_null()) {
         on_surface(server, &project, config, &params, &super::review::reach)
-    } else if item_of(&params).is_none() && super::text(&params, "head").is_some() {
+    } else if without_item(&params) {
         on_range(server, &project, config, &params, &super::review::reach)
     } else {
         on_item(server, &project, config, &params, &super::review::reach)
@@ -108,7 +199,7 @@ pub fn on_range(
     );
     let home = devflow_engine::vault::home(&project.cache(), root)?;
     let runs = devflow_engine::vault::runs(home, root);
-    let ledger = project.runs().home;
+    let ledger = ledger_of(project, &server.consent);
     if let Some(run) = super::text(params, "run") {
         return range_run(
             server,
@@ -201,7 +292,7 @@ pub fn on_surface(
     let label = surface::label(&paths, &head);
     let home = devflow_engine::vault::home(&project.cache(), root)?;
     let runs = devflow_engine::vault::runs(home, root);
-    let ledger = project.runs().home;
+    let ledger = ledger_of(project, &server.consent);
     if let Some(run) = super::text(params, "run") {
         if verified_of(params)?.is_empty() {
             return Err("with `run`, send `verified`: what each exploit run showed".to_owned());
@@ -747,7 +838,59 @@ pub fn after_review(
 
 #[cfg(test)]
 mod tests {
-    use super::in_force;
+    use super::{in_force, runs_on_its_own, without_item};
+    use devflow_engine::config::{Config, Invalid};
+    use devflow_engine::State;
+    use serde_json::json;
+
+    #[test]
+    fn a_range_or_a_surface_runs_on_its_own_only_where_devflow_is_not_on() {
+        let file = |enabled: bool| {
+            let config = Config {
+                enabled,
+                ..Config::default()
+            };
+            State::Valid(String::new(), Box::new(config))
+        };
+        assert_eq!(runs_on_its_own(&State::Missing, false), Ok(true));
+        // A switch with no file left is no devflow here.
+        assert_eq!(runs_on_its_own(&State::Missing, true), Ok(true));
+        assert_eq!(
+            runs_on_its_own(&file(true), false),
+            Ok(true),
+            "never switched on"
+        );
+        assert_eq!(
+            runs_on_its_own(&file(false), true),
+            Ok(true),
+            "the file is off"
+        );
+        assert_eq!(
+            runs_on_its_own(&file(true), true),
+            Ok(false),
+            "devflow is on"
+        );
+        let unread = State::Invalid(
+            None,
+            Invalid {
+                line: Some(2),
+                field: "enabled".to_owned(),
+                message: "is true or false".to_owned(),
+            },
+        );
+        assert!(runs_on_its_own(&unread, false).is_err());
+        assert!(runs_on_its_own(&unread, true).is_err());
+    }
+
+    #[test]
+    fn only_a_surface_or_a_range_names_no_item() {
+        assert!(without_item(&json!({ "surface": ["src"] })));
+        assert!(without_item(&json!({ "base": "a", "head": "b" })));
+        assert!(!without_item(&json!({ "item": "1", "head": "b" })));
+        assert!(!without_item(&json!({ "card": "1" })));
+        assert!(!without_item(&json!({ "base": "a" })), "an item's own base");
+        assert!(!without_item(&json!({})));
+    }
 
     #[test]
     fn a_stack_changed_since_it_was_confirmed_is_not_in_force() {
