@@ -161,6 +161,23 @@ green is `refuted`, and each says so under `ran`. An exploit it could not
 run, or that went red another way, stays `tried`, with why under `ran`, and
 is yours.
 
+A red exploit confirms only beside its control (`exploit.control.test`): a
+test in the same file on the same path with a benign input, or its rightful
+owner, that passes at HEAD. devflow runs it after a red exploit, in the same
+tree; red too, or no control at all, leaves the hypothesis `tried`,
+`unproven: control`, since an exploit that fails for any input shows no hole.
+`stages.attack.control: off` confirms on red alone. A control, per runner:
+
+| Runner | The exploit | Its control, beside it |
+|---|---|---|
+| JUnit | `@Test void forgedCookie()` | `@Test void ownerCookie()` |
+| Vitest, Jest | `test("forged cookie", …)` | `test("owner cookie", …)` |
+| cargo | `#[test] fn forged_cookie()` | `#[test] fn owner_cookie()` |
+| Go | `func TestForgedCookie(t *testing.T)` | `func TestOwnerCookie(t *testing.T)` |
+
+The control asserts what the rightful request gets (`200`, the owner's
+data), never the hole's absence.
+
 For each hypothesis the answer still lists under `tried`:
 
 1. Copy its exploit from the run's `exploits/<id>/` to its `path` in the

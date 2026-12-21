@@ -24,6 +24,13 @@ Other reviewers cover the repo's standards and security. Stay on this axis.
 3. Read only. Run `git`, read files, run the tests; change no file.
 4. Every finding has **evidence**: the line quoted, the criterion quoted, or
    the command and its output.
+   Quote code verbatim, as HEAD has it, in backticks: devflow looks for the
+   quote within two lines of `line`, moves a finding to where its quote is
+   once, and a quote it cannot find holds nothing. Say `change`: what the
+   change did to the defect (`introduced`, `reopened`, `exposed` naming the
+   changed `file:line` that reaches it, or `pre_existing`, which is followed
+   up and holds nothing), and `confidence`: `high`, `medium` or `low`; a
+   `low` one is shown and never holds the item.
 5. Every `critical` and `high` finding has a **PoC**: the exact command, input
    or test that shows the problem, which you ran or which someone can run as
    written; for a criterion no test asserts, the change to the code that

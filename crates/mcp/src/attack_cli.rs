@@ -79,7 +79,16 @@ pub fn promoting(
         return failed(format!("{} does not read", at.display()));
     };
     let folder = at.parent().unwrap_or(&at);
-    match vault::promote(&project.root, folder, &report, hypothesis) {
+    // What a test should never need is shown first, and copied only after
+    // the person's yes on a terminal.
+    let ask = |found: &[String]| {
+        eprintln!("{hypothesis}'s exploit, before it is copied into the repository:");
+        for one in found {
+            eprintln!("  - {one}");
+        }
+        crate::cli::confirmed("Copy it into the repository anyway?")
+    };
+    match vault::promote_after(&project.root, folder, &report, hypothesis, &ask) {
         Ok(path) => {
             println!("{hypothesis}'s exploit copied to {path}");
             ExitCode::SUCCESS

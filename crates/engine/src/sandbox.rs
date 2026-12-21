@@ -290,7 +290,19 @@ const SHOWED: &str = "crates/engine/tests/the_attacker_answers_what_the_sandbox_
 
 /// Every test of devflow's own that returns early where no sandbox is, so
 /// `cargo xtask sandbox-check` names each; [`for_test`] refuses any other.
-pub const TESTS: [SandboxTest; 25] = [
+pub const TESTS: [SandboxTest; 28] = [
+    needs(
+        "crates/engine/tests/an_exploit_whose_control_also_fails_confirms_nothing.rs",
+        "a_hollow_exploit_whose_control_is_red_too_stays_tried",
+    ),
+    needs(
+        "crates/engine/tests/an_exploit_without_a_control_confirms_nothing.rs",
+        "red_with_no_control_stays_tried_unless_the_control_is_off",
+    ),
+    needs(
+        "crates/engine/tests/the_control_runs_only_after_a_red_exploit.rs",
+        "a_green_or_otherwise_red_exploit_never_runs_its_control",
+    ),
     needs(
         "crates/engine/src/sandbox_tests.rs",
         "sandbox::tests::an_exploit_runs_red_or_green_in_a_throwaway_worktree_and_reaches_no_network",

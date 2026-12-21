@@ -97,6 +97,16 @@ devflow config set stages.attack.feedback off   # no second turn, no hunt for va
 devflow config set stages.attack.bypass off     # a proven fix is not attacked again
 ```
 
+A red exploit confirms only when its control, a test in the same file on the
+same path with a benign input, passes beside it (`stages.attack.control:
+required`, the default since 0.9.0). Switching it off confirms on red alone,
+as before; a change that switches it off is held until the person confirms
+it ([security](security.md#a-change-cannot-loosen-its-own-review)):
+
+```sh
+devflow config set stages.attack.control off    # red alone confirms
+```
+
 ## Review scale
 
 `review.scale: true` sends a small diff (at most `small_lines` changed lines,

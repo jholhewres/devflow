@@ -38,6 +38,16 @@ finding across axes: a change can follow every rule and build the wrong thing.
    no file.
 5. Every finding has **evidence**: the line quoted, the criterion quoted, the
    written rule with its file, or the command and its output.
+   Quote code verbatim, as HEAD has it, in backticks: devflow looks for the
+   quote within two lines of `line`, moves a finding to where its quote is
+   once, and a quote it cannot find holds nothing. Say `change`: what the
+   change did to the defect (`introduced`, `reopened`, `exposed` naming the
+   changed `file:line` that reaches it, or `pre_existing`, which is followed
+   up and holds nothing), and `confidence`: `high`, `medium` or `low`; a
+   `low` one is shown and never holds the item.
+   A security finding says its `class` in devflow's words (`sqli`,
+   `traversal`, `ssrf`, `command-injection`, `authz`…): one whose exploit a
+   run confirms is never below its class's floor.
 6. Every `critical` and `high` finding has a **PoC**: the exact command, input
    or test that shows the problem, which you ran or which someone can run as
    written. Write a destructive PoC down instead of running it. A search

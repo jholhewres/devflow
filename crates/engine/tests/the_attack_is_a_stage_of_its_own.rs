@@ -590,7 +590,7 @@ fn in_the_sandbox_each_exploit_comes_back_confirmed_or_refuted() {
     };
     let image = sandbox.image.unwrap_or_default();
     let yaml = format!(
-        "version: 1\nstages:\n  attack: {{ run: sensitive, test: 'sh \"$DEVFLOW_EXPLOIT\"', image: '{image}' }}\n"
+        "version: 1\nstages:\n  attack: {{ run: sensitive, control: off, test: 'sh \"$DEVFLOW_EXPLOIT\"', image: '{image}' }}\n"
     );
     let report = attacked_with(two_exploits(), &yaml);
     let hypotheses = report["hypotheses"].as_array().expect("hypotheses");
@@ -617,7 +617,7 @@ fn in_the_sandbox_a_red_exploit_confirms_only_when_it_fails_as_it_said() {
     };
     let image = sandbox.image.unwrap_or_default();
     let yaml = format!(
-        "version: 1\nstages:\n  attack: {{ run: sensitive, test: 'sh \"$DEVFLOW_EXPLOIT\"', image: '{image}' }}\n"
+        "version: 1\nstages:\n  attack: {{ run: sensitive, control: off, test: 'sh \"$DEVFLOW_EXPLOIT\"', image: '{image}' }}\n"
     );
     let tried = |id: &str, line: u64, name: &str, code: &str| {
         json!({ "id": id, "title": format!("{name} is accepted"), "file": SENSITIVE, "line": line, "severity": "high",
@@ -713,7 +713,7 @@ fn proven_saying(
     std::fs::write(folder.join(attack::REPORT), report.to_string()).expect("report");
     let image = std::env::var(devflow_engine::sandbox::TEST_IMAGE).unwrap_or_default();
     let config = parsed(&format!(
-        "version: 1\nstages:\n  attack: {{ run: sensitive, test: 'sh \"$DEVFLOW_EXPLOIT\"', image: '{image}' }}\n"
+        "version: 1\nstages:\n  attack: {{ run: sensitive, control: off, test: 'sh \"$DEVFLOW_EXPLOIT\"', image: '{image}' }}\n"
     ));
     let scratch = dir.path().join("trees");
     let proved = attack::prove(&attack::Proving {

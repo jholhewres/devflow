@@ -483,7 +483,7 @@ fn in_the_sandbox_an_exploit_kept_red_comes_back_confirmed_with_nothing_written(
     tried["status"] = json!("tried");
     project.earlier(card, &project.first, &[(tried, JEST_RED)]);
     let yaml = format!(
-        "version: 1\nstages:\n  attack: {{ run: sensitive, test: 'sh \"$DEVFLOW_EXPLOIT\"', image: '{image}' }}\n"
+        "version: 1\nstages:\n  attack: {{ run: sensitive, control: off, test: 'sh \"$DEVFLOW_EXPLOIT\"', image: '{image}' }}\n"
     );
     // The attacker writes nothing new; what it says of the same hole stands
     // as the run again showed it.

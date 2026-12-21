@@ -48,6 +48,7 @@ pub struct Guarding {
     pub run: AttackRun,
     pub feedback: bool,
     pub bypass: bool,
+    pub control: bool,
     pub texts: Texts,
 }
 
@@ -65,6 +66,7 @@ impl Guarding {
             run: config.stages.attack.run,
             feedback: config.stages.attack.feeds_back(),
             bypass: config.stages.attack.bypasses(),
+            control: config.stages.attack.controls(),
             texts,
         }
     }
@@ -81,6 +83,7 @@ impl Guarding {
             "run": self.run,
             "feedback": self.feedback,
             "bypass": self.bypass,
+            "control": self.control,
             "overlays": self.texts.overlays,
             "rubrics": self.texts.rubrics,
             "threat_model": self.texts.threat_model,
@@ -255,6 +258,9 @@ pub fn weakens(base: &Guarding, head: &Guarding) -> Vec<String> {
     if base.bypass && !head.bypass {
         said.push("stages.attack.bypass was switched off".to_owned());
     }
+    if base.control && !head.control {
+        said.push("stages.attack.control was switched off".to_owned());
+    }
     files_loosened(&base.texts.overlays, &head.texts.overlays, &mut said);
     files_loosened(&base.texts.rubrics, &head.texts.rubrics, &mut said);
     if let Some((path, before)) = &base.texts.threat_model {
@@ -282,6 +288,7 @@ pub fn held_to(head: &Config, base: &Config, base_texts: &Texts, head_texts: &Te
     config.stages.attack.run = base.stages.attack.run;
     config.stages.attack.feedback = base.stages.attack.feedback;
     config.stages.attack.bypass = base.stages.attack.bypass;
+    config.stages.attack.control = base.stages.attack.control;
     let files = base_texts
         .overlays
         .iter()

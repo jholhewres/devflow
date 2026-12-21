@@ -165,7 +165,7 @@ fn sandboxed(more: &str) -> Option<String> {
         .image
         .unwrap_or_default();
     Some(format!(
-        "version: 1\nstages:\n  attack:\n    run: sensitive\n    model: large\n    test: 'sh \"$DEVFLOW_EXPLOIT\"'\n    image: '{image}'\n{more}"
+        "version: 1\nstages:\n  attack:\n    run: sensitive\n    control: off\n    model: large\n    test: 'sh \"$DEVFLOW_EXPLOIT\"'\n    image: '{image}'\n{more}"
     ))
 }
 
@@ -720,6 +720,8 @@ fn a_variant_confirmed_outside_the_diff_is_reported_under_its_hole_and_holds_not
     };
     let mut hole = tried("h1", FAILS_AS_SAID);
     hole["severity"] = json!("low");
+    // A class with no floor: low, the hole itself holds nothing.
+    hole["class"] = json!("xss");
     let ran = attacked(
         &[
             Turn::Answers(json!([hole])),
@@ -770,7 +772,7 @@ fn a_variant_confirmed_outside_the_diff_is_reported_under_its_hole_and_holds_not
         .expect("listed under its hole");
     assert!(
         listed.contains(&format!(
-            "- h1 authn at `{SENSITIVE}:1`: h2 at `{ELSEWHERE}:3`, confirmed, outside the diff.\n"
+            "- h1 xss at `{SENSITIVE}:1`: h2 at `{ELSEWHERE}:3`, confirmed, outside the diff.\n"
         )),
         "{md}"
     );
@@ -881,7 +883,8 @@ fn a_variant_of_another_attackers_hole_or_of_one_not_confirmed_is_dropped() {
 /// diff hold the item as any hypothesis does.
 #[test]
 fn a_confirmed_variant_outside_the_diff_does_not_hold_the_item_at_the_gate() {
-    let hole = json!({ "id": "h1", "status": "confirmed", "severity": "low", "class": "authn",
+    // A class with no floor: low, the hole itself holds nothing.
+    let hole = json!({ "id": "h1", "status": "confirmed", "severity": "low", "class": "xss",
         "file": SENSITIVE, "line": 1, "title": "a forged cookie is accepted",
         "verified": { "by": "sandbox", "result": "confirmed" },
         "exploit": { "test": "forged-cookie" } });

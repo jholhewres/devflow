@@ -41,9 +41,10 @@ fn fake_claude(bin: &Path, answer: &Value) {
     );
 }
 
-/// The exploit: red while the key is never checked, naming its test.
+/// The exploit: red while the key is never checked, naming its test; its
+/// control, a rightful session, green.
 const EXPLOIT: &str =
-    "grep -q 'check the key' src/auth/session.rs && exit 0; echo 'FAIL forged-cookie'; exit 1\n";
+    "[ \"$DEVFLOW_EXPLOIT_TEST\" = session-kept ] && { echo 'ok session-kept'; exit 0; }; grep -q 'check the key' src/auth/session.rs && exit 0; echo 'FAIL forged-cookie'; exit 1\n";
 
 /// The work item whose attack is asked.
 const ITEM: &str = "1";
@@ -94,7 +95,7 @@ fn new_project(
         &json!({ "version": 1, "hypotheses": [{
             "id": "h1", "title": "a cookie signed with any key is accepted", "file": "src/auth/session.rs",
             "line": 1, "severity": "high", "status": "tried", "reason": "the signature is never checked",
-            "exploit": { "path": "tests/forged.exploit.sh", "test": "forged-cookie", "code": EXPLOIT },
+            "exploit": { "path": "tests/forged.exploit.sh", "test": "forged-cookie", "code": EXPLOIT, "control": { "test": "session-kept" } },
         }] }),
     );
     (repo, home, root, bin, base, head)

@@ -395,6 +395,8 @@ pub fn text_at(
             "`{commit}:{path}` is not a file of a commit"
         )));
     }
+    // A commit git does not have is an error, never a file it lacks.
+    commit_of(root, commit)?;
     if !has_file_at(root, commit, path) {
         return Ok(None);
     }

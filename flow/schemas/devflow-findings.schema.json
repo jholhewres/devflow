@@ -155,6 +155,30 @@
         "impact": {
           "type": "string",
           "description": "A retro review's: the read-only query or log search that shows what this defect touched in production since the deploy. Required of every medium or worse defect there."
+        },
+        "class": {
+          "type": "string",
+          "description": "For a security finding: the class of hole, in devflow's words (sqli, traversal, ssrf, command-injection, authz…). A finding whose exploit a run confirmed is never below its class's floor."
+        },
+        "change": {
+          "enum": ["introduced", "reopened", "exposed", "pre_existing"],
+          "description": "What the change did to the defect: brought it, brought it back, made code it did not touch reachable (name the changed file:line that does), or left it as it was. Only the first three can block; pre_existing is followed up. Read as introduced when left out; devflow checks it against the diff."
+        },
+        "confidence": {
+          "enum": ["high", "medium", "low"],
+          "description": "How sure the reader is. A low one is shown and never blocks. Read as medium when left out."
+        },
+        "quote": {
+          "type": "object",
+          "description": "Set by devflow: whether the code the evidence quotes in backticks is in the file at HEAD near the line (found), once elsewhere (moved, from the line said), or nowhere (not_found, which holds nothing)."
+        },
+        "raised": {
+          "type": "object",
+          "description": "Set by devflow when a run confirmed the finding's exploit and its class's floor raised the severity: from, the severity said, and why."
+        },
+        "reattributed": {
+          "type": "object",
+          "description": "Set by devflow when the diff does not bear out the change the reader said: from, what was said, and why."
         }
       },
       "allOf": [

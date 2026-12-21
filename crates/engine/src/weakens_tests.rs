@@ -186,15 +186,17 @@ fn the_attack_asked_less_often_weakens() {
 }
 
 #[test]
-fn feedback_or_bypass_switched_off_weakens() {
+fn feedback_bypass_or_control_switched_off_weakens() {
     let mut head = base();
     head.stages.attack.feedback = Some(Switch::Off);
     head.stages.attack.bypass = Some(Switch::Off);
+    head.stages.attack.control = Some(crate::config::Control::Off);
     assert_eq!(
         said(&base(), &head),
         [
             "stages.attack.feedback was switched off",
-            "stages.attack.bypass was switched off"
+            "stages.attack.bypass was switched off",
+            "stages.attack.control was switched off"
         ]
     );
     // Said on where it was on by default, and switched back on: neither.

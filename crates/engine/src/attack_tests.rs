@@ -3337,6 +3337,8 @@ fn a_confirmed_variant_outside_the_diff_holds_nothing() {
     let block_on = [Severity::Critical, Severity::High];
     let mut parent = confirmed_hole("h1");
     parent["severity"] = json!("low");
+    // A class with no floor: low, the hole itself holds nothing.
+    parent["class"] = json!("xss");
     let mut elsewhere = confirmed_hole("h2");
     elsewhere["file"] = json!("store/archive.go");
     elsewhere["variant_of"] = json!("h1");
@@ -4898,4 +4900,59 @@ fn a_proofs_side_that_could_not_start_keeps_dockers_line_redacted_and_plain() {
     assert!(why.contains("[hidden]"), "{why}");
     assert!(!why.contains("sk-live-abcdef123456"), "{why}");
     assert!(!why.chars().any(char::is_control), "{why:?}");
+}
+
+#[test]
+fn a_red_exploit_confirms_only_beside_a_control_that_passed() {
+    let red = || ("confirmed", "confirmed", "red as it said".to_owned());
+    let passed = Some(("refuted", "refuted", "green".to_owned()));
+    assert_eq!(controlled(red(), passed.clone()), red());
+    let (status, result, why) = controlled(red(), None);
+    assert_eq!(
+        (status, result, why.as_str()),
+        ("tried", "not_run", NO_CONTROL)
+    );
+    let (status, _, why) = controlled(red(), Some(("confirmed", "confirmed", "red".to_owned())));
+    assert_eq!(status, "tried");
+    assert!(
+        why.starts_with("unproven: control") && why.contains("red too"),
+        "{why}"
+    );
+    let (status, _, why) = controlled(red(), Some(("tried", "not_run", "timed out".to_owned())));
+    assert_eq!(status, "tried");
+    assert!(
+        why.contains("it showed neither") && why.contains("timed out"),
+        "{why}"
+    );
+    // Only a confirmation is touched.
+    let green = ("refuted", "refuted", "green".to_owned());
+    assert_eq!(controlled(green.clone(), None), green);
+}
+
+#[test]
+fn a_control_is_a_test_of_its_own_by_name() {
+    let of = |exploit: Value| control_of(&exploit);
+    assert_eq!(
+        of(json!({ "test": "forged", "control": { "test": "owner" } })).as_deref(),
+        Some("owner")
+    );
+    assert_eq!(
+        of(json!({ "test": "forged", "control": "owner" })).as_deref(),
+        Some("owner")
+    );
+    // The exploit's own test, a blank name or none is no control.
+    assert_eq!(
+        of(json!({ "test": "forged", "control": { "test": "forged" } })),
+        None
+    );
+    assert_eq!(
+        of(json!({ "test": "forged", "control": { "test": "  " } })),
+        None
+    );
+    assert_eq!(of(json!({ "test": "forged" })), None);
+    let long = "x".repeat(LONGEST_CONTROL * 2);
+    assert_eq!(
+        of(json!({ "test": "forged", "control": long })).map(|name| name.len()),
+        Some(LONGEST_CONTROL)
+    );
 }

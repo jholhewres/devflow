@@ -29,6 +29,16 @@ this axis, and report what an attacker can actually reach, not theory.
 3. Read only. Run `git`, read files, run the tests; change no file.
 4. Every finding has **evidence**: the line quoted, and the boundary the data
    crosses to reach it.
+   Quote code verbatim, as HEAD has it, in backticks: devflow looks for the
+   quote within two lines of `line`, moves a finding to where its quote is
+   once, and a quote it cannot find holds nothing. Say `change`: what the
+   change did to the defect (`introduced`, `reopened`, `exposed` naming the
+   changed `file:line` that reaches it, or `pre_existing`, which is followed
+   up and holds nothing), and `confidence`: `high`, `medium` or `low`; a
+   `low` one is shown and never holds the item.
+   A security finding says its `class` in devflow's words (`sqli`,
+   `traversal`, `ssrf`, `command-injection`, `authz`…): one whose exploit a
+   run confirms is never below its class's floor.
 5. Every `critical` and `high` finding has a **PoC**: the exact input, command
    or request an attacker sends, and what happens. Write a destructive PoC
    down instead of running it, or run a harmless twin (`touch` a file in a

@@ -21,6 +21,10 @@
 //! recommended preset lists the E2E checks under `stages.execution.release`,
 //! so the last two carry that list after `unit` and `lint`.
 //!
+//! Also on purpose (devflow 0.9.0): a review with a persona still pending
+//! is never approved in its answer, so `review-again-summary` says
+//! `"verdict": null` while two personas are pending.
+//!
 //! devpit's build sorts JSON keys; this one keeps them in the order written
 //! (`preserve_order`). JSON is compared after sorting its keys, which is the
 //! one difference that is not words.

@@ -986,3 +986,189 @@ fn a_carried_finding_the_delta_touched_is_kept_only_when_reported_again() {
     carried_over(&mut merged, &previous, &block_on, Verify::Off, "run-1");
     assert_eq!(merged.len(), 6, "with nothing touched every one is carried");
 }
+
+fn said(file: &str, extra: Value) -> Value {
+    let mut one = json!({
+        "file": file, "line": 3, "severity": "high", "axis": "security", "title": "Shell injection",
+        "description": "a link reaches a shell", "evidence": "`run(link)`", "agent": "claude",
+        "persona": "devflow-security", "poc": "x;true",
+    });
+    for (key, value) in extra.as_object().expect("extra") {
+        one[key] = value.clone();
+    }
+    one
+}
+
+fn diffed_on(file: &str, added: (u64, u64)) -> BTreeMap<String, Diffed> {
+    BTreeMap::from([(
+        file.to_owned(),
+        Diffed {
+            added: vec![added],
+            hunks: vec![added],
+        },
+    )])
+}
+
+#[test]
+fn a_low_confidence_finding_is_shown_and_never_blocks() {
+    let block_on = [Severity::Critical, Severity::High];
+    let low = said("src/open.rs", json!({ "confidence": "low" }));
+    assert!(!blocks(&low, &block_on, Verify::Off));
+    assert!(line_of(&low, Verify::Off).contains("low confidence"));
+    for sure in ["high", "medium"] {
+        let one = said("src/open.rs", json!({ "confidence": sure }));
+        assert!(blocks(&one, &block_on, Verify::Off), "{sure}");
+    }
+    assert!(blocks(
+        &said("src/open.rs", json!({})),
+        &block_on,
+        Verify::Off
+    ));
+}
+
+#[test]
+fn a_pre_existing_finding_never_blocks_and_is_followed_up() {
+    let block_on = [Severity::High];
+    let before = said("src/open.rs", json!({ "change": "pre_existing" }));
+    assert!(!blocks(&before, &block_on, Verify::Off));
+    assert_eq!(left(std::slice::from_ref(&before)).len(), 1);
+    for change in ["introduced", "reopened", "exposed"] {
+        let one = said("src/open.rs", json!({ "change": change }));
+        assert!(blocks(&one, &block_on, Verify::Off), "{change}");
+        assert!(left(std::slice::from_ref(&one)).is_empty());
+    }
+}
+
+#[test]
+fn a_finding_whose_quote_is_not_found_holds_nothing() {
+    let one = said(
+        "src/open.rs",
+        json!({ "quote": { "result": "not_found", "reason": "gone" } }),
+    );
+    assert!(!blocks(&one, &[Severity::High], Verify::Off));
+    assert!(line_of(&one, Verify::Off).contains("quote is not in the file"));
+}
+
+#[test]
+fn introduced_outside_the_diff_is_read_as_exposed_or_pre_existing() {
+    let diffed = diffed_on("src/route.rs", (10, 12));
+    let mut list = vec![
+        // In the diff: as said.
+        said("src/route.rs", json!({})),
+        // Outside it, naming a changed line that reaches it.
+        said(
+            "src/open.rs",
+            json!({ "description": "the new route at src/route.rs:11 calls it" }),
+        ),
+        // Outside it, naming nothing the change added.
+        said("src/open.rs", json!({ "change": "reopened" })),
+        said(
+            "src/open.rs",
+            json!({ "change": "exposed", "evidence": "`run(link)` from src/route.rs:40" }),
+        ),
+        said("src/open.rs", json!({ "change": "pre_existing" })),
+    ];
+    attributed(&mut list, &diffed);
+    let changes: Vec<&str> = list
+        .iter()
+        .map(|one| one["change"].as_str().unwrap_or("(as said)"))
+        .collect();
+    assert_eq!(
+        changes,
+        [
+            "(as said)",
+            "exposed",
+            "pre_existing",
+            "pre_existing",
+            "pre_existing"
+        ]
+    );
+    assert_eq!(list[1]["reattributed"]["from"], "introduced");
+    assert_eq!(list[2]["reattributed"]["from"], "reopened");
+    assert!(list[4].get("reattributed").is_none());
+}
+
+#[test]
+fn a_new_finding_field_is_read_and_a_wrong_one_refused() {
+    let wrong = |extra: Value| {
+        let mut report = json!({
+            "version": 1, "reviewers": [{ "agent": "claude", "persona": "devflow-security" }],
+            "verdict": "approve", "done_well": [], "verification": { "tests": "-", "evidence": "-" },
+        });
+        report["findings"] = json!([said("src/open.rs", extra)]);
+        problems(&report)
+    };
+    let base = wrong(json!({}));
+    assert_eq!(
+        wrong(json!({ "change": "exposed", "confidence": "high", "class": "sqli" })),
+        base
+    );
+    assert!(wrong(json!({ "change": "maybe" })).len() > base.len());
+    assert!(wrong(json!({ "confidence": "sure" })).len() > base.len());
+    // What devflow sets, a reader's answer cannot.
+    let signed = signed(
+        json!({ "findings": [said("src/open.rs", json!({ "quote": { "result": "found" }, "raised": {} }))] }),
+        "claude",
+        "devflow-security",
+    );
+    assert!(signed["findings"][0].get("quote").is_none());
+    assert!(signed["findings"][0].get("raised").is_none());
+}
+
+#[test]
+fn two_findings_quoting_one_line_for_one_kind_are_one() {
+    let at = |line: u64, extra: Value| {
+        let mut one = said("src/open.rs", extra);
+        one["quote"] = json!({ "result": "found", "line": line });
+        one
+    };
+    // Lines said apart, titles apart: the quote is what they share.
+    let mut far = at(3, json!({ "title": "Unescaped link", "line": 9 }));
+    far["line"] = json!(9);
+    assert!(fingerprinted(&at(3, json!({})), &far));
+    assert_eq!(grouped(&[at(3, json!({})), far], &|_, _| false).len(), 1);
+    // Another line, another kind, another class or axis: apart.
+    assert!(!fingerprinted(&at(3, json!({})), &at(4, json!({}))));
+    assert!(!fingerprinted(
+        &at(3, json!({})),
+        &at(3, json!({ "kind": "rule" }))
+    ));
+    assert!(!fingerprinted(
+        &at(3, json!({ "class": "sqli" })),
+        &at(3, json!({ "class": "ssrf" }))
+    ));
+    assert!(!fingerprinted(
+        &at(3, json!({})),
+        &at(3, json!({ "axis": "spec" }))
+    ));
+    // Not quoted, or the quote not found: nothing to fingerprint.
+    assert!(!fingerprinted(
+        &said("src/open.rs", json!({})),
+        &said("src/open.rs", json!({}))
+    ));
+}
+
+#[test]
+fn a_confirmed_exploit_raises_a_finding_to_its_class_floor() {
+    let mut list = vec![
+        said(
+            "src/db.rs",
+            json!({ "severity": "medium", "class": "sqli", "poc": "" }),
+        ),
+        said(
+            "src/db.rs",
+            json!({ "severity": "medium", "class": "sqli", "poc": "" }),
+        ),
+    ];
+    verified_on(
+        &mut list,
+        &[
+            json!({ "finding": 0, "result": "confirmed", "evidence": "red", "test": "sqli_in_search" }),
+            json!({ "finding": 1, "result": "refuted", "evidence": "green" }),
+        ],
+    )
+    .expect("verified");
+    assert_eq!(list[0]["severity"], "high");
+    assert_eq!(list[0]["raised"]["why"], "raised to high: sqli floor");
+    assert_eq!(list[1]["severity"], "medium");
+}

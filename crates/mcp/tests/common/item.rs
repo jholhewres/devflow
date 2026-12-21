@@ -118,9 +118,15 @@ impl Started {
         )
     }
 
-    /// The item reviewed by the session, each persona handing back
-    /// `findings` of its own (the first one) or none.
+    /// The item reviewed by the session, the first persona handing back
+    /// `findings`, the others none.
     pub fn reviewed(&mut self, findings: Value) -> Value {
+        self.reviewed_by(&[findings])
+    }
+
+    /// The item reviewed by the session, the persona at each place handing
+    /// back the findings at the same place in `each`, the rest none.
+    pub fn reviewed_by(&mut self, each: &[Value]) -> Value {
         let review = self.mcp.call("review", json!({ "item": ITEM }));
         let run = review["run"].as_str().unwrap().to_owned();
         let head = git(&self.root, &["rev-parse", "HEAD"]);
@@ -134,7 +140,7 @@ impl Started {
             .iter()
             .enumerate()
             .map(|(at, persona)| {
-                let found = if at == 0 { findings.clone() } else { json!([]) };
+                let found = each.get(at).cloned().unwrap_or_else(|| json!([]));
                 let blocks = found.as_array().is_some_and(|found| !found.is_empty());
                 json!({
                     "version": 1, "card": ITEM, "base": review["base"], "head": head,
@@ -228,4 +234,24 @@ pub fn finding(severity: &str) -> Value {
         "title": "The title is not trimmed", "description": "a title of spaces is kept",
         "evidence": "renamed", "agent": "session", "persona": "devflow-spec",
     }])
+}
+
+/// The review's findings.json.
+pub fn findings_of(reviewed: &Value) -> Value {
+    let path = reviewed["findings_file"].as_str().expect("a findings file");
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// A finding on `file`, with `extra` over it.
+pub fn finding_on(file: &str, line: u64, extra: Value) -> Value {
+    let mut one = json!({
+        "file": file, "line": line, "severity": "high", "axis": "spec",
+        "title": "The title is not trimmed", "description": "a title of spaces is kept",
+        "evidence": "renamed", "agent": "session", "persona": "devflow-spec",
+        "poc": "rename to three spaces",
+    });
+    for (key, value) in extra.as_object().unwrap() {
+        one[key] = value.clone();
+    }
+    one
 }

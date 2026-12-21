@@ -64,6 +64,8 @@ pub mod preset;
 pub mod proposal;
 pub mod publish;
 #[doc(hidden)]
+pub mod quote;
+#[doc(hidden)]
 pub mod render;
 pub mod review;
 pub mod runner;
@@ -74,6 +76,8 @@ pub mod sandbox;
 pub mod scale;
 pub mod security;
 pub mod setup;
+#[doc(hidden)]
+pub mod severity;
 pub mod skills;
 #[doc(hidden)]
 pub mod stack;

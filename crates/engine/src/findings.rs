@@ -34,7 +34,7 @@ pub const REQUIRED: [&str; 9] = [
 ];
 
 /// Everything a finding may carry: the schema allows nothing else.
-pub const FIELDS: [&str; 24] = [
+pub const FIELDS: [&str; 30] = [
     "file",
     "line",
     "end_line",
@@ -59,10 +59,16 @@ pub const FIELDS: [&str; 24] = [
     "impact",
     "origin",
     "reviewed",
+    "class",
+    "change",
+    "confidence",
+    "quote",
+    "raised",
+    "reattributed",
 ];
 
 /// What devpit sets on a finding, never a reviewer.
-const DEVPITS: [&str; 10] = [
+const DEVPITS: [&str; 13] = [
     "found_by",
     "agreement",
     "false_positive",
@@ -73,6 +79,9 @@ const DEVPITS: [&str; 10] = [
     "verified",
     "origin",
     "reviewed",
+    "quote",
+    "raised",
+    "reattributed",
 ];
 
 /// Where a finding came from when not a reviewer's opinion: the attack's
@@ -99,6 +108,16 @@ pub const ANCHORS: [&str; 5] = [
 /// What a finding is: a defect, or something short of one that a severity
 /// cannot outgrow without a PoC showing a defect.
 pub const KINDS: [&str; 4] = ["defect", "missing_test", "rule", "style"];
+
+/// What a change did to a finding's defect: brought it, brought it back,
+/// made code it did not touch reachable, or left it as it was. Only the
+/// first three can hold the item; a finding that says none is read as
+/// `introduced`.
+pub const CHANGES: [&str; 4] = ["introduced", "reopened", "exposed", "pre_existing"];
+
+/// How sure a reader is of a finding: a `low` one is shown and never holds
+/// the item; one that says none is read as `medium`.
+pub const CONFIDENCES: [&str; 3] = ["high", "medium", "low"];
 
 /// What running a finding's PoC showed: `not_run` where there was
 /// no environment to run it in.
@@ -231,6 +250,17 @@ fn finding_problems(finding: &Value, at: &str, wrong: &mut Vec<String>) {
                 "`{at}.verified` is {{ result: confirmed, refuted or not_run, evidence, test?, target? }}"
             ));
         }
+    }
+    if finding.get("change").is_some() && !CHANGES.contains(&text(finding, "change")) {
+        wrong.push(format!(
+            "`{at}.change` is introduced, reopened, exposed or pre_existing"
+        ));
+    }
+    if finding.get("confidence").is_some() && !CONFIDENCES.contains(&text(finding, "confidence")) {
+        wrong.push(format!("`{at}.confidence` is high, medium or low"));
+    }
+    if finding.get("class").is_some_and(|value| !value.is_string()) {
+        wrong.push(format!("`{at}.class` is text"));
     }
     if finding.get("origin").is_some() && !ORIGINS.contains(&text(finding, "origin")) {
         wrong.push(format!("`{at}.origin` is attack"));
@@ -498,14 +528,36 @@ fn attacked(finding: &Value) -> bool {
     text(finding, "origin") == ATTACK
 }
 
+/// Two findings with one fingerprint: on one axis, of one kind and class,
+/// in one file, quoting one line as [`crate::quote`] found it. Sharing a
+/// cause or a root is never enough.
+pub fn fingerprinted(one: &Value, other: &Value) -> bool {
+    fn kind(finding: &Value) -> &str {
+        match text(finding, "kind") {
+            "" => "defect",
+            said => said,
+        }
+    }
+    let class = |finding: &Value| crate::attack_report::family(text(finding, "class"));
+    ["file", "axis"]
+        .iter()
+        .all(|key| text(one, key) == text(other, key))
+        && kind(one) == kind(other)
+        && class(one) == class(other)
+        && crate::quote::line_found(one).is_some()
+        && crate::quote::line_found(one) == crate::quote::line_found(other)
+}
+
 /// The findings as groups of one problem each: a finding joins the first
 /// group whose first finding is a candidate and `same` says is the same.
 pub fn grouped(findings: &[Value], same: &dyn Fn(usize, usize) -> bool) -> Vec<Vec<usize>> {
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for at in 0..findings.len() {
-        let joined = groups
-            .iter_mut()
-            .find(|group| candidates(&findings[group[0]], &findings[at]) && same(group[0], at));
+        // One fingerprint is one finding before any consolidation judges.
+        let joined = groups.iter_mut().find(|group| {
+            fingerprinted(&findings[group[0]], &findings[at])
+                || (candidates(&findings[group[0]], &findings[at]) && same(group[0], at))
+        });
         match joined {
             Some(group) => group.push(at),
             None => groups.push(vec![at]),
@@ -732,6 +784,9 @@ pub fn verified_on(list: &mut [Value], verified: &[Value]) -> Result<(), String>
         }
         finding["verified"] = verified;
         uncapped(finding);
+        if exploit_test(finding).is_some() {
+            crate::severity::floored(finding);
+        }
     }
     Ok(())
 }
@@ -810,12 +865,85 @@ pub fn left(findings: &[Value]) -> Vec<&Value> {
     findings
         .iter()
         .filter(|finding| {
-            text(finding, "origin") == ATTACK
-                && standing(finding)
+            let unconfirmed = text(finding, "origin") == ATTACK
                 && text(&finding["verified"], "result") != "refuted"
-                && exploit_test(finding).is_none()
+                && exploit_test(finding).is_none();
+            standing(finding) && (unconfirmed || text(finding, "change") == "pre_existing")
         })
         .collect()
+}
+
+/// Why a finding is shown and holds nothing whatever its severity, when it
+/// is so: its quote is not in the file, its defect was there before the
+/// change, or its reader is not sure of it.
+pub fn held_back(finding: &Value) -> Option<&'static str> {
+    // The attack's reading is shown by its exploit, or holds nothing.
+    if text(finding, "origin") == ATTACK {
+        return None;
+    }
+    if crate::quote::not_found(finding) {
+        return Some("its quote is not in the file at HEAD, so it holds nothing");
+    }
+    if text(finding, "change") == "pre_existing" {
+        return Some("it was there before the change: followed up, holds nothing");
+    }
+    if text(finding, "confidence") == "low" {
+        return Some("its reader is not sure of it (low confidence), so it holds nothing");
+    }
+    None
+}
+
+/// A changed line a finding names in its evidence, description or PoC, as
+/// `path:line`: what makes code the change did not touch reachable.
+fn names_a_changed_line(finding: &Value, diffed: &BTreeMap<String, Diffed>) -> bool {
+    ["evidence", "description", "poc"].iter().any(|key| {
+        text(finding, key)
+            .split(|ch: char| ch.is_whitespace() || matches!(ch, '`' | '(' | ')' | ',' | ';'))
+            .filter_map(|word| {
+                let (path, line) = word.trim_end_matches(['.', ':']).rsplit_once(':')?;
+                Some((path.to_owned(), line.parse::<u64>().ok()?))
+            })
+            .any(|(path, line)| {
+                diffed
+                    .get(path.trim_start_matches("./"))
+                    .is_some_and(|diffed| within(&diffed.added, line))
+            })
+    })
+}
+
+/// Each finding's `change` as the diff bears it out: one said `introduced`
+/// or `reopened` (or saying nothing) in a file the change did not touch is
+/// `exposed` when it names a line the change added that reaches it, else
+/// `pre_existing`; one said `exposed` that names none is `pre_existing`.
+/// What it said and why is kept in `reattributed`. The attack's reading is
+/// shown by its exploit and left as it is.
+pub fn attributed(findings: &mut [Value], diffed: &BTreeMap<String, Diffed>) {
+    for finding in findings.iter_mut() {
+        if text(finding, "origin") == ATTACK {
+            continue;
+        }
+        let said = match text(finding, "change") {
+            "" => "introduced",
+            said => said,
+        }
+        .to_owned();
+        let in_diff = diffed.contains_key(text(finding, "file"));
+        let read = match said.as_str() {
+            "introduced" | "reopened" if in_diff => continue,
+            "pre_existing" => continue,
+            _ if names_a_changed_line(finding, diffed) => "exposed",
+            _ => "pre_existing",
+        };
+        if read == said {
+            continue;
+        }
+        let why = match read {
+            "exposed" => "its file is not in the diff, and it names a changed line that reaches it",
+            _ => "its file is not in the diff, and it names no changed line that reaches it",
+        };
+        finding["reattributed"] = json!({ "from": said, "why": why });
+        finding["change"] = json!(read);
+    }
 }
 
 /// Why `verify: required` counts a finding apart from its severity.
@@ -872,7 +1000,7 @@ pub fn standing(finding: &Value) -> bool {
 /// still standing. The attack's reading holds it only with proof: a PoC run
 /// that confirmed it and named its exploit test.
 pub fn blocks(finding: &Value, block_on: &[Severity], verify: Verify) -> bool {
-    if !standing(finding) {
+    if !standing(finding) || held_back(finding).is_some() {
         return false;
     }
     match text(finding, "origin") {
@@ -1396,8 +1524,18 @@ pub fn headline(findings: &Value) -> String {
         "{PREFIX}review: {still} findings ({} critical, {} high) · verdict: {}",
         counted(list, Severity::Critical),
         counted(list, Severity::High),
-        text(findings, "verdict")
+        closed_verdict(findings).unwrap_or("pending: not every persona answered")
     )
+}
+
+/// A review's verdict as it may be said: never `approve` while a persona
+/// is still pending, since what was not read is not a pass.
+pub fn closed_verdict(findings: &Value) -> Option<&str> {
+    let verdict = findings["verdict"].as_str()?;
+    let pending = findings["pending"]
+        .as_array()
+        .is_some_and(|list| !list.is_empty());
+    (!(pending && verdict == "approve")).then_some(verdict)
 }
 
 /// One finding as the comment lists it.
@@ -1448,8 +1586,20 @@ fn item_of(finding: &Value, axes: &[&str], verify: Verify) -> String {
             text(&finding["capped"], "why")
         ));
     }
+    if let Some(from) = finding["raised"]["from"].as_str() {
+        said.push_str(&format!(
+            " (said {from}: {})",
+            text(&finding["raised"], "why")
+        ));
+    }
+    if let Some(from) = finding["quote"]["from"].as_u64() {
+        said.push_str(&format!(" (said line {from}: moved to where its quote is)"));
+    }
     if let Some(verification) = verification_said(finding, verify) {
         said.push_str(&format!(" — {verification}"));
+    }
+    if let Some(why) = held_back(finding) {
+        said.push_str(&format!(" — {why}"));
     }
     if text(finding, "origin") == ATTACK {
         said.push_str(&match exploit_test(finding) {

@@ -26,6 +26,13 @@ Other reviewers cover the item's criteria and security. Stay on this axis.
    change no file.
 4. Every finding has **evidence**: for a written rule, the rule quoted with its
    file and the line of the diff that breaks it; for a smell, the hunk.
+   Quote code verbatim, as HEAD has it, in backticks: devflow looks for the
+   quote within two lines of `line`, moves a finding to where its quote is
+   once, and a quote it cannot find holds nothing. Say `change`: what the
+   change did to the defect (`introduced`, `reopened`, `exposed` naming the
+   changed `file:line` that reaches it, or `pre_existing`, which is followed
+   up and holds nothing), and `confidence`: `high`, `medium` or `low`; a
+   `low` one is shown and never holds the item.
 5. Every `critical` and `high` finding has a **PoC**: the command or input
    that shows the code doing what the rule forbids (the command whose output
    changed, the input that reaches the forbidden path), which you ran or

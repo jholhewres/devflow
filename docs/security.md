@@ -59,7 +59,8 @@ an attacker sends and what happens.
 - **What it may do:** read files. It changes nothing and runs nothing (see
   "What a headless reader may do").
 - **What holds the item:** a finding whose severity is in `review.block_on`
-  (`[critical, high]` by default).
+  (`[critical, high]` by default), unless one of the checks below says it
+  holds nothing.
 - **`review.verify`** asks the session to run the PoC of each critical and
   high and record it with the review tool's `verified`: `off` (the default)
   does not ask, `advise` asks, `required` also counts a high that no PoC run
@@ -88,6 +89,55 @@ So Claude Code is the reader devflow holds hardest; with Cursor and Gemini,
 keep their own permission settings as tight as the session's. A diff too
 long for the packet is written beside it in full, for the reader to read.
 
+## What devflow checks in a finding
+
+Each check is code, run on every review and attack; none asks a model.
+
+- **The quote.** Code a finding quotes in backticks is looked for in the file
+  at HEAD (files up to 2 MB, quotes up to 160 characters). Within two lines of
+  its `line` it stands (`quote.result: found`); further, the finding is moved
+  to where the quote is (`moved`, with the line it said under `from`); a
+  quote found nowhere makes it hold nothing (`not_found`), shown with why.
+  An attack's hypotheses are not checked so: their exploit is the proof.
+- **Who caused it.** A reviewer says `change`: `introduced`, `reopened`,
+  `exposed` or `pre_existing`. A finding said `introduced` or `reopened` on
+  lines the diff does not touch is read again: `exposed` when it names a
+  changed `file:line`, else `pre_existing`, and `reattributed` keeps what
+  was said and why. A `pre_existing` finding holds nothing: it is followed
+  up, where it was already.
+- **Confidence.** A finding said `confidence: low` is shown and holds
+  nothing.
+- **One finding, not two.** Two readers that quote the same line of one file,
+  on one axis, for the same kind and class family, are one finding.
+- **Severity floors.** A hole an exploit confirmed is never below its
+  class's floor: `command-injection`, `ssti` and `authn` critical; `sqli`,
+  `nosqli`, `traversal`, `ssrf`, `xxe`, `authz`, `mass-assignment`, `upload`
+  and `deserialization` high. `raised` says from what and why. A floor never
+  lowers a severity, and a step of a chain keeps its own: its chain carries
+  the severity.
+- **Pending is never clean.** While a persona has not answered, the answer's
+  verdict is none and its headline says `pending`; the gate held on pending
+  before, and still does.
+
+## What confirms an exploit
+
+A red exploit run in the sandbox confirms only when, beside it in the same
+tree, its **control** passes: a test in the same file (`exploit.control.test`)
+on the same path with a benign input, or its rightful owner. The control runs
+only after a red exploit that failed as it said. A red control means the
+exploit fails for any input: the hypothesis stays `tried`, `unproven:
+control`, and holds nothing; so does an exploit that names no control.
+`stages.attack.control: off` confirms on red alone, as 0.8 did. A session's own
+run of an exploit (`verified`) still confirms without a control.
+
+`devflow attack <item|range> --promote <hypothesis>` looks at the exploit
+before it copies it into the repository: a host that is not a documentation
+address (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`),
+`localhost`, a loopback, `example.com` or a `.test`, `.example` or `.invalid`
+name, and commands a test should never need (piping into a shell, `eval`,
+`base64 -d`, `rm -r`, `sudo`, `chmod +x`) are listed first, and it is copied
+only after the person's yes on a terminal. With no terminal it is not copied.
+
 ## A change cannot loosen its own review
 
 The settings that guard a work item's change are compared between the
@@ -103,7 +153,7 @@ stands. A change loosens its review when it:
 - lowers `review.verify` (`required` → `advise` → `off`);
 - moves `stages.attack.run` down `per-item` → `sensitive` → `release` →
   `off` (`release` sits below `sensitive` because only a person's call
-  starts it), or switches `stages.attack.feedback` or `bypass` off;
+  starts it), or switches `stages.attack.feedback`, `bypass` or `control` off;
 - takes a line out of a reviewer's overlay (`reviewers/*.overlay.md`) or a
   rubric (`rubrics/*.json`), or removes the file;
 - takes a line out of the threat model's `Wanted` or `Validation` section,

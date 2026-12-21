@@ -96,6 +96,9 @@ packet, and says which field: fix that report and send it again.
 | `poc` | critical and high: the input, command or request that makes it happen |
 | `suggestion` | the fix, as a concrete move |
 | `kind` | `defect` (the default), `missing_test`, `rule` or `style` |
+| `change` | what the change did to it: `introduced`, `reopened`, `exposed` (the evidence names the changed line that reaches it) or `pre_existing` |
+| `confidence` | `high`, `medium` or `low` |
+| `class` | security: the hole's class in devflow's words (`sqli`, `traversal`, `ssrf`, `authz`…) |
 | `agent`, `persona` | who found it |
 
 | Severity | Review prefix | Means |
@@ -115,6 +118,19 @@ devpit holds the severity to what the finding is, and says so in `capped`:
 short of a defect at most `low`, and a search (`git grep`) is not a PoC. A
 missing test on a path that writes to the database or crosses a foreign key is
 run before it is called one: a constraint that fails there is a defect.
+
+Code in `evidence` is quoted verbatim from HEAD, in backticks. devflow looks
+for each quote near its `line`: within two lines it stands, further it is
+moved to where the quote is (`quote.result: moved`), and one it cannot find
+holds nothing (`not_found`). A finding holds nothing either when its
+`confidence` is `low`, or when it was there before the change
+(`pre_existing`): it goes to follow-up. `introduced` or `reopened` on lines
+the diff does not touch is read again as `exposed`, when it names a changed
+line, else as `pre_existing`, and `reattributed` says why. A security finding
+an exploit confirmed is never below its class's floor (`sqli` high,
+`command-injection` critical), and `raised` says so. While a persona is still
+pending, the verdict is none: never call a review clean before every persona
+answered.
 
 Done when every finding left has evidence and every critical and high has a
 PoC.

@@ -78,6 +78,8 @@ const MOST_REPORTS: usize = 6;
 pub(crate) const MOST_DIFF: usize = 60_000;
 /// Far past what a persona needs, checked before reading one.
 const MOST_PERSONA: u64 = 32 * 1024;
+/// The most of a file read at HEAD to look for a finding's quote.
+const MOST_QUOTED_FILE: u64 = 2 * 1024 * 1024;
 /// The changed files a packet names, and whose changed lines are kept.
 const MOST_LISTED: usize = 100;
 /// The static analysers' findings a packet names.
@@ -2226,9 +2228,20 @@ pub fn reviewed(given: &Given) -> Result<Done, String> {
         .collect();
     // After signing, so a reviewer's own `anchor` is never the one kept.
     let head = record.head.clone();
+    // Each quote looked for at HEAD first: a finding moved to where its
+    // quote is is anchored, and fingerprinted, there.
+    if crate::git::plain_revision(&head) {
+        crate::quote::checked(&mut all, &|file| {
+            crate::git::text_at(given.root, &head, file, MOST_QUOTED_FILE)
+                .map_err(|err| err.to_string())
+        });
+    }
     let mut dropped = record.diffed.as_ref().map_or_else(Vec::new, |diffed| {
         findings::anchored(&mut all, diffed, &|file| (given.lines_at)(&head, file))
     });
+    if let Some(diffed) = &record.diffed {
+        findings::attributed(&mut all, diffed);
+    }
     let left = given.budget.saturating_sub(began.elapsed()).min(PASS);
     let (groups, mut consolidated) = grouped(given, &mut record, &mut all, left);
     let mut merged = findings::merged(&all, &groups, &sources);
@@ -2599,7 +2612,8 @@ pub fn summary(done: &Done) -> Value {
     let list = findings
         .and_then(|findings| findings["findings"].as_array())
         .map_or(&[][..], Vec::as_slice);
-    let verdict = findings.and_then(|findings| findings["verdict"].as_str());
+    // Nothing pending is ever approved: what was not read is not a pass.
+    let verdict = findings.and_then(findings::closed_verdict);
     let (review, item) = (done.dialect.tools.review, done.dialect.item);
     let next = if !done.pending.is_empty() {
         format!(

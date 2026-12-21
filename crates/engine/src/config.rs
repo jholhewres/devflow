@@ -150,6 +150,11 @@ words!(
     Switch { On = "on", Off = "off" }
 );
 words!(
+    /// Whether an exploit confirms only once its control, the same path
+    /// with a benign input or its rightful owner, passes beside it.
+    Control { Required = "required", Off = "off" }
+);
+words!(
     /// When the attack's reading runs: never, on a diff `review.scale` does
     /// not call small (past its lines, a sensitive path or a sink), on every
     /// review, or only for a release, asked by name.
@@ -408,6 +413,10 @@ pub struct Attack {
     /// turn to get past the fix: `on` unless said.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bypass: Option<Switch>,
+    /// Whether a red exploit confirms only with its control green:
+    /// `required` unless said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub control: Option<Control>,
 }
 
 impl Attack {
@@ -421,6 +430,12 @@ impl Attack {
     /// turn to get past its fix: unless `bypass: off`.
     pub fn bypasses(&self) -> bool {
         self.bypass != Some(Switch::Off)
+    }
+
+    /// Whether a red exploit confirms only once its control ran green
+    /// beside it: unless `control: off`.
+    pub fn controls(&self) -> bool {
+        self.control != Some(Control::Off)
     }
 }
 
@@ -454,6 +469,7 @@ impl Default for Attack {
             concurrency: None,
             feedback: None,
             bypass: None,
+            control: None,
         }
     }
 }
@@ -1678,6 +1694,10 @@ pub(crate) fn attack_in(fields: &mut Fields) -> Result<Attack, Invalid> {
         Some((node, path)) => Some(switch(node, &path)?),
         None => None,
     };
+    let control = match fields.get("control") {
+        Some((node, path)) => Some(word(node, &path, Control::of, Control::ALL, Control::word)?),
+        None => None,
+    };
     Ok(Attack {
         run: if enabled { run } else { AttackRun::Off },
         model,
@@ -1689,6 +1709,7 @@ pub(crate) fn attack_in(fields: &mut Fields) -> Result<Attack, Invalid> {
         concurrency,
         feedback,
         bypass,
+        control,
     })
 }
 
