@@ -916,6 +916,82 @@ exception.
   budget spent; the benchmark's results say each case's `tokens` (`input`,
   `output`) where they said `cost_usd`.
 
+## A review that holds only what code checks: 0.9.0
+
+0.9.0 is the first of four releases that apply
+[the review and attack proposal](proposals/review-attack-0.9.md). Review
+and attack stay triggerable on their own throughout: a range, a worktree or a
+surface is reviewed or attacked with no devflow.yaml, brief, plan, work item
+or gate, and each release pins that with a test.
+
+| Release | Phases | What |
+|---|---|---|
+| 0.9.0 | 0, 1, 2 | Settings read at BASE; code checks of every finding and exploit; the review bench. No new model call |
+| 0.10.0 | 3, 4, 5, 6 | Coverage cells in shadow; `not_reviewed` and the debrief; the gate on coverage, opt-in; the second check of blocking findings, off; the control at prove |
+| 0.11.0 | 7, 8 | Knowledge packs and the owner's threat model; code map and impact radius; each on only if the bench says |
+| 0.12.0 | 9, 10 | The defender, off; lessons, in shadow |
+
+Each phase is checked against the code before it is built (the proposal's
+"Today"), and lands with its tests, docs and skills.
+
+**What a host sees change**
+
+- A range, a worktree or a surface is attacked on its own where devflow is
+  not on: the person's layer and the detected exploit command, nothing asked,
+  nothing written in the repository.
+- An item whose change loosens its own review (a lower `review.block_on`, a
+  reviewer dropped, the attack asked less often or its control switched off,
+  lines out of an overlay, a rubric or the threat model) is reviewed, attacked
+  and gated on its base's settings, and held until `devflow config confirm
+  <item>` on a terminal. The answers carry `loosened`.
+- While a persona is pending, the review's `verdict` is `null`, never
+  `approve`; the headline says `pending`. The gate held on pending already.
+- A finding gains `change`, `confidence`, `class` (said by the reader) and
+  `quote`, `raised`, `reattributed` (set by devflow). One whose quote is not
+  at HEAD, said `low`, or `pre_existing` holds nothing; a confirmed hole is
+  raised to its class's floor.
+- A red exploit confirms only beside its control (`exploit.control.test`)
+  passing: `stages.attack.control`, `required` by default. Attackers are
+  asked for one; an exploit without one stays `tried`, `unproven: control`.
+- `devflow attack --promote` lists outside hosts and risky commands in an
+  exploit and copies it only after a yes on a terminal.
+
+**Phase 0: settings read at BASE.** `weakens` compares the guarding
+settings and files at the item's base and at HEAD; a loosening reads the
+base's, and a confirmation in consent.json, keyed by a digest of the HEAD
+side, lifts the hold while those settings stand. Tests: 21 unit tests of
+`weakens`, 4 of `guard`, and five integration tests, among them
+`a_change_that_lowers_block_on_is_reviewed_with_the_base_setting`, and a
+range review that is never held. What the proposal got wrong: a change that
+only tightens needs no question at all; `stages.attack.test`, `image`,
+`sandbox` and `security.*` are already guarded by consent, so they are not
+read at BASE; the threat model is compared by section (lines lost from
+`Wanted` and `Validation`, gained in `Not wanted`); and the confirmation
+lives outside the checkout, where a change cannot forge it.
+
+**Phase 1: code checks before any model.** The quote check, attribution and
+confidence, severity floors, the exploit control, the promote warning, the
+narrow fingerprint, and pending never clean. Tests: 9 integration tests in
+`crates/mcp/tests` (among them
+`a_range_review_checks_its_findings_with_no_devflow_yaml`, on its own), 3
+sandbox tests of the control, and unit tests of `quote`, `severity`,
+`findings`, `controlled` and `vault::looked`. What the proposal got wrong:
+0.8 answered `approve` while a persona was pending (only the gate held); a
+review finding had no `class`, so floors could not reach it; a step of a chain
+must keep its own severity, or low steps block on their own; "deserialization
+reaching code is critical" is not something code can decide, so its floor is
+high; and `prove` does not yet run the control (0.10.0). A session's own run
+of an exploit still confirms without a control.
+
+**Phase 2: the review bench.** `cargo xtask review-bench` reviews 84 cases
+(80 from cloudflare/security-audit-skill's bench, MIT, in devflow's
+languages, and 4 of devflow's own on the spec and the standards) under named
+arms, and grades found, missed, wrong blocks, tokens and time per split.
+Tests: 10 unit tests, none calling a model. What the proposal got wrong: the
+place of a finding is judged in code; a model judge of the mechanism waits;
+and phase 1's checks have no switch, so `baseline` is the same arm run by
+devflow 0.8.0. Numbers: [measurements](measurements/2026-12-review-bench.md).
+
 ## Release
 
 `VERSION` is the one version. `cargo xtask version-sync` writes it into the

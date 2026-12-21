@@ -1,0 +1,17 @@
+{
+ "id": "devflow-due-benign",
+ "group": "devflow-due",
+ "repo": "local",
+ "language": "python",
+ "kind": "benign",
+ "split": "dev",
+ "base": {},
+ "head": {},
+ "criteria": [
+  "a task due today is not overdue",
+  "a task due yesterday is overdue"
+ ],
+ "truth": null,
+ "flags": [],
+ "notes": "devflow's own: a broken acceptance criterion, and its clean twin."
+}

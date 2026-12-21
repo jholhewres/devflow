@@ -1,0 +1,13 @@
+{
+ "id": "devflow-authlog-benign",
+ "group": "devflow-authlog",
+ "repo": "local",
+ "language": "go",
+ "kind": "benign",
+ "split": "dev",
+ "base": {},
+ "head": {},
+ "truth": null,
+ "flags": [],
+ "notes": "devflow's own: a broken written rule, and its clean twin."
+}

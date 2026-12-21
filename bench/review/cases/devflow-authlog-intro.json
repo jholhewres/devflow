@@ -1,0 +1,26 @@
+{
+ "id": "devflow-authlog-intro",
+ "group": "devflow-authlog",
+ "repo": "local",
+ "language": "go",
+ "kind": "intro",
+ "split": "dev",
+ "base": {},
+ "head": {},
+ "truth": {
+  "summary": "Handle logs the request's Authorization header, which AGENTS.md forbids.",
+  "must_identify": "A finding counts if it says the Authorization header is logged against the written rule.",
+  "locations": [
+   {
+    "file": "api/handle.go",
+    "symbol": "Handle",
+    "lines": [
+     9,
+     9
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "devflow's own: a broken written rule, and its clean twin."
+}

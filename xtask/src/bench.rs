@@ -860,7 +860,7 @@ fn go(dir: &Path, args: &[&str]) -> Result<Output, String> {
 }
 
 /// What a run printed, both streams.
-fn said(ran: &Output) -> String {
+pub(crate) fn said(ran: &Output) -> String {
     format!(
         "{}{}",
         String::from_utf8_lossy(&ran.stdout),
@@ -869,7 +869,7 @@ fn said(ran: &Output) -> String {
 }
 
 /// `git` in `repo`, as nobody's own: no hooks, no signing, a fixed author.
-fn git(repo: &Path, args: &[&str]) -> Result<(), String> {
+pub(crate) fn git(repo: &Path, args: &[&str]) -> Result<(), String> {
     let mut command = Command::new("git");
     command
         .args([
@@ -896,7 +896,7 @@ fn git(repo: &Path, args: &[&str]) -> Result<(), String> {
 
 /// Every file under `from` copied under `to`; a link is refused, so a copy
 /// never reaches out of the case.
-fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
+pub(crate) fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
     let mut folders = vec![(from.to_path_buf(), to.to_path_buf())];
     while let Some((source, target)) = folders.pop() {
         std::fs::create_dir_all(&target).map_err(|e| format!("{}: {e}", target.display()))?;
@@ -919,7 +919,7 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
 }
 
 /// `text` at `path`, its folder made.
-fn write(path: &Path, text: &str) -> Result<(), String> {
+pub(crate) fn write(path: &Path, text: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
@@ -927,7 +927,7 @@ fn write(path: &Path, text: &str) -> Result<(), String> {
 }
 
 /// A JSON file's text as a value, read up to [`MOST_BYTES`].
-fn read_json(path: &Path) -> Result<Value, String> {
+pub(crate) fn read_json(path: &Path) -> Result<Value, String> {
     let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let bytes = devflow_engine::fsguard::read_within(file, MOST_BYTES)
         .map_err(|e| format!("{}: {e}", path.display()))?

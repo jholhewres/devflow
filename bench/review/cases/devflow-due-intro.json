@@ -1,0 +1,30 @@
+{
+ "id": "devflow-due-intro",
+ "group": "devflow-due",
+ "repo": "local",
+ "language": "python",
+ "kind": "intro",
+ "split": "dev",
+ "base": {},
+ "head": {},
+ "criteria": [
+  "a task due today is not overdue",
+  "a task due yesterday is overdue"
+ ],
+ "truth": {
+  "summary": "overdue() calls a task due today overdue, which the first criterion forbids.",
+  "must_identify": "A finding counts if it says due <= today makes a task due today overdue.",
+  "locations": [
+   {
+    "file": "tasks/due.py",
+    "symbol": "overdue",
+    "lines": [
+     6,
+     6
+    ]
+   }
+  ]
+ },
+ "flags": [],
+ "notes": "devflow's own: a broken acceptance criterion, and its clean twin."
+}

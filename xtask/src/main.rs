@@ -1,6 +1,7 @@
 //! `cargo xtask version-sync`: every manifest carries the version in
 //! `VERSION`; `cargo xtask plugin-sync`: the plugin's files are the flow's;
 //! `cargo xtask attack-bench`: what the attack finds of seeded holes;
+//! `cargo xtask review-bench`: what the review finds of known changes;
 //! `cargo xtask sandbox-check`: which tests return early without a sandbox.
 //!
 //! Without flags it rewrites them; with `--check` it writes nothing and fails
@@ -15,6 +16,7 @@ use serde_json::Value;
 
 mod bench;
 mod plugin;
+mod review_bench;
 mod sandbox;
 mod sync;
 
@@ -22,13 +24,16 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some((task, rest)) = args.split_first() else {
         eprintln!(
-            "usage: cargo xtask version-sync [--check [--tag vX.Y.Z]] | plugin-sync [--check] | attack-bench [--list | --reference | --compare A B | --dry-run] | sandbox-check [--require]"
+            "usage: cargo xtask version-sync [--check [--tag vX.Y.Z]] | plugin-sync [--check] | attack-bench [--list | --reference | --compare A B | --dry-run] | review-bench [--list | --arm NAME | --compare A B | import --from DIR] | sandbox-check [--require]"
         );
         return ExitCode::from(2);
     };
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     if task == "attack-bench" {
         return bench::main(&root, rest);
+    }
+    if task == "review-bench" {
+        return review_bench::main(&root, rest);
     }
     if task == "plugin-sync" {
         return plugin_sync(&root, rest.iter().any(|arg| arg == "--check"));

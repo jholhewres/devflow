@@ -1,0 +1,4 @@
+version: 1
+review:
+  reviewers:
+    - { agent: claude, persona: devflow-all }

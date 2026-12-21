@@ -73,7 +73,20 @@ anthropics/skills
   Adapted from: skills/skill-creator (the evals.json, trigger query and
   benchmark.json formats, and running each case with and without the skill)
 
-The three MIT-licensed sources above are distributed under these terms:
+--------------------------------------------------------------------------------
+Review bench
+
+Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026
+Cloudflare, Inc., MIT License.
+
+cloudflare/security-audit-skill
+  https://github.com/cloudflare/security-audit-skill, commit ff8913c
+  MIT License, Copyright (c) 2025-2026 Cloudflare, Inc.
+  Adapted from: bench/cases (the case manifests under bench/review/cases/
+  that carry "origin", copied as data), and the bench's shape: its case
+  kinds, its dev and test split by advisory group, and its arms
+
+The MIT-licensed sources above are distributed under these terms:
 
   Permission is hereby granted, free of charge, to any person obtaining a copy
   of this software and associated documentation files (the "Software"), to deal

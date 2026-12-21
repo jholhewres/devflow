@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 serde_json.workspace = true
 devflow-engine.workspace = true
+sha2 = "0.10"
 
 [dev-dependencies]
 tempfile.workspace = true
