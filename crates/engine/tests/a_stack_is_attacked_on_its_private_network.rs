@@ -201,7 +201,7 @@ fn an_exploit_that_wants_a_target_runs_against_the_stack() {
     git(&root, &["commit", "-qm", "first"]);
     let head = git(&root, &["rev-parse", "HEAD"]);
     let config = devflow_engine::config::parse(&format!(
-        "version: 1\nstages:\n  attack:\n    run: per-item\n    sandbox: docker\n    image: {image}\n    test: sh \"$DEVFLOW_EXPLOIT\"\n"
+        "version: 1\nstages:\n  attack:\n    run: per-item\n    control: off\n    sandbox: docker\n    image: {image}\n    test: sh \"$DEVFLOW_EXPLOIT\"\n"
     ))
     .expect("config");
     let bin = dir.path().join("bin");
