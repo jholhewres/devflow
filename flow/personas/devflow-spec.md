@@ -24,9 +24,11 @@ Other reviewers cover the repo's standards and security. Stay on this axis.
 3. Read only. Run `git`, read files, run the tests; change no file.
 4. Every finding has **evidence**: the line quoted, the criterion quoted, or
    the command and its output.
-   Quote code verbatim, as HEAD has it, in backticks: devflow looks for the
-   quote within two lines of `line`, moves a finding to where its quote is
-   once, and a quote it cannot find holds nothing. Say `change`: what the
+   Quote code verbatim, as HEAD has it, in backticks, each after its place
+   (`` src/a.rs:12 `run(x)` ``) when it is not on the finding's own `line`:
+   devflow looks for each quote at HEAD, moves a finding none of whose quotes
+   is near its `line` to where one is, and a finding nothing it quotes can be
+   found for holds nothing. Say `change`: what the
    change did to the defect (`introduced`, `reopened`, `exposed` naming the
    changed `file:line` that reaches it, or `pre_existing`, which is followed
    up and holds nothing), and `confidence`: `high`, `medium` or `low`; a

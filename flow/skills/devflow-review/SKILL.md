@@ -120,10 +120,13 @@ short of a defect at most `low`, and a search (`git grep`) is not a PoC. A
 missing test on a path that writes to the database or crosses a foreign key is
 run before it is called one: a constraint that fails there is a defect.
 
-Code in `evidence` is quoted verbatim from HEAD, in backticks. devflow looks
-for each quote near its `line`: within two lines it stands, further it is
-moved to where the quote is (`quote.result: moved`), and one it cannot find
-holds nothing (`not_found`). A finding holds nothing either when its
+Code in `evidence` is quoted verbatim from HEAD, in backticks, each after
+its place (`src/a.rs:12`) when it is in another file or far from `line`.
+devflow looks for each quote at HEAD: one of the finding's own file within
+two lines of `line` keeps it there; with none near, it is moved to where one
+is (`quote.result: moved`); a quote of another file is looked for there
+(`elsewhere`); and a finding nothing it quotes can be found for holds nothing
+(`not_found`): invented code. A finding holds nothing either when its
 `confidence` is `low`, or when it was there before the change
 (`pre_existing`): it goes to follow-up. `introduced` or `reopened` on lines
 the diff does not touch is read again as `exposed`, when it names a changed

@@ -93,12 +93,17 @@ long for the packet is written beside it in full, for the reader to read.
 
 Each check is code, run on every review and attack; none asks a model.
 
-- **The quote.** Code a finding quotes in backticks is looked for in the file
-  at HEAD (files up to 2 MB, quotes up to 160 characters). Within two lines of
-  its `line` it stands (`quote.result: found`); further, the finding is moved
-  to where the quote is (`moved`, with the line it said under `from`); a
-  quote found nowhere makes it hold nothing (`not_found`), shown with why.
-  An attack's hypotheses are not checked so: their exploit is the proof.
+- **The quote.** Code a finding quotes in backticks is looked for at HEAD
+  (files up to 2 MB, 160 quoted lines a review, 32 files besides the
+  findings' own): in the file a place just before it names
+  (`` src/a.rs:12 `run(x)` ``), else in the finding's own file. One quote of its
+  own file within two lines of its `line` keeps it there
+  (`quote.result: found`); with none near, it is moved to where one is found
+  once (`moved`, the line it said under `from`); a quote of another file
+  found there is `elsewhere`. Only a finding nothing it quotes can be found
+  for holds nothing (`not_found`, shown with why): invented code. More
+  context than needed is never held against a finding. An attack's
+  hypotheses are not checked so: their exploit is the proof.
 - **Who caused it.** A reviewer says `change`: `introduced`, `reopened`,
   `exposed` or `pre_existing`. A finding said `introduced` or `reopened` on
   lines the diff does not touch is read again: `exposed` when it names a

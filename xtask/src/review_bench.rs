@@ -57,7 +57,7 @@ pub fn main(root: &Path, args: &[String]) -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: cargo xtask review-bench [--list] [--arm NAME] [--split dev|test] [--case ID] [--devflow PATH] [--out DIR] [--jobs N] | --compare A.json B.json | import --from DIR [--most N]";
+const USAGE: &str = "usage: cargo xtask review-bench [--list] [--arm NAME] [--split dev|test] [--case ID] [--devflow PATH] [--out DIR] [--jobs N] [--keep] | --compare A.json B.json | import --from DIR [--most N]";
 
 /// One change to review, and what its review should say.
 #[derive(Debug, Clone, PartialEq)]
@@ -339,7 +339,28 @@ pub fn row(case: &Case, grade: Grade, answer: &Value, findings: &Value, ms: u64)
         "findings": findings["findings"].as_array().map_or(0, Vec::len),
         "tokens": tokens_of(answer), "ms": ms,
         "verdict": answer["verdict"],
+        "held_back": held_back(case, findings),
     })
+}
+
+/// Why devflow held findings back, by reason, and how many were at the
+/// truth's place: what a missed case lost to the checks.
+pub fn held_back(case: &Case, findings: &Value) -> Value {
+    let mut by: std::collections::BTreeMap<String, usize> = Default::default();
+    let mut at_truth = 0;
+    for one in findings["findings"].as_array().into_iter().flatten() {
+        if let Some(why) = devflow_engine::findings::held_back(one) {
+            *by.entry(why.to_owned()).or_default() += 1;
+            if case
+                .truth
+                .as_ref()
+                .is_some_and(|truth| names_truth(one, truth))
+            {
+                at_truth += 1;
+            }
+        }
+    }
+    json!({ "by": by, "at_truth": at_truth })
 }
 
 /// An arm's numbers per split and in all, from its rows.
@@ -489,6 +510,7 @@ struct Asked {
     import: Option<PathBuf>,
     most: Option<usize>,
     jobs: Option<usize>,
+    keep: bool,
 }
 
 fn asked(args: &[String]) -> Result<Asked, String> {
@@ -502,6 +524,7 @@ fn asked(args: &[String]) -> Result<Asked, String> {
         };
         match arg.as_str() {
             "--list" => asked.list = true,
+            "--keep" => asked.keep = true,
             "--arm" => asked.arm = Some(value("--arm")?),
             "--split" => asked.split = Some(value("--split")?),
             "--case" => asked.case = Some(value("--case")?),
@@ -596,7 +619,7 @@ fn run(root: &Path, args: &[String]) -> Result<ExitCode, String> {
                 let at = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let Some(case) = cases.get(at) else { break };
                 let one = one_case(
-                    &bench, case, &arm, &arm_files, &binary, &devflow, &out, &block_on,
+                    &bench, case, &arm, &arm_files, &binary, &devflow, &out, &block_on, asked.keep,
                 );
                 if let Ok(mut done) = done.lock() {
                     done[at] = Some(one);
@@ -633,6 +656,7 @@ fn one_case(
     devflow: &Path,
     out: &Path,
     block_on: &[Severity],
+    keep: bool,
 ) -> Result<Value, String> {
     let manifest = read_json(&bench.join("cases").join(format!("{}.json", case.id)))?;
     let id = identity(&manifest, arm_files, binary);
@@ -640,11 +664,12 @@ fn one_case(
         .join("runs")
         .join(format!("{arm}-{id}"))
         .join(format!("{}.json", case.id));
-    if let Ok(one) = read_json(&kept) {
+    // `--keep` reviews again, to read what devflow kept of it.
+    if let (false, Ok(one)) = (keep, read_json(&kept)) {
         return Ok(one);
     }
     eprintln!("review-bench: {} under {arm}", case.id);
-    let one = reviewed(bench, case, arm_files, devflow, out, block_on);
+    let one = reviewed(bench, case, arm_files, devflow, out, block_on, keep);
     write(
         &kept,
         &serde_json::to_string_pretty(&one).unwrap_or_default(),
@@ -697,6 +722,7 @@ fn reviewed(
     devflow: &Path,
     out: &Path,
     block_on: &[Severity],
+    keep: bool,
 ) -> Value {
     let work = out.join("work").join(&case.id);
     let _ = std::fs::remove_dir_all(&work);
@@ -705,8 +731,11 @@ fn reviewed(
         .and_then(|()| person(&work.join("config/devflow"), arm))
         .and_then(|()| review_over_mcp(devflow, &work, case));
     let ms = started.elapsed().as_millis() as u64;
-    // The case's checkout and caches are large, and graded: gone.
-    let _ = std::fs::remove_dir_all(&work);
+    // The case's checkout and caches are large, and graded: gone, unless
+    // `--keep` asks to read them.
+    if !keep {
+        let _ = std::fs::remove_dir_all(&work);
+    }
     match ran {
         Ok((answer, findings)) => {
             let grade = graded(case, &answer, &findings, block_on);

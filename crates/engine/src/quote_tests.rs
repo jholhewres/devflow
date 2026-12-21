@@ -56,12 +56,12 @@ fn a_quote_off_by_more_than_two_lines_is_moved_where_it_is_once() {
 #[test]
 fn a_quote_found_twice_away_from_its_line_is_not_moved() {
     // On lines 2 and 10, neither within reach of line 6: which one is
-    // meant cannot be said.
+    // meant cannot be said, so the finding stays, its quote found.
     let text = "a\nlink: &str\nb\nc\nd\ne\nf\ng\nh\nlink: &str\n";
-    assert!(matches!(
+    assert_eq!(
         found(text, &[vec!["link: &str".to_owned()]], 6, 6),
-        Found::NotFound(_)
-    ));
+        Found::Away(2)
+    );
 }
 
 #[test]
@@ -102,11 +102,81 @@ fn past_the_most_quoted_lines_the_rest_are_unchecked() {
 }
 
 #[test]
-fn every_quote_must_be_near() {
+fn one_quote_near_is_enough_and_context_away_is_never_held_against_it() {
     let both = "`let safe = check(link);` then `!link.contains(';')`";
-    assert!(matches!(
-        found(FILE, &quoted(both), 2, 2),
-        Found::NotFound(_)
-    ));
-    assert_eq!(found(FILE, &quoted(both), 2, 7), Found::Near(2));
+    assert_eq!(found(FILE, &quoted(both), 2, 2), Found::Near(2));
+    assert_eq!(found(FILE, &quoted(both), 7, 7), Found::Near(7));
+    // One quote invented, one real: the real one stands for it.
+    let mixed = "`system(link)` and `!link.contains(';')`";
+    assert_eq!(found(FILE, &quoted(mixed), 7, 7), Found::Near(7));
+}
+
+#[test]
+fn a_place_before_a_quote_names_the_file_it_is_looked_for_in() {
+    let evidence = "sbmh.js:48 `if (needleLength > 256) {` · sbmh.js:55-56 `this._occ = new Uint8Array(256)` / `.fill(needleLength)` · Dicer.js:106 `new StreamSearch(boundary)`";
+    let quotes = quoted_at(evidence);
+    let at: Vec<Option<&str>> = quotes.iter().map(|quote| quote.at.as_deref()).collect();
+    assert_eq!(
+        at,
+        [
+            Some("sbmh.js"),
+            Some("sbmh.js"),
+            Some("sbmh.js"),
+            Some("Dicer.js")
+        ]
+    );
+    // A span that is the place names the next one's file; words that are
+    // not a place name none.
+    let spanned = quoted_at("`src/a.rs:3` `run(x)` and then `ok()`");
+    assert_eq!(spanned[0].at.as_deref(), Some("src/a.rs"));
+    assert_eq!(spanned[1].at, None);
+    assert!(names_file("sbmh.js", "deps/streamsearch/sbmh.js"));
+    assert!(names_file("./src/a.rs", "src/a.rs"));
+    assert!(!names_file("a.rs", "src/ba.rs"));
+}
+
+#[test]
+fn a_quote_of_another_file_is_looked_for_there() {
+    let test = "t.assert.throws(() => open(''))\n";
+    let reader = |path: &str| -> Result<Option<String>, String> {
+        Ok(match path {
+            "src/open.rs" => Some(FILE.to_owned()),
+            "tests/open.rs" => Some(test.to_owned()),
+            _ => None,
+        })
+    };
+    // Only another file quoted, and it is there: elsewhere, holding.
+    let mut list = [finding(
+        3,
+        "tests/open.rs:1 `t.assert.throws(() => open(''))`",
+    )];
+    checked(&mut list, &reader);
+    assert_eq!(
+        list[0]["quote"],
+        json!({ "result": "elsewhere", "file": "tests/open.rs", "line": 1 })
+    );
+    assert!(!not_found(&list[0]));
+    assert_eq!(
+        line_found(&list[0]),
+        None,
+        "a line of another file is not this one's"
+    );
+    // Its own quote near, the other file's not there: it stands.
+    let mut list = [finding(
+        3,
+        "`run(format!(\"xdg-open {link}\"));` and tests/open.rs:9 `assert!(false)`",
+    )];
+    checked(&mut list, &reader);
+    assert_eq!(list[0]["quote"]["result"], "found");
+    // Nothing it quotes is anywhere: invented.
+    let mut list = [finding(
+        3,
+        "`system(link)` and tests/open.rs:9 `assert!(false)`",
+    )];
+    checked(&mut list, &reader);
+    assert!(not_found(&list[0]), "{}", list[0]);
+    // A file that cannot be found is not counted either way.
+    let mut list = [finding(3, "Gone.js:3 `whatever()`")];
+    checked(&mut list, &reader);
+    assert!(list[0].get("quote").is_none(), "{}", list[0]);
 }

@@ -38,9 +38,11 @@ finding across axes: a change can follow every rule and build the wrong thing.
    no file.
 5. Every finding has **evidence**: the line quoted, the criterion quoted, the
    written rule with its file, or the command and its output.
-   Quote code verbatim, as HEAD has it, in backticks: devflow looks for the
-   quote within two lines of `line`, moves a finding to where its quote is
-   once, and a quote it cannot find holds nothing. Say `change`: what the
+   Quote code verbatim, as HEAD has it, in backticks, each after its place
+   (`` src/a.rs:12 `run(x)` ``) when it is not on the finding's own `line`:
+   devflow looks for each quote at HEAD, moves a finding none of whose quotes
+   is near its `line` to where one is, and a finding nothing it quotes can be
+   found for holds nothing. Say `change`: what the
    change did to the defect (`introduced`, `reopened`, `exposed` naming the
    changed `file:line` that reaches it, or `pre_existing`, which is followed
    up and holds nothing), and `confidence`: `high`, `medium` or `low`; a
