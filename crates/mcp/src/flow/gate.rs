@@ -230,10 +230,12 @@ fn gated(
     config: &Config,
     item: &WorkItem,
     read: &Read,
-    for_a_hook: bool,
+    (for_a_hook, hold): (bool, Option<String>),
 ) -> (Gate, Option<Jev>) {
     let criteria = criteria_of(&item.body, config);
-    let checked = gate::checked(&looked(config, &item.id, &criteria, read));
+    let mut checked = gate::checked(&looked(config, &item.id, &criteria, read));
+    // A change that loosens its own review waits for the person.
+    checked.missing.extend(hold);
     let asked = checked.missing.is_empty()
         && (!for_a_hook || jev::mode_of(server, project, config) == Mode::Enforce);
     let jev = asked
@@ -261,9 +263,12 @@ fn judged_for_agent(
 ) -> Result<Value, String> {
     let item = item_here(project, id)?;
     let runs = project.runs();
+    let (held, loosened) = crate::guard::in_force(project, &server.consent, config, &item.id);
+    let config = &held;
+    let hold = loosened.as_ref().and_then(|one| one.hold(&item.id));
     let mut read = read(&runs, &item.id, config);
     read.no_code = no_code(&item, kind, &read.here);
-    let (gate, asked) = gated(server, project, config, &item, &read, false);
+    let (gate, asked) = gated(server, project, config, &item, &read, (false, hold));
     let jev = asked.or_else(|| Jev::of(server, project, config, Some(&item.id), &[]));
     let file = kept(&runs, &item.id, &gate)?;
     signed(project, &item.id, &gate::comment(&gate));
@@ -386,6 +391,9 @@ fn stopped(
         return Said::Let;
     }
     let runs = project.runs();
+    let (held, loosened) = crate::guard::in_force(project, &server.consent, config, &item.id);
+    let config = &held;
+    let hold = loosened.as_ref().and_then(|one| one.hold(&item.id));
     let mut read = read(&runs, &item.id, config);
     read.no_code = no_code(&item, None, &read.here);
     if hook.event == Event::SubagentStop
@@ -396,7 +404,7 @@ fn stopped(
     {
         return Said::Let;
     }
-    let (gate, _) = gated(server, project, config, &item, &read, true);
+    let (gate, _) = gated(server, project, config, &item, &read, (true, hold));
     let failed = (!gate.passed()).then(|| (gate.fingerprint(), gate.reason()));
     let key = format!(
         "{}/{}",
@@ -505,13 +513,18 @@ pub fn may_finish(server: &Server, project: &Project, id: &str) -> Result<(), St
     };
     match judged_on(project, id) {
         None => Ok(()),
-        Some(on) if on == id => gate_passed_on(project, config, &on),
-        Some(on) => gate_passed_on(project, config, &on)
+        Some(on) if on == id => gate_passed_on(server, project, config, &on),
+        Some(on) => gate_passed_on(server, project, config, &on)
             .map_err(|why| format!("its work went into {on}, whose gate it finishes on: {why}")),
     }
 }
 
-fn gate_passed_on(project: &Project, config: &Config, id: &str) -> Result<(), String> {
+fn gate_passed_on(
+    server: &Server,
+    project: &Project,
+    config: &Config,
+    id: &str,
+) -> Result<(), String> {
     let Some(item) = project
         .items()
         .get(id)?
@@ -520,6 +533,8 @@ fn gate_passed_on(project: &Project, config: &Config, id: &str) -> Result<(), St
         return Ok(());
     };
     let runs = project.runs();
+    let (held, loosened) = crate::guard::in_force(project, &server.consent, config, &item.id);
+    let config = &held;
     let mut read = read(&runs, &item.id, config);
     let criteria = criteria_of(&item.body, config);
     let last = read
@@ -532,7 +547,10 @@ fn gate_passed_on(project: &Project, config: &Config, id: &str) -> Result<(), St
         .is_some_and(|last| last["no_code"] == true)
         .then_some("evidence");
     read.no_code = no_code(&item, told, &read.here);
-    let checked = gate::checked(&looked(config, &item.id, &criteria, &read));
+    let mut checked = gate::checked(&looked(config, &item.id, &criteria, &read));
+    checked
+        .missing
+        .extend(loosened.as_ref().and_then(|one| one.hold(&item.id)));
     let gate = Gate::new(checked, None, "");
     if !gate.passed() {
         return Err(format!(

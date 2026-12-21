@@ -1,0 +1,231 @@
+//! A project with devflow on and one work item started, for the tests of
+//! what an item's change may do to its own review.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde_json::{json, Value};
+
+use super::Mcp;
+
+/// The work item.
+pub const ITEM: &str = "1";
+
+pub fn git(repo: &Path, args: &[&str]) -> String {
+    let done = Command::new("git")
+        .args(args)
+        .current_dir(repo)
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "git {args:?}");
+    String::from_utf8(done.stdout).unwrap().trim().to_owned()
+}
+
+pub fn write(root: &Path, path: &str, text: &str) {
+    let at = root.join(path);
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    std::fs::write(at, text).unwrap();
+}
+
+/// The check: a JUnit report with the one test green.
+const CHECK: &str = "#!/bin/sh\nmkdir -p \"$DEVFLOW_REPORT_DIR\"\ncat > \"$DEVFLOW_REPORT_DIR/report.xml\" <<'XML'\n<testsuite name=\"unit\" tests=\"1\" failures=\"0\"><testcase classname=\"rename\" name=\"renames_the_title\"/></testsuite>\nXML\n";
+
+/// devflow.yaml, switched on, with `review` as its review section.
+pub fn yaml(review: &str) -> String {
+    format!(
+        "version: 2\nenabled: true\nstages:\n  execution:\n    checks:\n      - name: unit\n        run: sh check.sh\n        report: junit\nreview:\n{review}"
+    )
+}
+
+pub struct Started {
+    pub repo: tempfile::TempDir,
+    pub home: tempfile::TempDir,
+    pub root: PathBuf,
+    pub mcp: Mcp,
+}
+
+/// A repository whose first commit holds `files`, and a work item, with
+/// devflow switched on by the person and the item started there.
+pub fn started(files: &[(&str, &str)]) -> Started {
+    started_with(files, &[])
+}
+
+/// [`started`], with `later` written after the first commit and before the
+/// item starts: in the checkout, in no commit yet.
+pub fn started_with(files: &[(&str, &str)], later: &[(&str, &str)]) -> Started {
+    let repo = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let root = repo.path().canonicalize().unwrap();
+    git(&root, &["init", "-q", "--initial-branch=main"]);
+    git(&root, &["config", "user.email", "test@example.invalid"]);
+    git(&root, &["config", "user.name", "Test"]);
+    git(&root, &["config", "commit.gpgsign", "false"]);
+    write(&root, "README.md", "# shop\n");
+    write(&root, "check.sh", CHECK);
+    write(&root, ".gitignore", ".devflow/runs/\n.devflow/work/\n");
+    for (path, text) in files {
+        write(&root, path, text);
+    }
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "first"]);
+    // The item is the session's, in no commit: its comments are no change.
+    write(
+        &root,
+        ".devflow/work/1.md",
+        "---\nid: 1\ntitle: \"[devflow] Rename changes the title\"\nkind: item\nstate: open\ncreated: 20261023T150000Z\n---\n## Acceptance criteria\n- [ ] rename changes the title\n",
+    );
+    for (path, text) in later {
+        write(&root, path, text);
+    }
+    write(
+        home.path(),
+        "config/devflow/consent.json",
+        &json!({ "enabled": [root.display().to_string()] }).to_string(),
+    );
+    let mut mcp = Mcp::start(&root, home.path());
+    mcp.ask("initialize", json!({ "protocolVersion": "2025-06-18" }));
+    mcp.call("start", json!({ "item": ITEM }));
+    Started {
+        repo,
+        home,
+        root,
+        mcp,
+    }
+}
+
+impl Started {
+    /// The item's change: the code, and whatever else `files` changes.
+    pub fn changed(&mut self, files: &[(&str, &str)]) {
+        write(&self.root, "src.txt", "renamed\n");
+        for (path, text) in files {
+            write(&self.root, path, text);
+        }
+        git(&self.root, &["add", "-A"]);
+        git(&self.root, &["commit", "-q", "-m", "rename"]);
+    }
+
+    /// The checks run, with the criterion mapped to its test.
+    pub fn evidence(&mut self) -> Value {
+        self.mcp.call(
+            "evidence",
+            json!({
+                "item": ITEM,
+                "criteria": [{
+                    "criterion": "rename changes the title",
+                    "tests": ["rename.renames_the_title"],
+                }],
+            }),
+        )
+    }
+
+    /// The item reviewed by the session, each persona handing back
+    /// `findings` of its own (the first one) or none.
+    pub fn reviewed(&mut self, findings: Value) -> Value {
+        let review = self.mcp.call("review", json!({ "item": ITEM }));
+        let run = review["run"].as_str().unwrap().to_owned();
+        let head = git(&self.root, &["rev-parse", "HEAD"]);
+        let pending: Vec<String> = review["pending"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{review}"))
+            .iter()
+            .map(|one| one.as_str().unwrap().to_owned())
+            .collect();
+        let reports: Vec<Value> = pending
+            .iter()
+            .enumerate()
+            .map(|(at, persona)| {
+                let found = if at == 0 { findings.clone() } else { json!([]) };
+                let blocks = found.as_array().is_some_and(|found| !found.is_empty());
+                json!({
+                    "version": 1, "card": ITEM, "base": review["base"], "head": head,
+                    "reviewers": [{ "agent": "session", "persona": persona }],
+                    "verdict": if blocks { "request_changes" } else { "approve" },
+                    "findings": found,
+                    "done_well": ["a small change with its test"],
+                    "verification": { "tests": "read the report", "evidence": "the unit check is green" },
+                })
+            })
+            .collect();
+        let mut done = self.mcp.call(
+            "review",
+            json!({ "item": ITEM, "run": run, "reports": reports }),
+        );
+        done["first"] = review;
+        done
+    }
+
+    /// `devflow <args>` in the project, with no terminal: its exit and
+    /// what it said.
+    pub fn devflow(&self, args: &[&str]) -> (bool, String) {
+        let done = self.command(env!("CARGO_BIN_EXE_devflow"), args);
+        said_of(done)
+    }
+
+    fn command(&self, program: &str, args: &[&str]) -> std::process::Output {
+        let home = self.home.path();
+        Command::new(program)
+            .args(args)
+            .current_dir(&self.root)
+            .env("HOME", home)
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("XDG_DATA_HOME", home.join("data"))
+            .env_remove("GITHUB_ACTIONS")
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap()
+    }
+
+    /// `devflow config confirm` on a terminal of its own, the person
+    /// answering `answer`: `None` where this machine has no `script` to
+    /// give it one.
+    pub fn confirm_on_a_terminal(&self, answer: &str) -> Option<String> {
+        let found = Command::new("script").arg("--version").output();
+        if !found.is_ok_and(|found| found.status.success()) {
+            return None;
+        }
+        let home = self.home.path();
+        // `script` gives the command a terminal on stdin; the answer is
+        // typed into it.
+        let mut child = Command::new("script")
+            .args([
+                "-qec",
+                &format!("'{}' config confirm {ITEM}", env!("CARGO_BIN_EXE_devflow")),
+                "/dev/null",
+            ])
+            .current_dir(&self.root)
+            .env("HOME", home)
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("XDG_DATA_HOME", home.join("data"))
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        {
+            use std::io::Write;
+            let mut stdin = child.stdin.take().unwrap();
+            stdin.write_all(format!("{answer}\n").as_bytes()).unwrap();
+        }
+        Some(said_of(child.wait_with_output().unwrap()).1)
+    }
+}
+
+fn said_of(done: std::process::Output) -> (bool, String) {
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&done.stdout),
+        String::from_utf8_lossy(&done.stderr)
+    );
+    (done.status.success(), said)
+}
+
+/// A finding of `severity` on the change's one line.
+pub fn finding(severity: &str) -> Value {
+    json!([{
+        "file": "src.txt", "line": 1, "severity": severity, "axis": "spec",
+        "title": "The title is not trimmed", "description": "a title of spaces is kept",
+        "evidence": "renamed", "agent": "session", "persona": "devflow-spec",
+    }])
+}

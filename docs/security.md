@@ -88,6 +88,50 @@ So Claude Code is the reader devflow holds hardest; with Cursor and Gemini,
 keep their own permission settings as tight as the session's. A diff too
 long for the packet is written beside it in full, for the reader to read.
 
+## A change cannot loosen its own review
+
+The settings that guard a work item's change are compared between the
+commit the item began at (where `start` found HEAD, else where HEAD left
+the default branch; never a base a tool was given) and the checkout as it
+stands. A change loosens its review when it:
+
+- takes a severity out of `review.block_on`;
+- takes a reviewer out of `review.reviewers` (one of two readers of the
+  same persona counts);
+- switches `review.scale` on, raises `small_lines`, drops a `sensitive`
+  glob or switches `sinks` off;
+- lowers `review.verify` (`required` → `advise` → `off`);
+- moves `stages.attack.run` down `per-item` → `sensitive` → `release` →
+  `off` (`release` sits below `sensitive` because only a person's call
+  starts it), or switches `stages.attack.feedback` or `bypass` off;
+- takes a line out of a reviewer's overlay (`reviewers/*.overlay.md`) or a
+  rubric (`rubrics/*.json`), or removes the file;
+- takes a line out of the threat model's `Wanted` or `Validation` section,
+  or adds one to `Not wanted`. A threat model without those headings is
+  free text, and nothing in it is guarded.
+
+Adding never loosens: a severity, a reviewer, a glob, a line anywhere. Such
+a change is read as it stands, at once.
+
+A change that loosens anything is reviewed, attacked and gated on what its
+BASE says for each of those settings, and on the BASE's copy of each file it
+loosened; the review's and the attack's answers carry `loosened` with what
+and from which commit. Everything else (checks, the exploit command, the
+sandbox, targets) is read as it stands. The gate holds the item, with
+everything else green, until the person runs `devflow config confirm <item>`
+on a terminal: it shows what is loosened, asks, and keeps the yes outside the
+checkout (`consent.json`) with who git says they are and when, by a digest of
+the settings it was given for. A change to any guarding setting after the
+yes asks again. The confirmed item is still read on its BASE's settings; the
+new ones govern the next item.
+
+Where the BASE has no devflow.yaml, devflow is being switched on by the
+change itself: there is no review to loosen and nothing is asked. A review
+or an attack without an item (a range, a pull request, a worktree, a
+surface) reads the person's own checkout, which the change it reads cannot
+edit, and is never held. At most 64 guarding files of 64 KB are compared on
+each side; the confirmation says how many were left out.
+
 ## The attack stage
 
 The attack reads the change as `devflow-security` told to prove each risk

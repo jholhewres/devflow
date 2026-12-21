@@ -648,6 +648,9 @@ pub fn on_item(
 ) -> Result<Value, String> {
     let id = item_of(params).ok_or("the attack is asked with its `item`")?;
     let item = item_here(project, &id)?;
+    // A change that loosens its own review is attacked on its BASE's settings.
+    let (held, loosened) = crate::guard::in_force(project, &server.consent, config, &item.id);
+    let config = &held;
     let runs = project.runs();
     // Refused before anything is written when it resolves in the checkout.
     let lineage = project.lineage();
@@ -817,6 +820,9 @@ pub fn on_item(
     lineage_said(kept, &mut answer);
     if let Some(why) = not_in_force {
         answer["stack"] = json!(why);
+    }
+    if let Some(loosened) = &loosened {
+        answer["loosened"] = loosened.to_json();
     }
     Ok(answer)
 }

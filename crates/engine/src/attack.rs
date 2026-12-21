@@ -3691,7 +3691,12 @@ fn attack_packet(given: &Given, path: &Path) -> Result<(String, Result<String, S
         previous: None,
         retro: given.retro,
     }));
-    let effective = review::effective_persona(given.root, given.personas, models::ATTACK_PERSONA);
+    let effective = review::effective_persona_in(
+        given.root,
+        given.personas,
+        models::ATTACK_PERSONA,
+        &given.config.at_base,
+    );
     let read = effective
         .as_ref()
         .map(|effective| review::persona_line(models::ATTACK_PERSONA, effective))
@@ -4631,8 +4636,13 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
         given.git.head,
     ));
     let threat_path = threat_model_path(given.root);
-    let threat_model =
-        review::text_in(given.root, &threat_path, MOST_THREAT_MODEL, "threat model")?;
+    let threat_model = review::guarded_text(
+        given.root,
+        &threat_path,
+        MOST_THREAT_MODEL,
+        "threat model",
+        &given.config.at_base,
+    )?;
     let regression =
         crate::payloads::regression_section(given.root, &given.config.stages.attack.regression)?;
     let scanner = scanner_findings(given.evidence);
@@ -5509,14 +5519,18 @@ fn bypassed(
     };
     let none = |_: &str| (0, 0, 0, 0);
     let attacker = attackers_of(config).remove(0);
-    let persona =
-        match review::effective_persona(given.root, bypassing.personas, models::ATTACK_PERSONA) {
-            Ok(persona) => persona.text,
-            Err(why) => {
-                said_of(report, &none, Some(&why), false);
-                return Ok(false);
-            }
-        };
+    let persona = match review::effective_persona_in(
+        given.root,
+        bypassing.personas,
+        models::ATTACK_PERSONA,
+        &config.at_base,
+    ) {
+        Ok(persona) => persona.text,
+        Err(why) => {
+            said_of(report, &none, Some(&why), false);
+            return Ok(false);
+        }
+    };
     // What each hole is shown as: what it is, and its exploit's code.
     let holes: Vec<Value> = report["hypotheses"]
         .as_array()

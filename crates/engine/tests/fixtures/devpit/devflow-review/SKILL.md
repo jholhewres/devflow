@@ -137,6 +137,14 @@ each reviewer's time.
 The person can call a finding a false positive in the card's diff; it then
 holds nothing.
 
+An card's change cannot loosen its own review: where it lowers
+`review.block_on`, drops a reviewer, scales or verifies less, asks the attack
+less often, or takes lines out of an overlay, a rubric or the threat model's
+`Wanted`, the review, the attack and the gate read those settings as the
+commit the card began at has them, and the answer says so in `loosened`.
+The gate holds until the person runs `devflow config confirm <item>` on a
+terminal; never edit the settings back to get past it.
+
 Done when the answer names the verdict and `findings_file`.
 
 ### 5. Verify the criticals and highs

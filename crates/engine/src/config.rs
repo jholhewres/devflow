@@ -189,6 +189,12 @@ pub struct Config {
     /// Fields a later layer may not change, by dotted path.
     #[serde(skip)]
     pub locked: Vec<String>,
+    /// The guarding files a change loosened (a reviewer's overlay, a rubric,
+    /// the threat model), by their path in the project, as its BASE has
+    /// them: what is read in place of the checkout's ([`crate::weakens`]).
+    /// Empty but for a change that loosens its own review.
+    #[serde(skip)]
+    pub at_base: std::collections::BTreeMap<String, String>,
 }
 
 /// A layer this one is read over: a repository at a fixed ref.
@@ -517,6 +523,7 @@ impl Default for Config {
             extends: Vec::new(),
             flow: STAGES.iter().map(|stage| Step::of(stage)).collect(),
             locked: Vec::new(),
+            at_base: Default::default(),
             stages: Stages {
                 briefing: approved.clone(),
                 context: Stage {
@@ -1113,6 +1120,7 @@ fn read(dialect: &crate::Dialect, root: &Node, from_file: bool) -> Result<Config
         security,
         criteria,
         locked,
+        at_base: Default::default(),
     })
 }
 

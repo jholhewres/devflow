@@ -153,6 +153,8 @@ pub struct Jev {
     root: std::path::PathBuf,
     mode: Mode,
     criteria: Vec<String>,
+    /// The rubrics a change loosened, as its BASE has them, by their path.
+    at_base: std::collections::BTreeMap<String, String>,
     /// This reply's last call: `Some(None)` answered, `Some(Some(why))` not.
     called: Mutex<Option<Option<String>>>,
 }
@@ -171,14 +173,16 @@ impl Jev {
             return None;
         }
         let settings = Settings::of_user();
-        Some(Jev::with(
+        let mut jev = Jev::with(
             Log::of_user(),
             settings.conf(key()),
             project,
             item,
             mode_of(server, project, config),
             criteria,
-        ))
+        );
+        jev.at_base = config.at_base.clone();
+        Some(jev)
     }
 
     pub fn with(
@@ -199,6 +203,7 @@ impl Jev {
             root: project.root.clone(),
             mode,
             criteria: criteria.to_vec(),
+            at_base: Default::default(),
             called: Mutex::new(None),
         }
     }
@@ -263,7 +268,12 @@ impl Jev {
                 skipped: Some(why),
             }
         };
-        let rubric = match rubric(&self.root, name, &self.criteria) {
+        // A rubric the change loosened is read as its BASE has it.
+        let at_base = self
+            .at_base
+            .get(&format!("{}/{name}.json", rules::dir(&self.root)))
+            .map(|text| rubric_of(name, text));
+        let rubric = match at_base.unwrap_or_else(|| rubric(&self.root, name, &self.criteria)) {
             Ok(rubric) => rubric,
             Err(why) => return skipped(why),
         };

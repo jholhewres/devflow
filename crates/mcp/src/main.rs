@@ -13,6 +13,7 @@ mod credentials;
 mod decisions;
 mod doctor;
 mod flow;
+mod guard;
 mod hook;
 mod host;
 mod jev_cli;
@@ -211,6 +212,9 @@ enum Configuring {
         #[arg(allow_hyphen_values = true)]
         value: String,
     },
+    /// Confirm, after your yes on a terminal, that a work item's change may
+    /// loosen devflow's own review: what it loosens is shown first.
+    Confirm { item: String },
 }
 
 #[derive(Subcommand)]
@@ -346,6 +350,9 @@ fn main() -> ExitCode {
             Configuring::Get { path } => cli::get(&root, path.as_deref()),
             Configuring::Set { path, value } => {
                 cli::set(&root, &path, &value, &consent::Consent::of_user())
+            }
+            Configuring::Confirm { item } => {
+                guard::confirming(&root, &item, &consent::Consent::of_user())
             }
         },
         Command::Jev { action } => match action {

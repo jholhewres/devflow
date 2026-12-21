@@ -121,6 +121,9 @@ pub fn on_item(
     let targets = super::targets_in_force(project, config, &server.consent);
     devflow_engine::security::refused(&asked.verified, &targets)?;
     let item = item_here(project, &asked.card)?;
+    // A change that loosens its own review is read on its BASE's settings.
+    let (held, loosened) = crate::guard::in_force(project, &server.consent, config, &item.id);
+    let config = &held;
     let root = project.root.as_path();
     let runs = project.runs();
     let started = devflow_engine::started::start_of(&runs, &item.id);
@@ -210,6 +213,9 @@ pub fn on_item(
         answer["warning"] = json!(warning);
     }
     answer["decisions"] = super::jev::decisions_of(config, jev.as_ref());
+    if let Some(loosened) = &loosened {
+        answer["loosened"] = loosened.to_json();
+    }
     Ok(answer)
 }
 

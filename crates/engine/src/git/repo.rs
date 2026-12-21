@@ -378,6 +378,76 @@ pub fn lines_at(
     Ok(Some(text.lines().count()))
 }
 
+/// What `path` says at `commit`: `None` when the commit has no such file.
+/// Refused past `most` bytes before it is read, and when it is not UTF-8.
+pub fn text_at(
+    root: &Path,
+    commit: &str,
+    path: &str,
+    most: u64,
+) -> Result<Option<String>, GitError> {
+    if !super::plain_revision(commit)
+        || path.is_empty()
+        || path.starts_with('/')
+        || path.split('/').any(|part| part == "..")
+    {
+        return Err(GitError::Refused(format!(
+            "`{commit}:{path}` is not a file of a commit"
+        )));
+    }
+    if !has_file_at(root, commit, path) {
+        return Ok(None);
+    }
+    let object = format!("{commit}:{path}");
+    let size: u64 = run(root, &["cat-file", "-s", &object])?
+        .trim()
+        .parse()
+        .unwrap_or(u64::MAX);
+    if size > most {
+        return Err(GitError::Refused(format!(
+            "{path} is larger than {} KB",
+            most / 1024
+        )));
+    }
+    let output = crate::env::command("git")
+        .arg("-C")
+        .arg(root)
+        .args(["cat-file", "blob", &object])
+        .output()
+        .map_err(|err| GitError::Failed {
+            command: "cat-file blob".to_owned(),
+            stderr: err.to_string(),
+        })?;
+    if !output.status.success() {
+        return Err(GitError::Failed {
+            command: "cat-file blob".to_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        });
+    }
+    String::from_utf8(output.stdout)
+        .map(Some)
+        .map_err(|_| GitError::Refused(format!("{path} is not UTF-8 text")))
+}
+
+/// Whether anything git keeps under `paths` differs between `commit` and
+/// the checkout as it stands, uncommitted edits included. Each path is
+/// taken as written, never as a pattern.
+pub fn differs_from(root: &Path, commit: &str, paths: &[String]) -> Result<bool, GitError> {
+    if !super::plain_revision(commit) {
+        return Err(GitError::Refused(format!("`{commit}` is not a commit")));
+    }
+    let mut args = vec![
+        "--literal-pathspecs",
+        "diff",
+        "--name-only",
+        "--no-renames",
+        commit,
+        "--",
+    ];
+    args.extend(paths.iter().map(String::as_str));
+    Ok(!run(root, &args)?.trim().is_empty())
+}
+
 /// A full commit id.
 fn full_commit(said: &str) -> bool {
     matches!(said.len(), 40 | 64) && said.bytes().all(|byte| byte.is_ascii_hexdigit())

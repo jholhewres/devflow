@@ -85,6 +85,8 @@ pub mod surface;
 pub mod vault;
 #[doc(hidden)]
 pub mod verdict;
+#[doc(hidden)]
+pub mod weakens;
 pub mod work;
 #[doc(hidden)]
 pub mod workspace;

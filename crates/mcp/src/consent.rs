@@ -80,6 +80,11 @@ struct Kept {
     disabled: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     unenforced: BTreeSet<String>,
+    /// By project, then by work item: the guarding settings the person
+    /// confirmed a change may loosen, by their digest. Changed again, the
+    /// digest no longer matches and the gate asks again.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    loosened: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 /// Where a project's switch comes from: its own decision, or, for a linked
@@ -277,6 +282,29 @@ impl Consent {
     ) -> Result<(), String> {
         let mut kept = self.kept();
         kept.targets_confirmed(&key_of(root), targets, pins);
+        self.keep(&kept)
+    }
+
+    /// Whether the person confirmed that `item`'s change may loosen the
+    /// review to the settings `digest` names, in this project.
+    pub fn loosening_confirmed(&self, root: &Path, item: &str, digest: &str) -> bool {
+        self.kept()
+            .loosened
+            .get(&key_of(root))
+            .and_then(|items| items.get(item))
+            .is_some_and(|kept| kept == digest)
+    }
+
+    /// Keeps the person's yes to `item`'s change loosening the review to
+    /// the settings `digest` names: the newest [`MOST_COMMANDS`] items of a
+    /// project are kept.
+    pub fn confirm_loosening(&self, root: &Path, item: &str, digest: &str) -> Result<(), String> {
+        let mut kept = self.kept();
+        let items = kept.loosened.entry(key_of(root)).or_default();
+        items.insert(item.to_owned(), digest.to_owned());
+        while items.len() > MOST_COMMANDS {
+            items.pop_first();
+        }
         self.keep(&kept)
     }
 

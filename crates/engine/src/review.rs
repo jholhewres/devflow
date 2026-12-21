@@ -445,12 +445,40 @@ pub fn effective_persona(
     elsewhere: Personas,
     persona: &str,
 ) -> Result<Effective, String> {
+    effective_persona_in(root, elsewhere, persona, &Default::default())
+}
+
+/// A guarding file of the project as it is in force: as its BASE has it
+/// when the change loosened it (`at_base`, [`crate::config::Config::at_base`]),
+/// else as the checkout has it.
+pub(crate) fn guarded_text(
+    root: &Path,
+    relative: &str,
+    most: u64,
+    what: &str,
+    at_base: &std::collections::BTreeMap<String, String>,
+) -> Result<Option<String>, String> {
+    match at_base.get(relative) {
+        Some(text) => Ok(Some(text.clone())),
+        None => text_in(root, relative, most, what),
+    }
+}
+
+/// [`effective_persona`], with the overlay a change loosened read as its
+/// BASE has it.
+pub fn effective_persona_in(
+    root: &Path,
+    elsewhere: Personas,
+    persona: &str,
+    at_base: &std::collections::BTreeMap<String, String>,
+) -> Result<Effective, String> {
     let base = persona_text(root, elsewhere, persona)?;
     let relative = format!(
         "{}/reviewers/{persona}.overlay.md",
         crate::folder::dir(root)
     );
-    let overlay = persona_in(root, &relative)?.filter(|text| !text.trim().is_empty());
+    let overlay = guarded_text(root, &relative, MOST_PERSONA, "persona", at_base)?
+        .filter(|text| !text.trim().is_empty());
     let text = match &overlay {
         Some(added) => format!("{}\n\n{OVERLAID}{}", base.trim_end(), added.trim()),
         None => base.clone(),
@@ -1346,9 +1374,14 @@ impl Reading<'_> {
         let given = self.given;
         let dialect = given.personas.dialect;
         let reviewer = &reader.reviewer;
-        let persona = effective_persona(given.root, given.personas, &reviewer.persona)
-            .map_err(|why| (why, None))?
-            .text;
+        let persona = effective_persona_in(
+            given.root,
+            given.personas,
+            &reviewer.persona,
+            &given.config.at_base,
+        )
+        .map_err(|why| (why, None))?
+        .text;
         let agent = reviewer.agent.word();
         let attack = reader.stage == models::ATTACK;
         let asked = if attack {
@@ -1486,7 +1519,9 @@ fn personas_read(
         )
         .collect();
     for persona in &named {
-        if let Ok(effective) = effective_persona(given.root, given.personas, persona) {
+        if let Ok(effective) =
+            effective_persona_in(given.root, given.personas, persona, &given.config.at_base)
+        {
             overlaid |= effective.overlay.is_some();
             let line = persona_line(persona, &effective);
             if !read.contains(&line) {
@@ -2049,7 +2084,8 @@ fn session_personas(given: &Given, path: &Path, pending: &[String]) -> Result<()
     let mut session_read = Vec::new();
     let mut overlaid = false;
     for persona in pending {
-        let effective = effective_persona(given.root, given.personas, persona)?;
+        let effective =
+            effective_persona_in(given.root, given.personas, persona, &given.config.at_base)?;
         overlaid |= effective.overlay.is_some();
         session_read.push(persona_line(persona, &effective));
         write(path, &persona_file(persona), &effective.text)?;
