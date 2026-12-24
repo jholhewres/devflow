@@ -2103,6 +2103,16 @@ pub fn markdown(report: &Value, known: &Known) -> String {
         if !open.is_empty() {
             out.push_str(&format!("Not covered yet: {}.\n", open.join("; ")));
         }
+        let left: Vec<String> = report["coverage"]["not_reviewed"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(|place| format!("`{place}`"))
+            .collect();
+        if !left.is_empty() {
+            out.push_str(&format!("Not reviewed: {}.\n", left.join(", ")));
+        }
     }
     if let Some(path) = threat_path(report) {
         out.push_str(&format!(

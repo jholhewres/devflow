@@ -1756,7 +1756,9 @@ pub fn read_answer(said: &str) -> Result<Value, String> {
     let (cases, dropped) = crate::payloads::proposed_of(&answer);
     Ok(json!({ "hypotheses": kept, "threat_model": threat_model,
                "cases": cases, "dropped_cases": dropped, "scanner": scanner_answered(&answer),
-               "causes": causes_answered(&answer) }))
+               "causes": causes_answered(&answer),
+               "covered": { "coverage": answer["coverage"], "not_reviewed": answer["not_reviewed"],
+                            "debrief": answer["debrief"] } }))
 }
 
 /// Each chain of `kept`, said by `list` (the answer as written) in its
@@ -3908,6 +3910,8 @@ struct Answers {
     dropped_cases: Vec<Value>,
     scanner_said: Vec<Value>,
     proposed: String,
+    /// What each said of the change's cells, as it said it.
+    covered: Vec<Value>,
     attackers: Vec<Value>,
 }
 
@@ -3940,6 +3944,7 @@ fn answers_of(
             let list = |key: &str| answer[key].as_array().cloned().unwrap_or_default();
             answers.cases.extend(list("cases"));
             answers.scanner_said.extend(list("scanner"));
+            answers.covered.push(answer["covered"].clone());
             answers.dropped_cases.extend(list("dropped_cases"));
             for (id, cause) in answer["causes"].as_object().into_iter().flatten() {
                 answers.causes.entry(id.clone()).or_insert(cause.clone());
@@ -4734,6 +4739,15 @@ fn seeded_cells(given: &Given, lineage: &Runs) -> Result<Option<Coverage>, Strin
         .and_then(|(_, at)| crate::coverage::read(at.parent()?));
     if let Some(earlier) = earlier {
         crate::coverage::carried(&mut cells, &earlier);
+        crate::coverage::led(&mut cells, &earlier);
+    }
+    // Where the item's newest review said to look next.
+    let review = given
+        .runs
+        .newest_with(given.card.id, review::FINDINGS)
+        .and_then(|(_, at)| crate::coverage::read(at.parent()?));
+    if let Some(review) = review {
+        crate::coverage::led(&mut cells, &review);
     }
     Ok(Some(cells))
 }
@@ -4829,6 +4843,13 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
             "## No code changed since run {} attacked this head: what it showed is run again, carried or refuted above, settled. Look only for what the threat model does not hold yet, and answer once that is covered: no new hypothesis is a fine answer (data)\n\n",
             text(earlier, "run")
         ));
+    }
+    if let Some(coverage) = &coverage {
+        let section = crate::covered::section(coverage, crate::covered::ATTACK_ASKS);
+        if !section.is_empty() {
+            sections.push_str(&(given.redact)(&section));
+            sections.push('\n');
+        }
     }
     let path = given.runs.fresh(given.card.id, given.at)?;
     let stamp = path
@@ -5005,6 +5026,15 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
     });
     settled(&mut report, &given.config.review.block_on);
     if let Some(coverage) = coverage.as_mut().filter(|one| !one.cells.is_empty()) {
+        let text_at = |file: &str| {
+            crate::git::text_at(given.root, given.git.head, file, review::MOST_QUOTED_FILE)
+                .map_err(|err| err.to_string())
+        };
+        coverage.said = answers
+            .covered
+            .iter()
+            .map(|answer| crate::covered::said_in(answer, &coverage.cells, &text_at))
+            .collect();
         covered(&path, coverage, &mut report)?;
     }
     write(&path, REPORT, &pretty(&report))?;

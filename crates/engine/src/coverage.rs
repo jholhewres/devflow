@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::config::{Config, Severity, Verify};
+use crate::covered::Said;
 use crate::scale::Reached;
 
 /// A run's cells, beside its report.
@@ -25,6 +26,10 @@ pub const MOST_CELLS: usize = 200;
 pub(crate) const MOST_BYTES: u64 = 1024 * 1024;
 /// The shortest reason a cell does not apply.
 pub const SHORTEST_REASON: usize = 20;
+/// The most leads of earlier attacks that become cells.
+const MOST_LEADS: usize = 10;
+/// The most exploits a cell keeps as tried on it.
+const MOST_TRIED: usize = 20;
 /// The most open cells a report names.
 pub const MOST_NAMED: usize = 10;
 
@@ -79,6 +84,17 @@ pub struct Cell {
     /// How many attacks left it open.
     #[serde(default)]
     pub rounds: u32,
+    /// The exploits that ran on its surface, in this attack and before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tried: Vec<Tried>,
+}
+
+/// An exploit that ran on a cell's surface, by its attack and hypothesis,
+/// and the class it was tried with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tried {
+    pub at: String,
+    pub class: String,
 }
 
 /// A run's cells, and how many its caps left out.
@@ -87,6 +103,12 @@ pub struct Coverage {
     pub version: u32,
     pub cells: Vec<Cell>,
     pub left_out: usize,
+    /// The files of the change.
+    #[serde(default)]
+    pub files: Vec<String>,
+    /// What each answer said of the cells.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub said: Vec<Said>,
 }
 
 /// What a change's cells are seeded from.
@@ -209,6 +231,7 @@ impl Gathered<'_> {
                 reason: None,
                 by: None,
                 rounds: 0,
+                tried: Vec::new(),
             });
         }
     }
@@ -296,10 +319,10 @@ pub fn seeded(seeds: &Seeds) -> Coverage {
             gathered.add(&spot, class, Source::ThreatModel);
         }
     }
-    capped(gathered.cells)
+    capped(gathered.cells, seeds.files)
 }
 
-fn capped(cells: Vec<Cell>) -> Coverage {
+fn capped(cells: Vec<Cell>, files: &[String]) -> Coverage {
     let all = cells.len();
     let mut mandatory = 0;
     let mut kept: Vec<Cell> = Vec::new();
@@ -313,6 +336,8 @@ fn capped(cells: Vec<Cell>) -> Coverage {
         version: 1,
         left_out: all - kept.len(),
         cells: kept,
+        files: files.to_vec(),
+        said: Vec::new(),
     }
 }
 
@@ -406,8 +431,17 @@ fn quoted(finding: &Value) -> bool {
 }
 
 /// The cells as a review's findings leave them: vulnerable where one that
-/// blocks, its quote at HEAD, is on the cell's surface and of its class.
-pub fn reviewed(coverage: &mut Coverage, findings: &[Value], block_on: &[Severity], v: Verify) {
+/// blocks, its quote at HEAD, is on the cell's surface and of its class;
+/// else as its readers' words leave it ([`crate::covered::taken`]).
+/// `attacked`: the project attacks its changes, so a citation cleans none
+/// that can reach `high`.
+pub fn reviewed(
+    coverage: &mut Coverage,
+    findings: &[Value],
+    (block_on, v): (&[Severity], Verify),
+    attacked: bool,
+) {
+    let said = std::mem::take(&mut coverage.said);
     for cell in &mut coverage.cells {
         cell.reopened();
         let hit = findings
@@ -422,7 +456,9 @@ pub fn reviewed(coverage: &mut Coverage, findings: &[Value], block_on: &[Severit
             );
             cell.closed(State::Vulnerable, place, "review");
         }
+        crate::covered::taken(cell, &said, "review", attacked);
     }
+    coverage.said = said;
 }
 
 /// Whether a run refuted a hypothesis beside a control named at HEAD.
@@ -435,25 +471,29 @@ fn shown_shut(one: &Value) -> bool {
             .is_some_and(|file| !file.trim().is_empty())
 }
 
+/// Whether a hypothesis's exploit ran to an end that says something.
+fn ran(one: &Value) -> bool {
+    matches!(one["ran"]["result"].as_str(), Some("confirmed" | "refuted"))
+}
+
 /// The cells as an attack's report leaves them: vulnerable where a
 /// hypothesis is confirmed, clean where one's exploit ran green and names a
-/// control at HEAD, in this run or in an earlier one still standing. A cell
-/// left open counts one more round when the attack answered.
+/// control at HEAD, in this run or in an earlier one still standing, else
+/// as its attackers' words leave it. A cell left open counts one more round
+/// when the attack answered, and each keeps the exploits that ran on it.
 pub fn attacked(coverage: &mut Coverage, report: &Value) {
     let list =
         |key: &str| -> Vec<&Value> { report[key].as_array().into_iter().flatten().collect() };
     let answered = crate::attack::failed(report).is_none();
     let (own, before) = (list("hypotheses"), list("refuted_before"));
+    let said = std::mem::take(&mut coverage.said);
     for cell in &mut coverage.cells {
         // Read again once the session's runs or a proof changed the report,
         // the round this attack counted is counted anew.
         let counted = answered && report["coverage"].is_object() && cell.state == State::Open;
         let earlier = cell.rounds.saturating_sub(u32::from(counted));
-        cell.reopened();
-        if cell.state != State::Open {
-            continue;
-        }
         cell.rounds = earlier;
+        cell.reopened();
         let run = |one: &Value| {
             let run = one["run"].as_str().or(report["run"].as_str());
             format!(
@@ -462,6 +502,22 @@ pub fn attacked(coverage: &mut Coverage, report: &Value) {
                 one["id"].as_str().unwrap_or_default()
             )
         };
+        for one in own.iter().filter(|one| ran(one)) {
+            let (file, line) = (one["file"].as_str(), one["line"].as_u64());
+            let tried = Tried {
+                at: run(one),
+                class: crate::attack_report::family_of(one),
+            };
+            if cell.holds(file.unwrap_or_default(), line)
+                && cell.tried.len() < MOST_TRIED
+                && !cell.tried.contains(&tried)
+            {
+                cell.tried.push(tried);
+            }
+        }
+        if cell.state != State::Open {
+            continue;
+        }
         if let Some(one) = own
             .iter()
             .find(|one| one["status"] == "confirmed" && cell.asks(one))
@@ -475,15 +531,65 @@ pub fn attacked(coverage: &mut Coverage, report: &Value) {
         {
             cell.closed(State::Clean, run(one), "attack");
             cell.reason = one["control"].as_str().map(str::to_owned);
-        } else if answered {
+        }
+        crate::covered::taken(cell, &said, "attack", true);
+        if answered && cell.state == State::Open {
             cell.rounds += 1;
         }
     }
+    coverage.said = said;
 }
 
-/// How many earlier attacks left each cell open, carried onto the same
-/// cells. A hunk that only moved is the same cell by its file, class and
-/// role.
+/// The leads of `earlier` as open cells that need not be closed: where an
+/// attacker or a reader said to look next, and those an earlier attack was
+/// given and left open.
+pub fn led(coverage: &mut Coverage, earlier: &Coverage) {
+    let given = earlier
+        .cells
+        .iter()
+        .filter(|cell| cell.source == Source::Pivot && cell.state == State::Open)
+        .map(|cell| (cell.surface.as_str(), cell.class.as_str()));
+    let said = earlier
+        .said
+        .iter()
+        .flat_map(|said| &said.pivots)
+        .map(|pivot| (pivot.surface.as_str(), pivot.class.as_str()));
+    let mut had = coverage
+        .cells
+        .iter()
+        .filter(|cell| cell.source == Source::Pivot)
+        .count();
+    for (surface, class) in said.chain(given) {
+        let id = id_of(surface, class, None);
+        if had >= MOST_LEADS
+            || coverage.cells.len() >= MOST_CELLS
+            || coverage.cells.iter().any(|cell| cell.id == id)
+        {
+            continue;
+        }
+        had += 1;
+        coverage.cells.push(Cell {
+            id,
+            surface: surface.to_owned(),
+            files: vec![crate::covered::file_of(surface).to_owned()],
+            lines: None,
+            class: class.to_owned(),
+            actor: None,
+            source: Source::Pivot,
+            mandatory: false,
+            state: State::Open,
+            evidence: None,
+            reason: None,
+            by: None,
+            rounds: 0,
+            tried: Vec::new(),
+        });
+    }
+}
+
+/// How many earlier attacks left each cell open, and what ran on it,
+/// carried onto the same cells. A hunk that only moved is the same cell by
+/// its file, class and role.
 pub fn carried(coverage: &mut Coverage, earlier: &Coverage) {
     for cell in &mut coverage.cells {
         let same = earlier
@@ -500,6 +606,7 @@ pub fn carried(coverage: &mut Coverage, earlier: &Coverage) {
             });
         if let Some(one) = same {
             cell.rounds = one.rounds;
+            cell.tried = one.tried.clone();
         }
     }
 }
@@ -617,6 +724,8 @@ pub fn summary(coverage: &Coverage) -> Value {
         "cells": coverage.cells.len(),
         "left_out": coverage.left_out,
         "open_mandatory": open.len(),
+        "not_reviewed": crate::covered::not_reviewed(coverage),
+        "dropped": coverage.said.iter().flat_map(|said| &said.dropped).collect::<Vec<_>>(),
         "open": open.iter().take(MOST_NAMED).map(|cell| said(cell)).collect::<Vec<_>>(),
     })
 }

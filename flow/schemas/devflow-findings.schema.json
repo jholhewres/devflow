@@ -30,6 +30,29 @@
       "items": { "type": "string", "minLength": 1 },
       "description": "What the change does well, specific to it."
     },
+    "coverage": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "properties": {
+          "cell": { "type": "string", "description": "An id the packet's Coverage section lists." },
+          "outcome": { "enum": ["reported", "no_issue_found", "not_applicable", "needs_follow_up"] },
+          "evidence": { "type": "string", "description": "path:line and the line of code quoted in backticks." },
+          "reason": { "type": "string", "description": "For not_applicable, why, in 20 characters or more." }
+        }
+      },
+      "description": "From the reader of the security axis, only when the packet has a Coverage section: what became of each risky spot it looked at."
+    },
+    "not_reviewed": { "type": "array", "maxItems": 20, "items": { "type": "string" }, "description": "The paths, or path:first-last, the reader did not read." },
+    "debrief": {
+      "type": "object",
+      "properties": {
+        "falsified": { "type": "array", "maxItems": 3, "items": { "type": "object", "properties": { "claim": { "type": "string" } } } },
+        "pivots": { "type": "array", "maxItems": 5, "items": { "type": "object", "properties": { "surface": { "type": "string" }, "class": { "type": "string" }, "why": { "type": "string" } } } }
+      },
+      "description": "What the reader suspected and found false, and where to look next."
+    },
     "pending": {
       "type": "array",
       "items": { "type": "string", "minLength": 1 },

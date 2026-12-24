@@ -9,6 +9,8 @@
   "properties": {
     "version": { "const": 1 },
     "left_out": { "type": "integer", "minimum": 0, "description": "The cells past the caps, not kept." },
+    "files": { "type": "array", "items": { "type": "string" }, "description": "The files of the change." },
+    "said": { "type": "array", "items": { "type": "object" }, "description": "What each answer said of the cells: its words, what it did not review, what it found false, where to look next, and what devflow dropped." },
     "cells": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/cell" } }
   },
   "$defs": {
@@ -29,7 +31,13 @@
         "evidence": { "type": "string", "description": "The run and hypothesis, or the file and line, that closed it." },
         "reason": { "type": "string" },
         "by": { "enum": ["review", "attack", "person"] },
-        "rounds": { "type": "integer", "minimum": 0, "description": "How many attacks left it open." }
+        "rounds": { "type": "integer", "minimum": 0, "description": "How many attacks left it open." },
+        "tried": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "object", "required": ["at", "class"], "properties": { "at": { "type": "string" }, "class": { "type": "string" } } },
+          "description": "The exploits that ran on its surface: the run and hypothesis, and the class tried."
+        }
       }
     }
   }

@@ -70,8 +70,8 @@ fn a_finding_closes_a_cell_only_when_it_blocks_with_its_quote_at_head() {
         reviewed(
             &mut coverage,
             std::slice::from_ref(one),
-            &BLOCK_ON,
-            Verify::Off,
+            (&BLOCK_ON, Verify::Off),
+            false,
         );
         coverage.cells[0].state
     };

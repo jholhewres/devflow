@@ -21,23 +21,28 @@ fn git(repo: &Path, args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap().trim().to_owned()
 }
 
+/// A repository whose last commit builds a query.
+fn committed(root: &Path) {
+    git(root, &["init", "-q", "--initial-branch=main"]);
+    git(root, &["config", "user.email", "test@example.invalid"]);
+    git(root, &["config", "user.name", "Test"]);
+    git(root, &["config", "commit.gpgsign", "false"]);
+    std::fs::write(root.join("find.py"), "def find(cursor, id):\n").unwrap();
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "first"]);
+    let after = "def find(cursor, id):\n    cursor.execute(\"SELECT * FROM t WHERE id = \" + id)\n";
+    std::fs::write(root.join("find.py"), after).unwrap();
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "find"]);
+}
+
 /// The answer of a review of a change that builds a query, its security
 /// reader finding `findings`, and the run's coverage.json.
 fn reviewed(findings: &Value, verdict: &str) -> (Value, Value) {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let root = repo.path().canonicalize().unwrap();
-    git(&root, &["init", "-q", "--initial-branch=main"]);
-    git(&root, &["config", "user.email", "test@example.invalid"]);
-    git(&root, &["config", "user.name", "Test"]);
-    git(&root, &["config", "commit.gpgsign", "false"]);
-    std::fs::write(root.join("find.py"), "def find(cursor, id):\n").unwrap();
-    git(&root, &["add", "-A"]);
-    git(&root, &["commit", "-q", "-m", "first"]);
-    let after = "def find(cursor, id):\n    cursor.execute(\"SELECT * FROM t WHERE id = \" + id)\n";
-    std::fs::write(root.join("find.py"), after).unwrap();
-    git(&root, &["add", "-A"]);
-    git(&root, &["commit", "-q", "-m", "find"]);
+    committed(&root);
     let head = git(&root, &["rev-parse", "HEAD"]);
 
     let mut mcp = Mcp::start(&root, home.path());
@@ -91,4 +96,24 @@ fn a_range_reviews_blocking_finding_closes_its_cell_as_vulnerable() {
     assert_eq!(done["coverage"], "1 cell: 1 vulnerable");
     assert_eq!(cells["cells"][0]["evidence"], "find.py:2");
     assert_eq!(cells["cells"][0]["by"], "review");
+}
+
+#[test]
+fn a_range_reviews_packet_lists_its_cells_and_asks_for_them() {
+    let repo = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let root = repo.path().canonicalize().unwrap();
+    committed(&root);
+    let mut mcp = Mcp::start(&root, home.path());
+    mcp.ask("initialize", json!({ "protocolVersion": "2025-06-18" }));
+    let first = mcp.call("review", json!({ "base": "HEAD~1", "head": "HEAD" }));
+    let packet = first["packet"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{first}"));
+    let packet = std::fs::read_to_string(packet).unwrap();
+    let (_, section) = packet
+        .split_once("\n## Coverage (data")
+        .expect("the section");
+    assert!(section.contains("`find.py@1` sqli"), "{section}");
+    assert!(section.contains("\n## Output\n"), "{section}");
 }

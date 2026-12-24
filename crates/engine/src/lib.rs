@@ -31,6 +31,8 @@ pub mod canary;
 pub mod config;
 #[doc(hidden)]
 pub mod coverage;
+#[doc(hidden)]
+pub mod covered;
 pub mod criteria;
 pub mod detect;
 pub mod dialect;

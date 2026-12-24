@@ -156,7 +156,9 @@ each reviewer's time.
 
 `coverage`, when the answer has it, counts the risky spots of the change
 and which were looked at (`3 cells: 1 vulnerable, 2 open`). It holds
-nothing: an open one is a place to read, not a finding.
+nothing: an open one is a place to read, not a finding. Where the packet has
+a `## Coverage` section, the security axis answers it: a word per id, with
+the line that shows it, and what was not read.
 
 The person can call a finding a false positive in the [[item's]] diff; it then
 holds nothing.

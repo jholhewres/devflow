@@ -46,6 +46,8 @@ fn a_run_reads_back_what_it_kept_and_keeps_none_without_cells() {
         version: 1,
         cells: Vec::new(),
         left_out: 0,
+        files: Vec::new(),
+        said: Vec::new(),
     };
     write(empty.path(), &none).expect("nothing to write");
     assert!(!empty.path().join(COVERAGE).exists());

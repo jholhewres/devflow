@@ -79,7 +79,7 @@ pub(crate) const MOST_DIFF: usize = 60_000;
 /// Far past what a persona needs, checked before reading one.
 const MOST_PERSONA: u64 = 32 * 1024;
 /// The most of a file read at HEAD to look for a finding's quote.
-const MOST_QUOTED_FILE: u64 = 2 * 1024 * 1024;
+pub(crate) const MOST_QUOTED_FILE: u64 = 2 * 1024 * 1024;
 /// The changed files a packet names, and whose changed lines are kept.
 const MOST_LISTED: usize = 100;
 /// The static analysers' findings a packet names.
@@ -1491,10 +1491,29 @@ fn review_packet(
             .map(|previous| (previous.run.as_str(), blocked)),
         retro: given.retro,
     }));
+    let packet = match cells_of(given, path)? {
+        Some(cells) => with_section(
+            packet,
+            &(given.redact)(&crate::covered::section(
+                &cells,
+                crate::covered::REVIEW_ASKS,
+            )),
+        ),
+        None => packet,
+    };
     let packet = whole_diff(packet, path, git.diff, given.redact)?;
     write(path, PACKET, &packet)?;
     write(path, SCHEMA, dialect.assets.schema)?;
     Ok(packet)
+}
+
+/// `section` before the packet's last one, its `## Output`.
+fn with_section(mut packet: String, section: &str) -> String {
+    let at = packet
+        .rfind("\n## Output\n")
+        .map_or(packet.len(), |at| at + 1);
+    packet.insert_str(at, section);
+    packet
 }
 
 /// With a project's overlay, what each reader read, by digest, written
@@ -2195,7 +2214,43 @@ fn with_carried(
 /// The change's cells as the merged findings leave them, kept in the run:
 /// seeded with its first answer, read back after. `None` when it has none,
 /// or with `coverage: off`.
-fn covered(given: &Given, path: &Path, merged: &[Value]) -> Result<Option<Value>, String> {
+fn covered(
+    given: &Given,
+    path: &Path,
+    merged: &[Value],
+    (answers, head): (&[Value], &str),
+) -> Result<Option<Value>, String> {
+    let Some(mut cells) = cells_of(given, path)? else {
+        return Ok(None);
+    };
+    let text_at = |file: &str| {
+        crate::git::text_at(given.root, head, file, MOST_QUOTED_FILE).map_err(|err| err.to_string())
+    };
+    cells.said = answers
+        .iter()
+        .filter(|answer| crate::git::plain_revision(head) && reads_security(answer))
+        .map(|answer| crate::covered::said_in(answer, &cells.cells, &text_at))
+        .collect();
+    let review = &given.config.review;
+    crate::coverage::reviewed(
+        &mut cells,
+        merged,
+        (&review.block_on, review.verify),
+        given.config.stages.attack.run != crate::config::AttackRun::Off,
+    );
+    crate::coverage::write(path, &cells)?;
+    Ok(Some(crate::coverage::summary(&cells)))
+}
+
+/// Whether an answer's reader reads the security axis: whose word of a cell
+/// counts.
+fn reads_security(answer: &Value) -> bool {
+    let persona = answer["reviewers"][0]["persona"].as_str();
+    persona.is_some_and(|one| one == scale::ALL_AXES || one == models::ATTACK_PERSONA)
+}
+
+/// The run's cells: those it kept, else seeded from the change and kept.
+fn cells_of(given: &Given, path: &Path) -> Result<Option<crate::coverage::Coverage>, String> {
     if given.config.review.covers() == crate::config::Coverage::Off {
         return Ok(None);
     }
@@ -2209,13 +2264,7 @@ fn covered(given: &Given, path: &Path, merged: &[Value]) -> Result<Option<Value>
         )?),
         (None, None) => None,
     };
-    let Some(mut cells) = cells.filter(|one| !one.cells.is_empty()) else {
-        return Ok(None);
-    };
-    let review = &given.config.review;
-    crate::coverage::reviewed(&mut cells, merged, &review.block_on, review.verify);
-    crate::coverage::write(path, &cells)?;
-    Ok(Some(crate::coverage::summary(&cells)))
+    Ok(cells.filter(|one| !one.cells.is_empty()))
 }
 
 /// Reviews the card, or adds the session's answers to its review, and
@@ -2318,7 +2367,7 @@ pub fn reviewed(given: &Given) -> Result<Done, String> {
         }
         write(&path, FINDINGS, &pretty(findings_json))?;
     }
-    let coverage = covered(given, &path, &merged)?;
+    let coverage = covered(given, &path, &merged, (&record.answers, &record.head))?;
     let done = Done {
         dialect: given.personas.dialect,
         card: given.card.id.to_owned(),
@@ -2383,7 +2432,7 @@ fn verified(given: &Given, stamp: String, path: &Path, record: Record) -> Result
         ));
     }
     write(path, FINDINGS, &pretty(&kept))?;
-    let coverage = covered(given, path, &list)?;
+    let coverage = covered(given, path, &list, (&record.answers, &record.head))?;
     let said = &kept["consolidation"];
     let consolidate = |key: &str| {
         said[key]
@@ -2553,6 +2602,15 @@ pub fn comment(done: &Done, links: &[(String, String)]) -> String {
         .and_then(|coverage| coverage["line"].as_str())
     {
         text.push_str(&format!("\nCoverage: {line}\n"));
+        let left: Vec<String> = done.coverage.as_ref().map_or_else(Vec::new, |one| {
+            let list = one["not_reviewed"].as_array().into_iter().flatten();
+            list.filter_map(Value::as_str)
+                .map(|place| format!("`{place}`"))
+                .collect()
+        });
+        if !left.is_empty() {
+            text.push_str(&format!("Not reviewed: {}\n", left.join(", ")));
+        }
     }
     let consolidated = &done.consolidated;
     if consolidated.from > 0 {
@@ -2738,6 +2796,17 @@ pub fn summary(done: &Done) -> Value {
     }
     if let Some(coverage) = &done.coverage {
         answer["coverage"] = coverage["line"].clone();
+        for key in ["not_reviewed", "dropped"] {
+            let list = &coverage[key];
+            if list.as_array().is_some_and(|list| !list.is_empty()) {
+                let name = if key == "dropped" {
+                    "coverage_dropped"
+                } else {
+                    key
+                };
+                answer[name] = list.clone();
+            }
+        }
     }
     if let Some(repeats) = findings.and_then(|findings| findings.get("repeats")) {
         answer["repeats"] = repeats.clone();

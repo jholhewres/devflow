@@ -1008,6 +1008,8 @@ landing on its own.
 - A review's answer and record, and an attack's report, gain `coverage`: how
   many risky spots the change has and what became of each. In `shadow`, the
   default, it holds nothing.
+- A reader's answer may carry `coverage`, `not_reviewed` and `debrief`; a
+  host that hands back `reports` may leave them out.
 - devflow.yaml gains `review.coverage`, `stages.attack.coverage` and
   `security.actors`. `devflow config` now writes `stages.attack.control`
   back, which it dropped.
@@ -1024,6 +1026,18 @@ sink, so each hunk needed a walker of its own; a work item keeps no
 say it; and a hunk that moves changes its cell's id, so rounds are carried by
 file, class and role. Measured: `shadow` finds the same at no more cost
 ([numbers](measurements/2026-12-coverage.md)).
+
+**Phase 4: what was not looked at.** The security reader's and the attackers'
+answers gain `coverage`, `not_reviewed` and `debrief`, read by `covered` and
+mapped by phase 3's rules. Tests: five integration tests in
+`crates/engine/tests` (among them
+`a_negative_without_a_quote_at_head_does_not_clean_a_cell`) and one of a
+range's packet in `crates/mcp/tests`. What the proposal got wrong: nothing of
+it is worth asking of a change with no cell, so the section is in the packet
+only when there is one, and the prompts are otherwise what they were; an
+attacker's second turn answers only for the exploits it was shown, so
+`ASK_AGAIN` asks nothing more; and a malformed part is left out, since refusing
+the answer for it would lose its findings.
 
 ## Release
 

@@ -216,13 +216,29 @@ A cell is **mandatory** when its class can reach a severity in
 | State | What closes it |
 |---|---|
 | `vulnerable` | a confirmed hypothesis, or a finding that blocks and whose quote is at HEAD, on that surface and class |
-| `clean` | an exploit that ran green and names a control file at HEAD. A reader's citation never cleans an attack's cell whose class can reach `high` |
+| `clean` | an exploit that ran green and names a control file at HEAD; or, where no attack is set up or the class stays below `high`, a reader's `no_issue_found` with a line of the surface quoted as it is at HEAD |
 | `not_applicable` | a reason of at least 20 characters |
 | `waived` | the person |
 | `open` | anything else |
 
 A cell asked of a role closes only on a hole or a control that names that
 role. A change with no such spot has no cell and says nothing.
+
+The packet of a change that has cells lists them (at most 40, the least
+tried first), and the reader of the security axis and each attacker may
+answer:
+
+- `coverage`: per cell, `reported`, `no_issue_found`, `not_applicable` or
+  `needs_follow_up`, with its evidence. A word of a cell the packet did not
+  list is dropped, and said. One reader asking for more leaves the cell open
+  whatever another says.
+- `not_reviewed`: what it did not read. Its word closes no cell there, and
+  the review's comment and the attack's report name the place.
+- `debrief`: at most 3 claims it found false, and 5 places to look next. Each
+  of those that is a file at HEAD is a cell of the item's next attack, never
+  mandatory.
+
+An attack also keeps, per cell, the exploits that ran on it and their class.
 
 The cells are kept in the run's `coverage.json`
 (`flow/schemas/devflow-coverage.schema.json`), at most 60 mandatory and 200
@@ -232,7 +248,7 @@ vulnerable, 2 open`, and the attack's report names the mandatory ones still
 open. A later attack on the item counts how many attacks left each open.
 
 `review.coverage` and `stages.attack.coverage` are `shadow` unless set:
-reported, holding nothing, no model asked. `off` counts none. `enforce` is
+reported, holding nothing, no model call added. `off` counts none. `enforce` is
 read and, for now, holds nothing more than `shadow` does.
 
 ## The attack stage
