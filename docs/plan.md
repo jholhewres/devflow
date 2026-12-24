@@ -1057,7 +1057,8 @@ left open is `stalled`, no longer in any packet. Tests: three in
 delta, so its cells are not the change's: the gate seeds them again and a
 re-review keeps what the one before closed in files it did not touch; and where
 no attack is due on the diff, a reader's quoted line must be able to clean a
-cell, or nothing could.
+cell, or nothing could. Measured: `enforce` would hold 5 of 24 clean changes, so
+it stays opt-in ([numbers](measurements/2026-12-coverage-gate-and-check.md)).
 
 **Phase 6: a second check of blocking findings.** `review.check: single` or
 `council`, off by default, only where `block_on` has `medium`; it takes a block
@@ -1066,7 +1067,9 @@ Bench arms `medium`, `check-single` and `check-council`. Tests: the seven the
 proposal names in `crates/engine/tests`, and one over a real commit with a fake
 CLI. Decided here: the severity a checker would give is recorded and moves
 nothing, since no quote shows it; a change that switches the check on loosens
-its own review; the persona is devflow's own text.
+its own review; the persona is devflow's own text. Measured: it refuted nothing
+in 88 reviews and cost 25% to 30% more tokens, so it stays off
+([numbers](measurements/2026-12-coverage-gate-and-check.md)).
 
 ## Release
 
