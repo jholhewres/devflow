@@ -329,14 +329,13 @@ pub fn entry(path: &str, blob: &str, text: &str) -> Entry {
     entry
 }
 
+/// The text of each blob asked, in order; `None` for one that is no text.
+pub type Texts<'a> = &'a dyn Fn(&[&Blob]) -> Result<Vec<Option<String>>, String>;
+
 /// `map` brought to the files of a commit: an entry whose blob is the same
 /// stays, the rest are read by `texts` (a text for each blob asked, in
 /// order), and what the commit has no more goes. How many were read.
-pub fn updated(
-    map: &mut Map,
-    files: &[Blob],
-    texts: &dyn Fn(&[&Blob]) -> Result<Vec<Option<String>>, String>,
-) -> Result<usize, String> {
+pub fn updated(map: &mut Map, files: &[Blob], texts: Texts) -> Result<usize, String> {
     if map.version != VERSION {
         *map = Map {
             version: VERSION,

@@ -165,8 +165,8 @@ A red exploit confirms only beside its control (`exploit.control.test`): a
 test in the same file on the same path with a benign input, or its rightful
 owner, that passes at HEAD. devflow runs it after a red exploit, in the same
 tree; red too leaves the hypothesis `tried`, `unproven: control`, since an
-exploit that fails for any input shows no hole. One that names no control still
-confirms in this release, with a warning: from 0.11.0 it confirms nothing.
+exploit that fails for any input shows no hole. One that names no control
+confirms nothing either: name one.
 Proving a fix runs the control too: green with a red control shows no fix.
 `stages.attack.control: off` confirms on red alone. A control, per runner:
 

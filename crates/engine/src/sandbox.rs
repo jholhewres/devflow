@@ -296,8 +296,8 @@ pub const TESTS: [SandboxTest; 29] = [
         "a_hollow_exploit_whose_control_is_red_too_stays_tried",
     ),
     needs(
-        "crates/engine/tests/an_exploit_without_a_control_confirms_with_a_warning.rs",
-        "red_with_no_control_confirms_and_is_warned_of_unless_the_control_is_off",
+        "crates/engine/tests/an_exploit_without_a_control_confirms_nothing.rs",
+        "red_with_no_control_stays_tried_unless_the_control_is_off",
     ),
     needs(
         "crates/engine/tests/a_fix_is_proven_only_with_its_control_green_too.rs",

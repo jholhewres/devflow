@@ -2003,14 +2003,13 @@ fn control_of(exploit: &Value) -> Option<String> {
 /// The longest control test's name kept.
 const LONGEST_CONTROL: usize = 300;
 
-/// What a red exploit with no control is warned of: it still confirms, and
-/// from 0.11.0 it does not.
-pub const NO_CONTROL: &str = "Warning: it names no control (`exploit.control.test`, a test in the same file that passes at HEAD), so red may be any failure; from devflow 0.11.0 such an exploit confirms nothing while stages.attack.control is required";
+/// Why a red exploit with no control confirms nothing.
+pub const NO_CONTROL: &str = "it names no control (`exploit.control.test`, a test in the same file that passes at HEAD), so red may be any failure: it confirms nothing while stages.attack.control is required";
 
 /// How a red exploit ends once its control ran beside it: confirmed only
 /// when the control, run after it, passed. A red control, or one that ran no
-/// test, leaves the hypothesis `tried`, `unproven: control`. With none named
-/// it confirms, and says [`NO_CONTROL`].
+/// test, leaves the hypothesis `tried`, `unproven: control`, and so does none
+/// named ([`NO_CONTROL`]).
 pub fn controlled(
     exploit: (&'static str, &'static str, String),
     control: Option<(&'static str, &'static str, String)>,
@@ -2020,9 +2019,9 @@ pub fn controlled(
     }
     match control {
         None => (
-            exploit.0,
-            exploit.1,
-            format!("{}. {NO_CONTROL}", exploit.2.trim_end_matches('.')),
+            "tried",
+            "not_run",
+            format!("unproven: control. Red as it said, but {NO_CONTROL}"),
         ),
         Some(("refuted", _, _)) => exploit,
         Some((_, result, why)) => (
@@ -2246,7 +2245,12 @@ impl Exploits<'_> {
                 if control.is_none() {
                     control_ran = Some(json!({ "result": "missing", "reason": NO_CONTROL }));
                 }
-                controlled((status, result, why), ended)
+                // A hole confirmed before a control was asked for still
+                // stands: only its own fix shuts it.
+                match control.is_none() && one["again"]["was"] == "confirmed" {
+                    true => (status, result, why),
+                    false => controlled((status, result, why), ended),
+                }
             } else {
                 (status, result, why)
             };

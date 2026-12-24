@@ -198,8 +198,8 @@ tree, its **control** passes: a test in the same file (`exploit.control.test`)
 on the same path with a benign input, or its rightful owner. The control runs
 only after a red exploit that failed as it said. A red control means the
 exploit fails for any input: the hypothesis stays `tried`, `unproven:
-control`, and holds nothing. An exploit that names no control still confirms
-in 0.10, with a warning in its evidence; from 0.11.0 it confirms nothing.
+control`, and holds nothing. So does an exploit that names no control, but for a
+hole an earlier attack confirmed, which still stands until its fix shuts it.
 Proving a fix runs the control at HEAD too, once the exploit is green there: a
 control that does not pass says the path is broken, not that the hole is shut.
 `stages.attack.control: off` confirms on red alone, as 0.8 did. A session's own

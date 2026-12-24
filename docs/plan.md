@@ -1086,7 +1086,9 @@ default: `crates/engine/src/codemap.rs`, step 1 of the proposal only, no new
 dependency. Tests: the three the proposal names in `crates/engine/tests`, and
 one over a real commit in `codemap_tests.rs`. Bench arm `impact`. Decided here:
 the map is keyed by each file's blob, not by commit, so any commit reuses it;
-cells from the radius are never mandatory. `review::Given` gains `home`, which
+cells from the radius are never mandatory. The same release makes a missing
+control an error, as 0.10.0 warned: a red exploit that names none stays `tried`,
+but for a hole an earlier attack confirmed, which stands until its fix shuts it. `review::Given` gains `home`, which
 a host of the engine fills or leaves `None`.
 
 ## Release
