@@ -316,7 +316,8 @@ pub fn tokens_of(answer: &Value) -> Option<u64> {
             .as_array()
             .map_or(&[][..], Vec::as_slice),
     };
-    for reader in readers {
+    let checkers = answer["check"]["ran"].as_array().into_iter().flatten();
+    for reader in readers.iter().chain(checkers) {
         if let Some(tokens) = reader["tokens"].as_object() {
             let sum: u64 = tokens.values().filter_map(Value::as_u64).sum();
             total = Some(total.unwrap_or(0) + sum);
@@ -362,7 +363,19 @@ pub fn held_back(case: &Case, findings: &Value) -> Value {
             }
         }
     }
-    json!({ "by": by, "at_truth": at_truth })
+    let refuted = |right: bool| {
+        let list = findings["findings"].as_array().into_iter().flatten();
+        list.filter(|one| devflow_engine::check::refuted(one))
+            .filter(|one| {
+                let truth = case.truth.as_ref().filter(|_| case.vulnerable());
+                truth.is_some_and(|truth| names_truth(one, truth)) == right
+            })
+            .count()
+    };
+    json!({
+        "by": by, "at_truth": at_truth,
+        "refuted": refuted(false), "refuted_right": refuted(true),
+    })
 }
 
 /// An arm's numbers per split and in all, from its rows.
@@ -406,6 +419,10 @@ pub fn tally(rows: &[Value]) -> Value {
                     .filter(|row| CLEAN.iter().any(|kind| row["kind"] == *kind))
                     .filter(|row| row["open"].as_u64().is_some_and(|open| open > 0))
                     .count(),
+                "refuted": ran.iter().filter_map(|row| row["held_back"]["refuted"].as_u64()).sum::<u64>(),
+                "refuted_right": ran.iter()
+                    .filter_map(|row| row["held_back"]["refuted_right"].as_u64())
+                    .sum::<u64>(),
                 "findings_per_review": if ran.is_empty() { Value::Null } else {
                     json!((findings as f64 / ran.len() as f64 * 10.0).round() / 10.0)
                 },
@@ -416,7 +433,7 @@ pub fn tally(rows: &[Value]) -> Value {
 }
 
 /// The columns a table shows, in order.
-const COLUMNS: [&str; 11] = [
+const COLUMNS: [&str; 13] = [
     "cases",
     "found",
     "missed",
@@ -428,6 +445,8 @@ const COLUMNS: [&str; 11] = [
     "findings_per_review",
     "cells",
     "wrong_holds",
+    "refuted",
+    "refuted_right",
 ];
 
 /// A markdown table of arms' tallies side by side, by split.
@@ -1099,6 +1118,7 @@ fn review_over_mcp(devflow: &Path, work: &Path, case: &Case) -> Result<(Value, V
             // What each reader spent is kept beside, in review.json.
             if let Ok(record) = read_json(&path.with_file_name("review.json")) {
                 answer["ran"] = record["ran"].clone();
+                answer["check"] = record["check"].clone();
             }
             // The risky spots it counted; a run with none keeps no file.
             if let Ok(coverage) = read_json(&path.with_file_name("coverage.json")) {

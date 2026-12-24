@@ -28,6 +28,8 @@ pub mod calibrate;
 pub mod call;
 #[doc(hidden)]
 pub mod canary;
+#[doc(hidden)]
+pub mod check;
 pub mod config;
 #[doc(hidden)]
 pub mod coverage;

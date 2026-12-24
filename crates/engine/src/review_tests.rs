@@ -2591,3 +2591,108 @@ fn the_first_try_leaves_seconds_to_end_it_on_a_busy_machine() {
         "{to_end:?} to end a try that ran out"
     );
 }
+
+/// A reviewer's medium the second check refutes, on a real commit: it is
+/// shown and holds nothing, its reader's spend is counted, and the run's
+/// next call asks nobody again.
+#[cfg(unix)]
+#[test]
+fn a_second_check_takes_away_a_block_it_refuted_with_a_line_at_head() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    let git_in = |args: &[&str]| -> String {
+        let done = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(root)
+            .output()
+            .expect("git");
+        assert!(done.status.success(), "git {args:?}");
+        String::from_utf8_lossy(&done.stdout).trim().to_owned()
+    };
+    git_in(&["init", "-q"]);
+    git_in(&["commit", "-q", "--allow-empty", "-m", "base"]);
+    let base = git_in(&["rev-parse", "HEAD"]);
+    std::fs::create_dir_all(root.join("src")).expect("src");
+    let code = "let link = quoted(link);\nos.system(f\"xdg-open {link}\")\n";
+    std::fs::write(root.join("src/app.rs"), code).expect("code");
+    git_in(&["add", "src/app.rs"]);
+    git_in(&["commit", "-q", "-m", "open"]);
+    let head = git_in(&["rev-parse", "HEAD"]);
+    let diff = git_in(&["diff", &base, &head]);
+
+    let mut found = finding("src/app.rs", 2, "medium", "Shell injection in open");
+    found["evidence"] = json!("src/app.rs:2 `os.system(f\"xdg-open {link}\")`");
+    found["confidence"] = json!("medium");
+    let said = answer("claude", "devflow-all", vec![found]);
+    let refuting = json!({ "checks": [{ "finding": 0, "verdict": "refuted", "why": "control",
+        "reason": "the link is quoted first", "evidence": "src/app.rs:1 `let link = quoted(link);`" }] });
+    let cli = root.join("claude-fake");
+    written_apart(
+        &cli,
+        &format!(
+            "#!/bin/sh\nprompt=$(cat)\ncase \"$prompt$*\" in\n*'Findings to check'*) echo asked >> \"$0.checks\"; cat <<'EOF'\n{refuting}\nEOF\n;;\n*) cat <<'EOF'\n{said}\nEOF\n;;\nesac\n"
+        ),
+    );
+    let program = cli.display().to_string();
+    let reach = move |_: Agent| Ok(program.clone());
+    let mut config = config_with(
+        vec![reviewer(Agent::Claude, "devflow-all")],
+        Consolidate::Nothing,
+    );
+    config.review.block_on = crate::config::Severity::ALL[..3].to_vec();
+    let files = vec!["src/app.rs".to_owned()];
+    let change = || Git {
+        base: &base,
+        head: &head,
+        files: &files,
+        diff: &diff,
+    };
+    let ran = |config: &Config, asked: Asked| {
+        Ran {
+            root,
+            config,
+            asked,
+            reach: &reach,
+            jev: None,
+        }
+        .review_of(change(), None)
+        .expect("reviewed")
+    };
+    let asked_times = || {
+        std::fs::read_to_string(root.join("claude-fake.checks"))
+            .map_or(0, |text| text.lines().count())
+    };
+
+    let off = ran(&config, fresh());
+    assert_eq!(summary(&off)["verdict"], "request_changes");
+    assert_eq!((asked_times(), off.check), (0, None));
+
+    config.review.check = crate::config::SecondCheck::Single;
+    let done = ran(&config, fresh());
+    let answer = summary(&done);
+    assert_eq!(answer["verdict"], "approve", "{answer}");
+    assert_eq!(answer["findings"].as_array().map(Vec::len), Some(1));
+    assert!(
+        answer["refuted"][0]
+            .as_str()
+            .is_some_and(|said| said.contains("the link is quoted first")),
+        "{answer}"
+    );
+    assert!(
+        answer["spent"].to_string().contains("\"check\""),
+        "{answer}"
+    );
+    assert!(
+        comment(&done, &[]).contains("Second check: single, 1 of the blocking findings: 1 refuted")
+    );
+    assert!(root.join(&done.folder).join("check-checker.txt").is_file());
+
+    let mut again = fresh();
+    again.run = Some(done.stamp.clone());
+    let again = ran(&config, again);
+    assert_eq!(summary(&again)["verdict"], "approve");
+    assert_eq!(again.check, done.check);
+    assert_eq!(asked_times(), 1, "one check for one run");
+}

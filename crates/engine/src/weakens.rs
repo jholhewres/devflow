@@ -13,7 +13,7 @@ use std::path::Path;
 
 use serde_json::json;
 
-use crate::config::{AttackRun, Config, Coverage, Severity, Verify};
+use crate::config::{AttackRun, Config, Coverage, SecondCheck, Severity, Verify};
 use crate::scale::Scale;
 
 /// The most guarding files read on each side: past it, the rest are not
@@ -51,6 +51,8 @@ pub struct Guarding {
     pub control: bool,
     /// How the review's coverage counts, then the attack's.
     pub coverage: [Coverage; 2],
+    /// Whether a second check may take blocks away.
+    pub check: bool,
     pub texts: Texts,
 }
 
@@ -70,6 +72,7 @@ impl Guarding {
             bypass: config.stages.attack.bypasses(),
             control: config.stages.attack.controls(),
             coverage: [config.review.covers(), config.stages.attack.covers()],
+            check: config.review.check != SecondCheck::Off,
             texts,
         }
     }
@@ -88,6 +91,7 @@ impl Guarding {
             "bypass": self.bypass,
             "control": self.control,
             "coverage": self.coverage,
+            "check": self.check,
             "overlays": self.texts.overlays,
             "rubrics": self.texts.rubrics,
             "threat_model": self.texts.threat_model,
@@ -278,6 +282,9 @@ pub fn weakens(base: &Guarding, head: &Guarding) -> Vec<String> {
             ));
         }
     }
+    if head.check && !base.check {
+        said.push("review.check was switched on".to_owned());
+    }
     files_loosened(&base.texts.overlays, &head.texts.overlays, &mut said);
     files_loosened(&base.texts.rubrics, &head.texts.rubrics, &mut said);
     if let Some((path, before)) = &base.texts.threat_model {
@@ -307,6 +314,7 @@ pub fn held_to(head: &Config, base: &Config, base_texts: &Texts, head_texts: &Te
     config.stages.attack.bypass = base.stages.attack.bypass;
     config.stages.attack.control = base.stages.attack.control;
     config.review.coverage = base.review.coverage;
+    config.review.check = base.review.check;
     config.stages.attack.coverage = base.stages.attack.coverage;
     let files = base_texts
         .overlays

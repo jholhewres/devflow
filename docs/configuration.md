@@ -133,6 +133,18 @@ whole:
 devflow config set review.scale '{"enabled":false,"sinks":false}'
 ```
 
+## The second check
+
+`review.check` has the findings that block read once more
+([security](security.md#the-second-check)): `off` (the default), `single` or
+`council`. It runs only where `review.block_on` has `medium`:
+
+```yaml
+review:
+  block_on: [critical, high, medium]
+  check: single
+```
+
 ## Coverage
 
 `review.coverage` and `stages.attack.coverage` count the risky spots of a

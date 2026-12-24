@@ -175,6 +175,14 @@ pub fn first_agent(config: &Config) -> Agent {
         .map_or(Agent::Claude, |first| first.agent)
 }
 
+/// The model the first reviewer reads on: the review stage's with none.
+pub fn first_model(config: &Config) -> Option<String> {
+    match config.review.reviewers.first() {
+        Some(first) => reviewer_resolved(config, first).0,
+        None => review_default(config),
+    }
+}
+
 /// The models each stage runs on as devflow.yaml says them, and what the
 /// card's session and the analysis open with on `agent`.
 pub fn plan(config: &Config, agent: Agent) -> serde_json::Value {

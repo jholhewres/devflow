@@ -1011,6 +1011,8 @@ landing on its own.
 - A reader's answer may carry `coverage`, `not_reviewed` and `debrief`; a
   host that hands back `reports` may leave them out.
 - The gate's answer and gate.json gain `would_hold`.
+- With `review.check` on, a finding gains `check`, and a review's answer
+  `check` and `refuted`.
 - devflow.yaml gains `review.coverage`, `stages.attack.coverage` and
   `security.actors`. `devflow config` now writes `stages.attack.control`
   back, which it dropped.
@@ -1051,6 +1053,15 @@ delta, so its cells are not the change's: the gate seeds them again and a
 re-review keeps what the one before closed in files it did not touch; and where
 no attack is due on the diff, a reader's quoted line must be able to clean a
 cell, or nothing could.
+
+**Phase 6: a second check of blocking findings.** `review.check: single` or
+`council`, off by default, only where `block_on` has `medium`; it takes a block
+away only on a reason devflow knows and a line found at HEAD, and fails closed.
+Bench arms `medium`, `check-single` and `check-council`. Tests: the seven the
+proposal names in `crates/engine/tests`, and one over a real commit with a fake
+CLI. Decided here: the severity a checker would give is recorded and moves
+nothing, since no quote shows it; a change that switches the check on loosens
+its own review; the persona is devflow's own text.
 
 ## Release
 

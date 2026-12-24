@@ -195,6 +195,10 @@
           "type": "object",
           "description": "Set by devflow: whether the code the evidence quotes in backticks is in the file at HEAD near the line (found), once elsewhere (moved, from the line said), or nowhere (not_found, which holds nothing)."
         },
+        "check": {
+          "type": "object",
+          "description": "Set by devflow when a second check read this blocking finding again (review.check): verdict (confirmed, contested, unclear, or refuted, which holds nothing), why, reason, evidence, the severity it would give, and restored, once the person took a refutation back."
+        },
         "raised": {
           "type": "object",
           "description": "Set by devflow when a run confirmed the finding's exploit and its class's floor raised the severity: from, the severity said, and why."

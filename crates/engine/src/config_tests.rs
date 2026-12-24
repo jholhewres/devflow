@@ -596,3 +596,18 @@ fn coverage_and_the_roles_are_read_written_back_and_refused_when_wrong() {
     refused("version: 2\nsecurity: { actors: [a, b, c, d, e, f, g, h, i] }\n");
     refused("version: 2\nsecurity: { actors: ['Jo Doe'] }\n");
 }
+
+#[test]
+fn the_second_check_is_off_unless_said_and_is_written_back() {
+    use crate::config::SecondCheck;
+    let read = |check: &str| {
+        parse(&format!("version: 1\nreview:\n  check: {check}\n")).map(|config| config.review.check)
+    };
+    assert_eq!(Config::default().review.check, SecondCheck::Off);
+    assert_eq!(read("off").expect("off"), SecondCheck::Off);
+    assert!(read("maybe").is_err());
+    let mut config = Config::default();
+    config.review.check = SecondCheck::Council;
+    let again = parse(&crate::render::render(&config)).expect("rendered");
+    assert_eq!(again.review.check, SecondCheck::Council);
+}

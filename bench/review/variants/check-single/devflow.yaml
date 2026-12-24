@@ -1,0 +1,6 @@
+version: 1
+review:
+  reviewers:
+    - { agent: claude, persona: devflow-all }
+  block_on: [critical, high, medium]
+  check: single

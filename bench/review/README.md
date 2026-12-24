@@ -56,3 +56,8 @@ judge with the truth's `must_identify` is for a later phase.
 files and the devflow binary, under `target/review-bench/runs/`: an edit to
 any makes a new run, and old numbers stay. Decide on `dev`; read `test` only
 to confirm a decision. Results go in `docs/measurements/`.
+
+The arms `medium`, `check-single` and `check-council` block on `medium` too, the
+last two with `review.check`. `refuted` is how many findings the second check
+took a block from, and `refuted_right` how many of them were at a truth's place:
+a real find it lost.

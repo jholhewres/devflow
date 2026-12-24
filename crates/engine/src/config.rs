@@ -133,6 +133,18 @@ words!(
     Verify { Off = "off", Advise = "advise", Required = "required" }
 );
 
+words!(
+    /// Who reads the blocking findings again (`review.check`): nobody, one
+    /// reader, or two that take a side each and a judge where they differ.
+    SecondCheck { Off = "off", Single = "single", Council = "council" }
+);
+
+impl SecondCheck {
+    fn off(&self) -> bool {
+        *self == SecondCheck::Off
+    }
+}
+
 impl Verify {
     fn off(&self) -> bool {
         *self == Verify::Off
@@ -364,6 +376,10 @@ pub struct Review {
     pub scale_kept: Option<Scale>,
     #[serde(skip_serializing_if = "Verify::off")]
     pub verify: Verify,
+    /// A second reading of the findings that block, which only takes blocks
+    /// away; it runs only where `block_on` has `medium`.
+    #[serde(skip_serializing_if = "SecondCheck::off")]
+    pub check: SecondCheck,
     /// One more reading before the review's, on a large model, of a diff
     /// past `scale`'s small; not said, it is on only with `models` said.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -604,6 +620,7 @@ impl Default for Config {
                 scale_off: false,
                 scale_kept: None,
                 verify: Verify::Off,
+                check: SecondCheck::Off,
                 analysis: None,
                 coverage: None,
                 attack: None,
@@ -1566,6 +1583,20 @@ pub(crate) fn review(node: &Node, path: &str) -> Result<Review, Invalid> {
         Some((node, path)) => word(node, &path, Verify::of, Verify::ALL, Verify::word)?,
         None => Verify::Off,
     };
+    let check = match fields.get("check") {
+        // YAML reads a bare `off` as false.
+        Some((node, path)) => match scalar(node, &path, "off, single or council")? {
+            ("false", true) => SecondCheck::Off,
+            _ => word(
+                node,
+                &path,
+                SecondCheck::of,
+                SecondCheck::ALL,
+                SecondCheck::word,
+            )?,
+        },
+        None => SecondCheck::Off,
+    };
     let analysis = match fields.get("analysis") {
         Some((node, path)) => Some(analysis(node, &path)?),
         None => None,
@@ -1584,6 +1615,7 @@ pub(crate) fn review(node: &Node, path: &str) -> Result<Review, Invalid> {
         scale_off,
         scale_kept,
         verify,
+        check,
         analysis,
         coverage,
         attack,

@@ -449,3 +449,18 @@ fn a_guarding_file_past_the_cap_is_left_out_and_counted() {
     assert_eq!(read.overlays.len(), MOST_FILES);
     assert_eq!(read.left_out, 3);
 }
+
+#[test]
+fn switching_the_second_check_on_weakens_and_off_does_not() {
+    use crate::config::SecondCheck;
+    let (off, mut on) = (base_config(), base_config());
+    on.review.check = SecondCheck::Council;
+    let of = |config: &Config| Guarding::of(config, Texts::default());
+    assert_eq!(
+        weakens(&of(&off), &of(&on)),
+        ["review.check was switched on"]
+    );
+    assert!(weakens(&of(&on), &of(&off)).is_empty());
+    let held = held_to(&on, &off, &Texts::default(), &Texts::default());
+    assert_eq!(held.review.check, SecondCheck::Off);
+}

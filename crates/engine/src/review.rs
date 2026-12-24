@@ -87,6 +87,9 @@ const MOST_TOOL_LINES: usize = 30;
 const MOST_CHANGED: usize = 200;
 /// Kept back from the reviewers for the consolidating pass.
 const PASS: Duration = Duration::from_secs(180);
+/// What a second check of the blocking findings may take, held back from the
+/// readers when one may be due.
+const CHECK: Duration = Duration::from_secs(300);
 
 /// What a review is asked. `Default` lets a host build one by the fields it
 /// knows, so a field added later never breaks it.
@@ -562,7 +565,7 @@ pub(crate) fn text_in(
 }
 
 /// A persona's instructions, without the frontmatter that names it.
-fn instructions(text: &str) -> &str {
+pub(crate) fn instructions(text: &str) -> &str {
     text.strip_prefix("---\n")
         .and_then(|rest| rest.split_once("\n---\n"))
         .map_or(text, |(_, body)| body)
@@ -1289,6 +1292,8 @@ pub struct Done {
     pub axes: Vec<String>,
     /// The change's cells summed up ([`crate::coverage::summary`]).
     pub coverage: Option<Value>,
+    /// What the second check did, with who read for it under `ran`.
+    pub check: Option<Value>,
 }
 
 impl Done {
@@ -1653,7 +1658,12 @@ fn reviewed_anew(given: &Given) -> Result<(String, PathBuf, Record), String> {
         packet_at: path.join(PACKET).display().to_string(),
         packet,
     };
-    let deadline = given.budget.saturating_sub(PASS);
+    let review = &given.config.review;
+    let held = match crate::check::due(review.check, &review.block_on) {
+        true => PASS + CHECK.min(given.budget / 4),
+        false => PASS,
+    };
+    let deadline = given.budget.saturating_sub(held);
     let scale = scale::chosen(
         &given.config.review,
         given.previous.map(|previous| previous.run.as_str()),
@@ -2211,6 +2221,148 @@ fn with_carried(
     }
 }
 
+/// Who read for a second check, off its summary.
+fn checkers(check: Option<&Value>, by: &str) -> Vec<Ran> {
+    let ran = check.and_then(|check| check["ran"].as_array());
+    ran.into_iter()
+        .flatten()
+        .filter_map(|one| Ran::of(one, by))
+        .collect()
+}
+
+/// The findings the second check refuted, by their place in findings.json.
+fn refuted_said(done: &Done) -> Vec<String> {
+    let list = done.findings.as_ref().map(|kept| &kept["findings"]);
+    list.and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter(|(_, one)| crate::check::refuted(one))
+        .map(|(at, one)| {
+            format!(
+                "{at}: {}",
+                findings::line_of(one, done.verify).trim_start_matches("- ")
+            )
+        })
+        .collect()
+}
+
+/// The second check of the findings that block, once every axis answered:
+/// on the first reviewer's agent and model, each verdict kept on its
+/// finding, what each reader said in a file of the run.
+fn second_check(
+    given: &Given,
+    path: &Path,
+    (record, pending): (&Record, &[String]),
+    (merged, earlier, previous): (&mut [Value], Option<&Value>, Option<&Previous>),
+    began: Instant,
+) -> Result<Option<Value>, String> {
+    let review = &given.config.review;
+    let before = read_json(path, RECORD).and_then(|kept| kept.get("check").cloned());
+    if !crate::check::due(review.check, &review.block_on) || !pending.is_empty() {
+        return Ok(before);
+    }
+    crate::check::kept(
+        merged,
+        earlier
+            .and_then(|earlier| earlier["findings"].as_array())
+            .map_or(&[][..], Vec::as_slice),
+        previous.map_or(&[][..], |previous| &previous.findings),
+        record.touched.as_ref().unwrap_or(&findings::Touched::new()),
+        previous.map_or("", |previous| &previous.run),
+    );
+    let agent = models::first_agent(given.config);
+    let model = models::first_model(given.config);
+    let persona = effective_persona_in(
+        given.root,
+        given.personas,
+        crate::check::PERSONA,
+        &given.config.at_base,
+    )?
+    .text;
+    let packet = std::fs::read_to_string(path.join(PACKET)).unwrap_or_default();
+    let model_path = crate::attack::threat_model_path(given.root);
+    let threat_model = crate::attack::threat_model_in(given.root, given.config)?;
+    let threat_model = threat_model.map(|text| (given.redact)(&text));
+    let ran: std::sync::Mutex<Vec<Ran>> = std::sync::Mutex::new(Vec::new());
+    let ask = |role: &str, prompt: &str| -> Result<String, String> {
+        let left = given.budget.saturating_sub(began.elapsed()).min(CHECK);
+        // A council's judge reads after its two sides.
+        let deadline = match role {
+            "advocate" | "skeptic" => left * 3 / 5,
+            _ => left,
+        };
+        let said = turn_in(
+            given.personas.dialect,
+            &Turn {
+                agent,
+                model: model.as_deref(),
+                reach: given.reach,
+                prompt: &(given.redact)(prompt),
+                cwd: given.root,
+                env: given.env,
+                deadline,
+            },
+        );
+        let mut one = Ran {
+            agent: agent.word().to_owned(),
+            persona: format!("{}/{role}", crate::check::PERSONA),
+            model: model.clone(),
+            by: given.personas.dialect.product.to_owned(),
+            duration_ms: None,
+            file: None,
+            findings: 0,
+            reason: said.as_ref().err().cloned(),
+            stage: Some("check".to_owned()),
+            tokens: None,
+            tries: Vec::new(),
+        };
+        if let Ok(said) = &said {
+            one.duration_ms = Some(said.duration_ms);
+            one.tokens = said.tokens;
+            write(
+                path,
+                &format!("check-{role}.txt"),
+                &(given.redact)(&said.text),
+            )?;
+        }
+        if let Ok(mut ran) = ran.lock() {
+            ran.push(one);
+        }
+        said.map(|said| said.text)
+    };
+    let head = record.head.as_str();
+    let case = crate::check::Case {
+        mode: review.check,
+        block_on: &review.block_on,
+        verify: review.verify,
+        persona: &persona,
+        packet: &packet,
+        threat_model: threat_model
+            .as_deref()
+            .map(|text| (model_path.as_str(), text)),
+        text_at: &|file| {
+            if !crate::git::plain_revision(head) {
+                return Err("no commit to read it at".to_owned());
+            }
+            crate::git::text_at(given.root, head, file, MOST_QUOTED_FILE)
+                .map_err(|err| err.to_string())
+        },
+    };
+    let Some(mut check) = crate::check::checked(merged, &case, &ask) else {
+        return Ok(before);
+    };
+    // What an earlier call of this run spent on its check stays counted.
+    let mut all: Vec<Value> = before
+        .as_ref()
+        .and_then(|before| before["ran"].as_array().cloned())
+        .unwrap_or_default();
+    let ran = ran.into_inner().unwrap_or_default();
+    all.extend(ran.iter().map(Ran::to_json));
+    check["ran"] = json!(all);
+    Ok(Some(check))
+}
+
 /// The change's cells as the merged findings leave them, kept in the run:
 /// seeded with its first answer, read back after. `None` when it has none,
 /// or with `coverage: off`.
@@ -2346,6 +2498,13 @@ pub fn reviewed(given: &Given) -> Result<Done, String> {
             .and_then(|earlier| earlier["findings"].as_array())
             .map_or(&[][..], Vec::as_slice),
     );
+    let check = second_check(
+        given,
+        &path,
+        (&record, &pending),
+        (&mut merged, earlier.as_ref(), previous.as_ref()),
+        began,
+    )?;
     let exploits = exploits_kept(given, earlier.as_ref(), previous.as_ref(), &merged);
     let findings_json = (!record.answers.is_empty()).then(|| {
         let mut findings_json = findings_json_of(given, &record, &merged, &pending, &consolidated);
@@ -2394,6 +2553,7 @@ pub fn reviewed(given: &Given) -> Result<Done, String> {
         retro: record.retro,
         axes: record.axes,
         coverage,
+        check,
     };
     write(&path, RECORD, &pretty(&recorded(&done)))?;
     Ok(done)
@@ -2483,6 +2643,7 @@ fn verified(given: &Given, stamp: String, path: &Path, record: Record) -> Result
         retro: record.retro,
         axes: record.axes,
         coverage,
+        check: read_json(path, RECORD).and_then(|kept| kept.get("check").cloned()),
     })
 }
 
@@ -2535,6 +2696,9 @@ pub fn recorded(done: &Done) -> Value {
     }
     if let Some(coverage) = &done.coverage {
         recorded["coverage"] = coverage.clone();
+    }
+    if let Some(check) = &done.check {
+        recorded["check"] = check.clone();
     }
     recorded
 }
@@ -2616,6 +2780,9 @@ pub fn comment(done: &Done, links: &[(String, String)]) -> String {
             text.push_str(&format!("Not reviewed: {}\n", left.join(", ")));
         }
     }
+    if let Some(check) = &done.check {
+        text.push_str(&format!("\nSecond check: {}\n", crate::check::line(check)));
+    }
     let consolidated = &done.consolidated;
     if consolidated.from > 0 {
         text.push_str(&format!(
@@ -2644,6 +2811,13 @@ pub fn comment(done: &Done, links: &[(String, String)]) -> String {
             } else {
                 lines.join("\n") + "\n"
             });
+        }
+    }
+    let refuted = refuted_said(done);
+    if !refuted.is_empty() {
+        text.push_str("\nRefuted by the second check, the person's to restore:\n");
+        for one in &refuted {
+            text.push_str(&format!("- {one}\n"));
         }
     }
     if !done.dropped.is_empty() {
@@ -2830,7 +3004,16 @@ pub fn summary(done: &Done) -> Value {
     {
         answer["exploits"] = exploits.clone();
     }
-    let spent = spent(&done.ran);
+    if let Some(check) = &done.check {
+        answer["check"] = json!(crate::check::line(check));
+    }
+    let refuted = refuted_said(done);
+    if !refuted.is_empty() {
+        answer["refuted"] = json!(refuted);
+    }
+    let mut ran = done.ran.clone();
+    ran.extend(checkers(done.check.as_ref(), done.dialect.product));
+    let spent = spent(&ran);
     if !spent.is_empty() {
         answer["spent"] = json!(spent);
     }
@@ -2849,11 +3032,12 @@ pub fn spent_newest(runs: &Runs) -> Option<Value> {
         })
         .max_by_key(|(_, run, _)| crate::runs::seconds_of(run))?;
     let record: Value = serde_json::from_str(&std::fs::read_to_string(at).ok()?).ok()?;
-    let ran: Vec<Ran> = record["ran"]
+    let mut ran: Vec<Ran> = record["ran"]
         .as_array()?
         .iter()
         .filter_map(|one| Ran::of(one, "devflow"))
         .collect();
+    ran.extend(checkers(record.get("check"), "devflow"));
     Some(json!({ "card": card, "run": run, "spent": spent(&ran) }))
 }
 

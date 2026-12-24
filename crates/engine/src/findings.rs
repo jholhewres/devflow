@@ -34,7 +34,7 @@ pub const REQUIRED: [&str; 9] = [
 ];
 
 /// Everything a finding may carry: the schema allows nothing else.
-pub const FIELDS: [&str; 30] = [
+pub const FIELDS: [&str; 31] = [
     "file",
     "line",
     "end_line",
@@ -65,10 +65,11 @@ pub const FIELDS: [&str; 30] = [
     "quote",
     "raised",
     "reattributed",
+    "check",
 ];
 
 /// What devpit sets on a finding, never a reviewer.
-const DEVPITS: [&str; 13] = [
+const DEVPITS: [&str; 14] = [
     "found_by",
     "agreement",
     "false_positive",
@@ -82,6 +83,7 @@ const DEVPITS: [&str; 13] = [
     "quote",
     "raised",
     "reattributed",
+    "check",
 ];
 
 /// Where a finding came from when not a reviewer's opinion: the attack's
@@ -332,7 +334,7 @@ pub fn problems(report: &Value) -> Vec<String> {
 }
 
 /// The one JSON object a reviewer wrote, through any prose or fence around it.
-fn object_in(said: &str) -> Result<Value, String> {
+pub(crate) fn object_in(said: &str) -> Result<Value, String> {
     let (Some(start), Some(end)) = (said.find('{'), said.rfind('}')) else {
         return Err("its answer holds no JSON object".to_owned());
     };
@@ -887,6 +889,9 @@ pub fn held_back(finding: &Value) -> Option<&'static str> {
     if text(finding, "change") == "pre_existing" {
         return Some("it was there before the change: followed up, holds nothing");
     }
+    if crate::check::refuted(finding) {
+        return Some("a second check refuted it, so it holds nothing");
+    }
     if text(finding, "confidence") == "low" {
         return Some("its reader is not sure of it (low confidence), so it holds nothing");
     }
@@ -970,13 +975,16 @@ pub fn weighed(finding: &Value, verify: Verify) -> (Option<Severity>, Option<&'s
 }
 
 /// The person's word on a finding: a false positive, or taking that back,
-/// which also overrules Jev setting it aside. Kept beside Jev's word as
+/// which also overrules Jev setting it aside and a second check refuting it. Kept beside Jev's word as
 /// `person_verdict`, `fail` or `pass` on its being real, so the two compare.
 pub fn person_said(finding: &mut Value, false_positive: bool) {
     if false_positive {
         finding["false_positive"] = json!(true);
     } else if let Some(fields) = finding.as_object_mut() {
         fields.remove("false_positive");
+    }
+    if finding["check"]["verdict"] == "refuted" {
+        finding["check"]["restored"] = json!(!false_positive);
     }
     let Some(jev) = finding.get_mut("jev").and_then(Value::as_object_mut) else {
         return;
@@ -1117,14 +1125,17 @@ pub fn rechecked<'a>(
 /// aside), and made by the previous run itself, since one it carried keeps
 /// the lines of an older HEAD; on a line the delta changed.
 fn asked_again(finding: &Value, touched: &Touched) -> bool {
+    standing(finding) && finding.get("carried_from").is_none() && on_touched(finding, touched)
+}
+
+/// Whether the delta changed a line this finding is on.
+pub(crate) fn on_touched(finding: &Value, touched: &Touched) -> bool {
     let (start, end) = lines(finding);
-    standing(finding)
-        && finding.get("carried_from").is_none()
-        && touched.get(text(finding, "file")).is_some_and(|ranges| {
-            ranges
-                .iter()
-                .any(|(first, last)| start <= *last as i64 && end >= *first as i64)
-        })
+    touched.get(text(finding, "file")).is_some_and(|ranges| {
+        ranges
+            .iter()
+            .any(|(first, last)| start <= *last as i64 && end >= *first as i64)
+    })
 }
 
 /// The blocking findings of a re-review that repeat one the previous run
@@ -1600,6 +1611,9 @@ fn item_of(finding: &Value, axes: &[&str], verify: Verify) -> String {
     }
     if let Some(why) = held_back(finding) {
         said.push_str(&format!(" — {why}"));
+    }
+    if let Some(check) = crate::check::said(finding) {
+        said.push_str(&format!(" — {check}"));
     }
     if text(finding, "origin") == ATTACK {
         said.push_str(&match exploit_test(finding) {

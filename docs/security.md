@@ -65,11 +65,37 @@ an attacker sends and what happens.
   high and record it with the review tool's `verified`: `off` (the default)
   does not ask, `advise` asks, `required` also counts a high that no PoC run
   confirmed as a medium.
+- **`review.check`** has the blocking findings read a second time (below):
+  `off` (the default), `single` or `council`.
 
 ```sh
 devflow config set review.reviewers '[{"agent":"claude","persona":"devflow-security"}]'
 devflow config set review.verify advise
 ```
+
+### The second check
+
+With `review.check: single`, one more reader, `devflow-checker`, on the first
+reviewer's agent and model, looks in the code at HEAD for the fact that makes
+a blocking finding false. It runs only where `review.block_on` has `medium`,
+once every axis answered, and is given at most ten findings, the most severe
+first: those whose reader was not of `high` confidence, whose quote is at HEAD
+and that no PoC run confirmed. On a re-review, one it confirmed before in lines
+the change since did not touch is not asked again.
+
+It only takes blocks away: it adds no finding and raises no severity. A finding
+is `refuted`, and holds nothing, only with a reason devflow knows (a control on
+the path, an input nobody else writes, a path that does not exist, a defect the
+change did not make, no gain, the threat model's `Not wanted`) and a line
+quoted at its place, which devflow looks for at HEAD. Anything else blocks as
+before: `confirmed`, `unclear`, a finding left out, no answer at all. A refuted
+finding stays in the comment and in the answer's `refuted`; the person's word
+that it is real (`check.restored` in findings.json) makes it hold again, and so
+does a PoC run that confirms it.
+
+`council` asks two readers at once, one for each side, and a judge where they
+differ; a finding the judge upholds blocks as `contested`. It spends up to
+three readings where `single` spends one.
 
 ## What a headless reader may do
 
@@ -156,6 +182,7 @@ stands. A change loosens its review when it:
 - switches `review.scale` on, raises `small_lines`, drops a `sensitive`
   glob or switches `sinks` off;
 - lowers `review.verify` (`required` → `advise` → `off`);
+- switches `review.check` on, since it can take a block away;
 - moves `stages.attack.run` down `per-item` → `sensitive` → `release` →
   `off` (`release` sits below `sensitive` because only a person's call
   starts it), or switches `stages.attack.feedback`, `bypass` or `control` off;

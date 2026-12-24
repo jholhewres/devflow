@@ -329,6 +329,13 @@ fn review(dialect: &Dialect, out: &mut String, config: &Config) {
         );
         let _ = writeln!(out, "  verify: {}", config.review.verify.word());
     }
+    if config.review.check != crate::config::SecondCheck::Off {
+        out.push_str(
+            "  # A second reading of the blocking findings, which only takes blocks away:\n  \
+             # off, single or council. It runs only where block_on has medium.\n",
+        );
+        let _ = writeln!(out, "  check: {}", config.review.check.word());
+    }
     if let Some(coverage) = config.review.coverage {
         out.push_str(
             "  # The risky spots of a change counted: off, shadow (reported) or enforce.\n",

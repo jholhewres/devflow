@@ -87,7 +87,7 @@ fn text(value: &Value) -> String {
 
 /// A place at the start of what an answer said: `src/a.rs`, or
 /// `src/a.rs:3-9`, whatever follows it.
-fn place(said: &str) -> Option<Unread> {
+pub(crate) fn place(said: &str) -> Option<Unread> {
     let first = said.split_whitespace().next()?;
     let first = first
         .trim_matches(['`', ',', ';', '(', ')', '"'])

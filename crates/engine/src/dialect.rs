@@ -249,6 +249,8 @@ impl Dialect {
             .iter()
             .find(|(one, _)| *one == name)
             .map(|(_, text)| *text)
+            // No axis's reviewer, so not among them.
+            .or_else(|| (name == crate::check::PERSONA).then_some(crate::check::PERSONA_TEXT))
     }
 
     /// A rubric's text as this dialect ships it.

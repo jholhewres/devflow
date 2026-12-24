@@ -171,6 +171,10 @@ commit the card began at has them, and the answer says so in `loosened`.
 The gate holds until the person runs `devflow config confirm <item>` on a
 terminal; never edit the settings back to get past it.
 
+With `review.check` on, a second reader looked again at the blocking
+findings. Those in `refuted` hold nothing: show them to the person with the
+line that refuted each, and never restore one yourself.
+
 Done when the answer names the verdict and `findings_file`.
 
 ### 5. Verify the criticals and highs
