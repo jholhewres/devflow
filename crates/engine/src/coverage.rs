@@ -30,6 +30,8 @@ pub const SHORTEST_REASON: usize = 20;
 const MOST_LEADS: usize = 10;
 /// The most exploits a cell keeps as tried on it.
 const MOST_TRIED: usize = 20;
+/// How many attacks may leave a cell open before it is the person's.
+pub const STALLED: u32 = 2;
 /// The most open cells a report names.
 pub const MOST_NAMED: usize = 10;
 
@@ -87,6 +89,10 @@ pub struct Cell {
     /// The exploits that ran on its surface, in this attack and before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tried: Vec<Tried>,
+    /// The review it was closed or left in, when a re-review carried it: its
+    /// files did not change since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
 }
 
 /// An exploit that ran on a cell's surface, by its attack and hypothesis,
@@ -106,6 +112,10 @@ pub struct Coverage {
     /// The files of the change.
     #[serde(default)]
     pub files: Vec<String>,
+    /// Whether the attack stage is due on the change: then a citation
+    /// cleans no cell whose class can reach `high`.
+    #[serde(default)]
+    pub attacked: bool,
     /// What each answer said of the cells.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub said: Vec<Said>,
@@ -232,6 +242,7 @@ impl Gathered<'_> {
                 by: None,
                 rounds: 0,
                 tried: Vec::new(),
+                from: None,
             });
         }
     }
@@ -337,6 +348,7 @@ fn capped(cells: Vec<Cell>, files: &[String]) -> Coverage {
         left_out: all - kept.len(),
         cells: kept,
         files: files.to_vec(),
+        attacked: false,
         said: Vec::new(),
     }
 }
@@ -376,14 +388,33 @@ impl Cell {
         self.by = Some(by.to_owned());
     }
 
-    /// Open again, but for what only the person sets.
+    /// Open again, but for what only the person sets and what an earlier
+    /// review closed.
     fn reopened(&mut self) {
-        if self.state != State::Waived {
+        let kept = self.from.is_some() && !matches!(self.state, State::Open | State::Stalled);
+        if self.state != State::Waived && !kept {
             self.state = State::Open;
             self.evidence = None;
             self.reason = None;
             self.by = None;
         }
+    }
+
+    /// The person's to decide, once enough attacks left it open.
+    fn stalls(&mut self) {
+        if self.state == State::Open && self.rounds >= STALLED {
+            self.state = State::Stalled;
+        }
+    }
+
+    /// The same spot as `other`: a hunk that only moved is one by its file,
+    /// class and role.
+    fn same(&self, other: &Cell) -> bool {
+        self.id == other.id
+            || (self.source == other.source
+                && self.files == other.files
+                && self.class == other.class
+                && self.actor == other.actor)
     }
 
     /// Closed as not applying here, only with a reason that says something.
@@ -433,14 +464,8 @@ fn quoted(finding: &Value) -> bool {
 /// The cells as a review's findings leave them: vulnerable where one that
 /// blocks, its quote at HEAD, is on the cell's surface and of its class;
 /// else as its readers' words leave it ([`crate::covered::taken`]).
-/// `attacked`: the project attacks its changes, so a citation cleans none
-/// that can reach `high`.
-pub fn reviewed(
-    coverage: &mut Coverage,
-    findings: &[Value],
-    (block_on, v): (&[Severity], Verify),
-    attacked: bool,
-) {
+pub fn reviewed(coverage: &mut Coverage, findings: &[Value], (block_on, v): (&[Severity], Verify)) {
+    let attacked = coverage.attacked;
     let said = std::mem::take(&mut coverage.said);
     for cell in &mut coverage.cells {
         cell.reopened();
@@ -490,7 +515,9 @@ pub fn attacked(coverage: &mut Coverage, report: &Value) {
     for cell in &mut coverage.cells {
         // Read again once the session's runs or a proof changed the report,
         // the round this attack counted is counted anew.
-        let counted = answered && report["coverage"].is_object() && cell.state == State::Open;
+        let counted = answered
+            && report["coverage"].is_object()
+            && matches!(cell.state, State::Open | State::Stalled);
         let earlier = cell.rounds.saturating_sub(u32::from(counted));
         cell.rounds = earlier;
         cell.reopened();
@@ -533,8 +560,9 @@ pub fn attacked(coverage: &mut Coverage, report: &Value) {
             cell.reason = one["control"].as_str().map(str::to_owned);
         }
         crate::covered::taken(cell, &said, "attack", true);
-        if answered && cell.state == State::Open {
-            cell.rounds += 1;
+        if cell.state == State::Open {
+            cell.rounds = STALLED.min(cell.rounds + u32::from(answered));
+            cell.stalls();
         }
     }
     coverage.said = said;
@@ -583,32 +611,66 @@ pub fn led(coverage: &mut Coverage, earlier: &Coverage) {
             by: None,
             rounds: 0,
             tried: Vec::new(),
+            from: None,
         });
     }
 }
 
 /// How many earlier attacks left each cell open, and what ran on it,
-/// carried onto the same cells. A hunk that only moved is the same cell by
-/// its file, class and role.
+/// carried onto the same cells. One left open by [`STALLED`] attacks is not
+/// tried again.
 pub fn carried(coverage: &mut Coverage, earlier: &Coverage) {
     for cell in &mut coverage.cells {
         let same = earlier
             .cells
             .iter()
             .find(|one| one.id == cell.id)
-            .or_else(|| {
-                earlier.cells.iter().find(|one| {
-                    one.source == cell.source
-                        && one.files == cell.files
-                        && one.class == cell.class
-                        && one.actor == cell.actor
-                })
-            });
+            .or_else(|| earlier.cells.iter().find(|one| one.same(cell)));
         if let Some(one) = same {
             cell.rounds = one.rounds;
             cell.tried = one.tried.clone();
+            cell.stalls();
         }
     }
+}
+
+/// A re-review's cells with those of the review before it, `run`, whose
+/// files the change since did not touch: as it left them.
+pub fn kept_from(coverage: &mut Coverage, previous: &Coverage, run: &str) {
+    coverage.attacked |= previous.attacked;
+    for one in &previous.cells {
+        let touched = one.files.iter().any(|file| coverage.files.contains(file));
+        let had = coverage.cells.iter().any(|cell| cell.id == one.id);
+        if !touched && !had && coverage.cells.len() < MOST_CELLS {
+            let mut one = one.clone();
+            one.from.get_or_insert_with(|| run.to_owned());
+            coverage.cells.push(one);
+        }
+    }
+}
+
+/// A change's cells as its runs left them: closed where any closed it,
+/// else stalled where one is.
+pub fn standing(mut seeded: Coverage, runs: &[Coverage]) -> Coverage {
+    for cell in &mut seeded.cells {
+        let left = runs.iter().filter_map(|run| {
+            let exact = run.cells.iter().find(|one| one.id == cell.id);
+            exact.or_else(|| run.cells.iter().find(|one| one.same(cell)))
+        });
+        let best = left.max_by_key(|one| match one.state {
+            State::Open => 0,
+            State::Stalled => 1,
+            _ => 2,
+        });
+        if let Some(one) = best {
+            cell.state = one.state;
+            cell.evidence = one.evidence.clone();
+            cell.reason = one.reason.clone();
+            cell.by = one.by.clone();
+            cell.rounds = one.rounds;
+        }
+    }
+    seeded
 }
 
 /// The files an item's body lists under `## Likely files`.
@@ -652,14 +714,16 @@ pub fn of_change(
         .map(|one| one.text)
         .collect();
     let threat_model = crate::attack::threat_model_in(root, config)?;
-    Ok(seeded(&Seeds {
+    let mut cells = seeded(&Seeds {
         diff: git.diff,
         files: git.files,
         boundary: crosses(body, &criteria, config),
         threat_model: threat_model.as_deref(),
         actors: &config.security.actors,
         block_on: &config.review.block_on,
-    }))
+    });
+    cells.attacked = crate::models::attack_on(config, git.files, git.diff);
+    Ok(cells)
 }
 
 /// How many cells are in `state`.
@@ -718,7 +782,17 @@ pub fn line(coverage: &Coverage) -> String {
 /// What a report keeps of its cells: the line, and the open ones that must
 /// be closed, [`MOST_NAMED`] by name.
 pub fn summary(coverage: &Coverage) -> Value {
-    let open = open_mandatory(coverage);
+    let left = open_mandatory(coverage);
+    let (stalled, open): (Vec<&Cell>, Vec<&Cell>) = left
+        .into_iter()
+        .partition(|cell| cell.state == State::Stalled);
+    let named = |cells: &[&Cell]| -> Vec<String> {
+        cells
+            .iter()
+            .take(MOST_NAMED)
+            .map(|cell| said(cell))
+            .collect()
+    };
     json!({
         "line": line(coverage),
         "cells": coverage.cells.len(),
@@ -726,23 +800,68 @@ pub fn summary(coverage: &Coverage) -> Value {
         "open_mandatory": open.len(),
         "not_reviewed": crate::covered::not_reviewed(coverage),
         "dropped": coverage.said.iter().flat_map(|said| &said.dropped).collect::<Vec<_>>(),
-        "open": open.iter().take(MOST_NAMED).map(|cell| said(cell)).collect::<Vec<_>>(),
+        "open": named(&open),
+        "stalled_mandatory": stalled.len(),
+        "stalled": named(&stalled),
     })
 }
 
-/// The open mandatory cells of a [`summary`], as a report lists them.
-pub fn open_said(summary: &Value) -> Vec<String> {
-    let mut said: Vec<String> = summary["open"]
+/// The mandatory cells of a [`summary`] that are open, or `stalled`, as a
+/// report lists them.
+pub fn listed(summary: &Value, state: &str) -> Vec<String> {
+    let mut said: Vec<String> = summary[state]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|one| one.as_str().map(str::to_owned))
         .collect();
-    let all = summary["open_mandatory"].as_u64().unwrap_or_default() as usize;
+    let all = summary[format!("{state}_mandatory")]
+        .as_u64()
+        .unwrap_or_default() as usize;
     if all > said.len() {
         said.push(format!("and {} more", all - said.len()));
     }
     said
+}
+
+/// What the gate says of a change's cells: a line for the mandatory ones
+/// still open, and one for those attacks left open too often, which are the
+/// person's to decide, together. [`MOST_NAMED`] of each by id.
+pub fn holds(coverage: &Coverage, item: &str) -> Vec<String> {
+    let (stalled, open): (Vec<&Cell>, Vec<&Cell>) = open_mandatory(coverage)
+        .into_iter()
+        .partition(|cell| cell.state == State::Stalled);
+    let named = |cells: &[&Cell]| {
+        let mut shown: Vec<String> = cells
+            .iter()
+            .take(MOST_NAMED)
+            .map(|cell| format!("{} {}", cell.id, said(cell)))
+            .collect();
+        if cells.len() > MOST_NAMED {
+            shown.push(format!("and {} more", cells.len() - MOST_NAMED));
+        }
+        shown.join("; ")
+    };
+    let waive = format!("devflow coverage waive {item} <id>... --reason \"<why>\"");
+    let mut lines = Vec::new();
+    if !open.is_empty() {
+        let next = if coverage.attacked {
+            "run the attack stage again (devflow-attack)"
+        } else {
+            "review them (devflow-review), each with the line that shows it"
+        };
+        lines.push(format!(
+            "risky spots of the change nobody looked at: {}: {next}, or the person waives them on a terminal with `{waive}`",
+            named(&open)
+        ));
+    }
+    if !stalled.is_empty() {
+        lines.push(format!(
+            "risky spots {STALLED} attacks left open, not tried again: {}: hand the person this list once; they waive them on a terminal with `{waive}`, or show each shut with an exploit test of their own",
+            named(&stalled)
+        ));
+    }
+    lines
 }
 
 /// A run's cells, when it kept any devflow can read.

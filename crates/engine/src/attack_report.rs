@@ -2099,9 +2099,14 @@ pub fn markdown(report: &Value, known: &Known) -> String {
     }
     if let Some(line) = report["coverage"]["line"].as_str() {
         out.push_str(&format!("Coverage: {line}.\n"));
-        let open = crate::coverage::open_said(&report["coverage"]);
-        if !open.is_empty() {
-            out.push_str(&format!("Not covered yet: {}.\n", open.join("; ")));
+        for (state, said) in [
+            ("open", "Not covered yet"),
+            ("stalled", "Left open too often, the person's to decide"),
+        ] {
+            let cells = crate::coverage::listed(&report["coverage"], state);
+            if !cells.is_empty() {
+                out.push_str(&format!("{said}: {}.\n", cells.join("; ")));
+            }
         }
         let left: Vec<String> = report["coverage"]["not_reviewed"]
             .as_array()

@@ -256,6 +256,21 @@ pub struct Checked {
     pub missing: Vec<String>,
     /// Judged as an evidence or doc card with no code.
     pub no_code: bool,
+    /// What `coverage: enforce` would hold; in `shadow` it holds nothing.
+    pub would_hold: Vec<String>,
+}
+
+impl Checked {
+    /// Takes in what the change's coverage says ([`crate::coverage::holds`]):
+    /// missing in `enforce`, only said in `shadow`.
+    pub fn covered(&mut self, mode: crate::config::Coverage, cells: &crate::coverage::Coverage) {
+        let holds = crate::coverage::holds(cells, &self.card);
+        match mode {
+            crate::config::Coverage::Off => {}
+            crate::config::Coverage::Shadow => self.would_hold = holds,
+            crate::config::Coverage::Enforce => self.missing.extend(holds),
+        }
+    }
 }
 
 fn word<'a>(value: &'a Value, key: &str) -> &'a str {
@@ -360,6 +375,7 @@ pub fn checked(looked: &Looked) -> Checked {
         review,
         missing,
         no_code: looked.no_code,
+        would_hold: Vec::new(),
     }
 }
 
@@ -859,6 +875,7 @@ pub fn recorded(gate: &Gate) -> Value {
         "checks": checked.checks.iter().map(|(name, result)| json!({ "name": name, "result": result })).collect::<Vec<_>>(),
         "review": checked.review,
         "missing": checked.missing,
+        "would_hold": checked.would_hold,
         "no_code": checked.no_code,
         "decisions": decisions_json(gate),
     })
@@ -868,7 +885,7 @@ pub fn recorded(gate: &Gate) -> Value {
 pub fn answer(gate: &Gate, file: Option<&str>) -> Value {
     let (with, of) = gate.counted();
     let said = gate.checked.dialect;
-    json!({
+    let mut answer = json!({
         "result": if gate.passed() { "passed" } else { "failed" },
         "criteria": format!("{with} of {of}"),
         "missing": gate.checked.missing,
@@ -886,7 +903,11 @@ pub fn answer(gate: &Gate, file: Option<&str>) -> Value {
                 said.item
             )
         },
-    })
+    });
+    if !gate.checked.would_hold.is_empty() {
+        answer["would_hold"] = json!(gate.checked.would_hold);
+    }
+    answer
 }
 
 /// A cell of the comment's table, kept to one line.
@@ -944,6 +965,12 @@ pub fn comment(gate: &Gate) -> String {
     } else {
         text.push_str("\nNot done yet:\n");
         for item in &checked.missing {
+            text.push_str(&format!("- {item}\n"));
+        }
+    }
+    if !checked.would_hold.is_empty() {
+        text.push_str("\nHolds nothing, but would with `coverage: enforce`:\n");
+        for item in &checked.would_hold {
             text.push_str(&format!("- {item}\n"));
         }
     }

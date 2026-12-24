@@ -218,7 +218,8 @@ A cell is **mandatory** when its class can reach a severity in
 | `vulnerable` | a confirmed hypothesis, or a finding that blocks and whose quote is at HEAD, on that surface and class |
 | `clean` | an exploit that ran green and names a control file at HEAD; or, where no attack is set up or the class stays below `high`, a reader's `no_issue_found` with a line of the surface quoted as it is at HEAD |
 | `not_applicable` | a reason of at least 20 characters |
-| `waived` | the person |
+| `waived` | the person, on a terminal |
+| `stalled` | nothing: two attacks left it open, so no later one is given it |
 | `open` | anything else |
 
 A cell asked of a role closes only on a hole or a control that names that
@@ -248,8 +249,23 @@ vulnerable, 2 open`, and the attack's report names the mandatory ones still
 open. A later attack on the item counts how many attacks left each open.
 
 `review.coverage` and `stages.attack.coverage` are `shadow` unless set:
-reported, holding nothing, no model call added. `off` counts none. `enforce` is
-read and, for now, holds nothing more than `shadow` does.
+reported, holding nothing, no model call added. The gate's answer then says in
+`would_hold` what `enforce` would hold. `off` counts none.
+
+With `enforce`, the gate holds the item while a mandatory cell is open, in one
+line that names ten and counts the rest. The gate seeds the whole change's
+cells anew and takes each as the item's newest review and attack left it.
+Stalled cells are a line of their own, one list for the person to decide. They
+let the item be done without some with:
+
+```sh
+devflow coverage waive <item> <cell>... --reason "<why, in 20 characters or more>"
+```
+
+It shows the cells, asks on a terminal, and keeps the yes outside the checkout
+(`consent.json`). A waiver lapses when a file of its cell changes. The gate is
+the only thing coverage holds: a range, a worktree or a surface has none, and
+its cells are only reported.
 
 ## The attack stage
 

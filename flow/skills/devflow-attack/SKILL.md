@@ -270,7 +270,8 @@ goes (a tracker, a report, nowhere) is the person's to say.
 Reply with the verdict, each confirmed hypothesis with its test, and what is
 followed up. The report's `Coverage` line counts the risky spots of the
 change, and `Not covered yet` names the ones no exploit of this attack
-reached: say which are left. They hold nothing. Confirmed variants of one cause (one file and class, one function, rule
+reached: say which are left. They hold the gate only with
+`stages.attack.coverage: enforce`. Confirmed variants of one cause (one file and class, one function, rule
 or list) are one family in the report, with the cause's fix and one draft:
 hand them back as one hole, not one per input; one carried is still one of
 them, open. A refuted or unconfirmed hypothesis is never one of them. A

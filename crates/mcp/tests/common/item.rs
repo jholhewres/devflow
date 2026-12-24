@@ -186,6 +186,12 @@ impl Started {
     /// answering `answer`: `None` where this machine has no `script` to
     /// give it one.
     pub fn confirm_on_a_terminal(&self, answer: &str) -> Option<String> {
+        self.on_a_terminal(&format!("config confirm {ITEM}"), answer)
+    }
+
+    /// `devflow <args>`, said as a shell reads them, on a terminal of its
+    /// own, the person answering `answer`; `None` as above.
+    pub fn on_a_terminal(&self, args: &str, answer: &str) -> Option<String> {
         let found = Command::new("script").arg("--version").output();
         if !found.is_ok_and(|found| found.status.success()) {
             return None;
@@ -196,7 +202,7 @@ impl Started {
         let mut child = Command::new("script")
             .args([
                 "-qec",
-                &format!("'{}' config confirm {ITEM}", env!("CARGO_BIN_EXE_devflow")),
+                &format!("'{}' {args}", env!("CARGO_BIN_EXE_devflow")),
                 "/dev/null",
             ])
             .current_dir(&self.root)

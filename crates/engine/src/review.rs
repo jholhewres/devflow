@@ -2232,12 +2232,7 @@ fn covered(
         .map(|answer| crate::covered::said_in(answer, &cells.cells, &text_at))
         .collect();
     let review = &given.config.review;
-    crate::coverage::reviewed(
-        &mut cells,
-        merged,
-        (&review.block_on, review.verify),
-        given.config.stages.attack.run != crate::config::AttackRun::Off,
-    );
+    crate::coverage::reviewed(&mut cells, merged, (&review.block_on, review.verify));
     crate::coverage::write(path, &cells)?;
     Ok(Some(crate::coverage::summary(&cells)))
 }
@@ -2256,12 +2251,21 @@ fn cells_of(given: &Given, path: &Path) -> Result<Option<crate::coverage::Covera
     }
     let cells = match (crate::coverage::read(path), given.git) {
         (Some(cells), _) => Some(cells),
-        (None, Some(git)) => Some(crate::coverage::of_change(
-            given.root,
-            given.config,
-            given.card.body,
-            git,
-        )?),
+        (None, Some(git)) => {
+            let mut cells =
+                crate::coverage::of_change(given.root, given.config, given.card.body, git)?;
+            let previous = given.previous.map(|previous| previous.run.as_str());
+            let before = previous.and_then(|run| {
+                let at = given
+                    .runs
+                    .found(given.card.id, Some(run), crate::coverage::COVERAGE)?;
+                Some((run, crate::coverage::read(at.parent()?)?))
+            });
+            if let Some((run, before)) = before {
+                crate::coverage::kept_from(&mut cells, &before, run);
+            }
+            Some(cells)
+        }
         (None, None) => None,
     };
     Ok(cells.filter(|one| !one.cells.is_empty()))

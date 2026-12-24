@@ -31,7 +31,7 @@ fn after(answer: impl Fn(&str) -> Value) -> State {
     let mut coverage = query();
     let answer = answer(&coverage.cells[0].id);
     coverage.said = vec![said_in(&answer, &coverage.cells, &text_at)];
-    reviewed(&mut coverage, &[], (&BLOCK_ON, Verify::Off), false);
+    reviewed(&mut coverage, &[], (&BLOCK_ON, Verify::Off));
     coverage.cells[0].state
 }
 

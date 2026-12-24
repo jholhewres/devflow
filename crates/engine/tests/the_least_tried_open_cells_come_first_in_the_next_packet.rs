@@ -2,7 +2,7 @@
 //! classes tried on it: only an exploit that ran counts as a try.
 
 use devflow_engine::config::Severity;
-use devflow_engine::coverage::{attacked, carried, seeded, Coverage, Seeds};
+use devflow_engine::coverage::{attacked, carried, seeded, summary, Coverage, Seeds};
 use devflow_engine::covered::{section, ATTACK_ASKS};
 use serde_json::json;
 
@@ -36,8 +36,10 @@ fn the_least_tried_open_cells_come_first_in_the_next_packet() {
         "status": "refuted", "refutation": "run", "ran": { "result": "refuted" } });
     let not_run = json!({ "id": "h2", "class": "sqli", "file": "src/db.py", "line": 50,
         "status": "not_run", "ran": { "result": "not_run" } });
-    let report = json!({ "run": "r1", "attackers": [], "hypotheses": [ran, not_run] });
+    let mut report = json!({ "run": "r1", "attackers": [], "hypotheses": [ran, not_run] });
     attacked(&mut earlier, &report);
+    // Read again, once the session's runs changed its report.
+    report["coverage"] = summary(&earlier);
     attacked(&mut earlier, &report);
     assert_eq!(earlier.cells[0].tried.len(), 1, "one run is one try");
     assert!(earlier.cells[1].tried.is_empty());

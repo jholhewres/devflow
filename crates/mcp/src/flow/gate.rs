@@ -236,6 +236,12 @@ fn gated(
     let mut checked = gate::checked(&looked(config, &item.id, &criteria, read));
     // A change that loosens its own review waits for the person.
     checked.missing.extend(hold);
+    if !read.no_code {
+        let covered = crate::coverage_cli::of_item(project, &server.consent, config, item);
+        if let Some((mode, cells)) = covered {
+            checked.covered(mode, &cells);
+        }
+    }
     let asked = checked.missing.is_empty()
         && (!for_a_hook || jev::mode_of(server, project, config) == Mode::Enforce);
     let jev = asked

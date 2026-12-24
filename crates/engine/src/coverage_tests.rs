@@ -48,6 +48,7 @@ fn a_run_reads_back_what_it_kept_and_keeps_none_without_cells() {
         left_out: 0,
         files: Vec::new(),
         said: Vec::new(),
+        attacked: false,
     };
     write(empty.path(), &none).expect("nothing to write");
     assert!(!empty.path().join(COVERAGE).exists());
@@ -131,4 +132,37 @@ fn an_earlier_attacks_rounds_are_carried_to_the_same_hunk_moved() {
     let failed = json!({ "run": "r2", "attackers": [{ "reason": "timeout" }], "hypotheses": [] });
     attacked(&mut now, &failed);
     assert_eq!(now.cells[0].rounds, 1);
+}
+
+#[test]
+fn a_re_review_keeps_what_the_one_before_closed_in_files_it_did_not_touch() {
+    let of = |file: &str| {
+        let diff = format!(
+            "--- a/{file}\n+++ b/{file}\n@@ -4,0 +4,1 @@\n+cursor.execute(\"SELECT \" + id)\n"
+        );
+        seeded(&Seeds {
+            diff: &diff,
+            files: &[file.to_owned()],
+            boundary: false,
+            threat_model: None,
+            actors: &[],
+            block_on: &BLOCK_ON,
+        })
+    };
+    let mut previous = of("a.py");
+    previous.cells[0].closed(State::Clean, "a.py:4".to_owned(), "review");
+    let mut now = of("b.py");
+    kept_from(&mut now, &previous, "r1");
+    reviewed(&mut now, &[], (&BLOCK_ON, Verify::Off));
+    let states: Vec<State> = now.cells.iter().map(|cell| cell.state).collect();
+    assert_eq!(states, [State::Open, State::Clean]);
+    assert_eq!(now.cells[1].from.as_deref(), Some("r1"));
+    // Touched again, it is read again.
+    let mut again = of("a.py");
+    kept_from(&mut again, &previous, "r1");
+    assert_eq!(again.cells.len(), 1);
+    assert_eq!(again.cells[0].state, State::Open);
+    // The gate reads the whole change's cells off its runs.
+    let whole = standing(of("a.py"), &[now]);
+    assert_eq!(whole.cells[0].state, State::Clean);
 }

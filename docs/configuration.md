@@ -137,8 +137,9 @@ devflow config set review.scale '{"enabled":false,"sinks":false}'
 
 `review.coverage` and `stages.attack.coverage` count the risky spots of a
 change and which were looked at ([security](security.md#coverage)): `off`,
-`shadow` (the default: reported, holding nothing) or `enforce` (today the
-same as `shadow`). `security.actors` names the project's roles, at most 8,
+`shadow` (the default: reported, holding nothing) or `enforce` (the gate holds
+an item while a mandatory one is open; `devflow coverage waive` lets it be done
+without one). `security.actors` names the project's roles, at most 8,
 each asked of what only some may do; names only, never an account:
 
 ```yaml

@@ -85,6 +85,17 @@ struct Kept {
     /// digest no longer matches and the gate asks again.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     loosened: BTreeMap<String, BTreeMap<String, String>>,
+    /// By project, then by work item, then by cell: the risky spots the
+    /// person lets the item be done without.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    waived: BTreeMap<String, BTreeMap<String, BTreeMap<String, Waiver>>>,
+}
+
+/// A waived cell: its files' digest then, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Waiver {
+    pub digest: String,
+    pub reason: String,
 }
 
 /// Where a project's switch comes from: its own decision, or, for a linked
@@ -302,6 +313,31 @@ impl Consent {
         let mut kept = self.kept();
         let items = kept.loosened.entry(key_of(root)).or_default();
         items.insert(item.to_owned(), digest.to_owned());
+        while items.len() > MOST_COMMANDS {
+            items.pop_first();
+        }
+        self.keep(&kept)
+    }
+
+    /// The cells of `item` the person waived in the project.
+    pub fn waived(&self, root: &Path, item: &str) -> BTreeMap<String, Waiver> {
+        Consent::own_or_main(&mut self.kept().waived, root)
+            .and_then(|mut items| items.remove(item))
+            .unwrap_or_default()
+    }
+
+    /// Keeps the person's waivers of `item`'s cells: the newest
+    /// [`MOST_COMMANDS`] items of a project are kept.
+    pub fn waive(
+        &self,
+        root: &Path,
+        item: &str,
+        waivers: &[(String, Waiver)],
+    ) -> Result<(), String> {
+        let mut kept = self.kept();
+        let items = kept.waived.entry(key_of(root)).or_default();
+        let cells = items.entry(item.to_owned()).or_default();
+        cells.extend(waivers.iter().cloned());
         while items.len() > MOST_COMMANDS {
             items.pop_first();
         }

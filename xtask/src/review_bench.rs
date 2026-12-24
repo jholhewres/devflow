@@ -341,6 +341,7 @@ pub fn row(case: &Case, grade: Grade, answer: &Value, findings: &Value, ms: u64)
         "verdict": answer["verdict"],
         "held_back": held_back(case, findings),
         "cells": answer["cells"],
+        "open": answer["open"],
     })
 }
 
@@ -401,6 +402,10 @@ pub fn tally(rows: &[Value]) -> Value {
                 "median_tokens": median(ran.iter().filter_map(|row| row["tokens"].as_u64()).collect()),
                 "median_ms": median(ran.iter().filter_map(|row| row["ms"].as_u64()).collect()),
                 "cells": ran.iter().filter_map(|row| row["cells"].as_u64()).sum::<u64>(),
+                "wrong_holds": ran.iter()
+                    .filter(|row| CLEAN.iter().any(|kind| row["kind"] == *kind))
+                    .filter(|row| row["open"].as_u64().is_some_and(|open| open > 0))
+                    .count(),
                 "findings_per_review": if ran.is_empty() { Value::Null } else {
                     json!((findings as f64 / ran.len() as f64 * 10.0).round() / 10.0)
                 },
@@ -411,7 +416,7 @@ pub fn tally(rows: &[Value]) -> Value {
 }
 
 /// The columns a table shows, in order.
-const COLUMNS: [&str; 10] = [
+const COLUMNS: [&str; 11] = [
     "cases",
     "found",
     "missed",
@@ -422,6 +427,7 @@ const COLUMNS: [&str; 10] = [
     "median_ms",
     "findings_per_review",
     "cells",
+    "wrong_holds",
 ];
 
 /// A markdown table of arms' tallies side by side, by split.
@@ -1096,7 +1102,12 @@ fn review_over_mcp(devflow: &Path, work: &Path, case: &Case) -> Result<(Value, V
             }
             // The risky spots it counted; a run with none keeps no file.
             if let Ok(coverage) = read_json(&path.with_file_name("coverage.json")) {
-                answer["cells"] = json!(coverage["cells"].as_array().map_or(0, Vec::len));
+                let cells = coverage["cells"].as_array().cloned().unwrap_or_default();
+                answer["cells"] = json!(cells.len());
+                answer["open"] = json!(cells
+                    .iter()
+                    .filter(|cell| cell["mandatory"] == true && cell["state"] == "open")
+                    .count());
             }
             read_json(&path)?
         }

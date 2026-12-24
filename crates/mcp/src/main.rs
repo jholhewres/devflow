@@ -9,6 +9,7 @@ use clap::{Parser, Subcommand};
 mod attack_cli;
 mod cli;
 mod consent;
+mod coverage_cli;
 mod credentials;
 mod decisions;
 mod doctor;
@@ -174,6 +175,11 @@ enum Command {
         #[command(flatten)]
         headless: Box<Headless>,
     },
+    /// The risky spots of a work item's change, and which were looked at.
+    Coverage {
+        #[command(subcommand)]
+        action: Covering,
+    },
     /// The reviewer personas as this project reads them.
     Persona {
         #[command(subcommand)]
@@ -215,6 +221,21 @@ enum Configuring {
     /// Confirm, after your yes on a terminal, that a work item's change may
     /// loosen devflow's own review: what it loosens is shown first.
     Confirm { item: String },
+}
+
+#[derive(Subcommand)]
+enum Covering {
+    /// Let a work item be done without looking at these spots of its change,
+    /// named by the ids the gate lists, after your yes on a terminal. A
+    /// waiver lapses when a file of its spot changes.
+    Waive {
+        item: String,
+        #[arg(required = true, value_name = "CELL")]
+        cells: Vec<String>,
+        /// Why, in 20 characters or more.
+        #[arg(long)]
+        reason: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -292,6 +313,14 @@ fn main() -> ExitCode {
         Command::Version { json } => status_cli::version(json),
         Command::Update { check, json } => update::command(check, json),
         Command::Host => host::run(&root),
+        Command::Coverage {
+            action:
+                Covering::Waive {
+                    item,
+                    cells,
+                    reason,
+                },
+        } => coverage_cli::waive(&root, &item, &cells, &reason, &consent::Consent::of_user()),
         Command::Persona {
             action: Personas::Show { name },
         } => status_cli::persona_show(&root, &name),

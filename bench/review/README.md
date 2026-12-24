@@ -31,6 +31,10 @@ binary, so `baseline` is the same arm run by devflow 0.8.0. An arm with a
 `hints.md` gives the one reviewer, after devflow's own persona, that text and
 the places the case's diff reaches a sink.
 
+`cells` is how many risky spots the arm's reviews counted, and `wrong_holds`
+how many clean changes `coverage: enforce` would hold for a mandatory one left
+open.
+
 ```sh
 cargo xtask review-bench --list                       # every case
 cargo xtask review-bench --arm p1 --split dev --jobs 4   # review each dev case, four at once: calls the reviewer

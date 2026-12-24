@@ -149,7 +149,7 @@ fn loosened(
 }
 
 /// Who confirms, as git names them here: for the record only.
-fn who(root: &Path) -> String {
+pub(crate) fn who(root: &Path) -> String {
     std::process::Command::new("git")
         .arg("-C")
         .arg(root)

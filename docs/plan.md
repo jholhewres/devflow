@@ -1010,6 +1010,7 @@ landing on its own.
   default, it holds nothing.
 - A reader's answer may carry `coverage`, `not_reviewed` and `debrief`; a
   host that hands back `reports` may leave them out.
+- The gate's answer and gate.json gain `would_hold`.
 - devflow.yaml gains `review.coverage`, `stages.attack.coverage` and
   `security.actors`. `devflow config` now writes `stages.attack.control`
   back, which it dropped.
@@ -1038,6 +1039,18 @@ only when there is one, and the prompts are otherwise what they were; an
 attacker's second turn answers only for the exploits it was shown, so
 `ASK_AGAIN` asks nothing more; and a malformed part is left out, since refusing
 the answer for it would lose its findings.
+
+**Phase 5: the gate and stalled cells.** `enforce` holds an open mandatory
+cell; `shadow` says it in the gate's `would_hold`; `devflow coverage waive`
+keeps the person's yes until a file of the cell changes; a cell two attacks
+left open is `stalled`, no longer in any packet. Tests: three in
+`crates/mcp/tests` (among them
+`an_open_mandatory_cell_holds_the_item_in_enforce`) and one in
+`crates/engine/tests`. What the proposal got wrong: a re-review reads only the
+delta, so its cells are not the change's: the gate seeds them again and a
+re-review keeps what the one before closed in files it did not touch; and where
+no attack is due on the diff, a reader's quoted line must be able to clean a
+cell, or nothing could.
 
 ## Release
 
