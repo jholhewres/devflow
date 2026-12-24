@@ -1022,7 +1022,8 @@ integration tests in `crates/engine/tests` (among them
 sink, so each hunk needed a walker of its own; a work item keeps no
 `boundary` field once published, so its abuse criteria and sensitive files
 say it; and a hunk that moves changes its cell's id, so rounds are carried by
-file, class and role.
+file, class and role. Measured: `shadow` finds the same at no more cost
+([numbers](measurements/2026-12-coverage.md)).
 
 ## Release
 
