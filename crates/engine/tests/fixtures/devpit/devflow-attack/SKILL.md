@@ -119,6 +119,12 @@ as confirmed or as refuted. One at `block_on`, or a hole confirmed before,
 holds the item as a confirmed one would: an attack that could not run is no
 evidence.
 
+With `defense` in the answer, a defender wrote a patch for a confirmed hole:
+a proposal nobody applied. Read it against the hole's `root`, take what holds,
+run the project's tests, commit and prove. One that only stops the exploit's
+own input is no fix; one `refused` or with a decision in `why` goes to the
+person.
+
 The attacker also reads the project's threat model, `threat-model.md` in
 devflow's folder, and its overlay on the security persona,
 `reviewers/devflow-security.overlay.md`: the project's assets and boundaries,

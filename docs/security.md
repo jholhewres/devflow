@@ -398,6 +398,7 @@ stages:
     concurrency: 1                     # attackers at once, when several are declared
     feedback: on                       # on or off: the attackers' second turn
     bypass: on                         # on or off: a proven fix attacked once more
+    defender: off                      # on or off: a confirmed hole gets a patch to read, never applied
 ```
 
 ```sh
@@ -775,6 +776,32 @@ holds nothing for it; devflow asks nobody in its place.
 
 ```sh
 devflow config set stages.attack.bypass off
+```
+
+## The defender's patch
+
+With `stages.attack.defender: on` (`off` by default), an attack ends with one
+more turn, by a reader that only defends. It is given each hole the sandbox
+confirmed at `block_on` with its control green, those of one root and cause
+together (at most 5 groups), with their exploits, and asked for the patch that
+shuts the cause where it is at fault, not the exploit's own input. When the
+hole leaves no security record, the same patch adds one.
+
+devflow never applies a patch. It checks that the patch is a unified diff of at
+most 64 KB and 20 files, that every path is in the repository and none in git's
+own folder, that it makes no link, submodule or binary, and that git would
+apply it at HEAD (`git apply --check`). One that passes is kept in the run as
+`defense/<id>.patch`; one that does not is `refused`, with why. The `attack`
+answer lists them under `defense`. The session reads each, takes what holds,
+commits and calls prove, whose bypass turn attacks the fix as any other.
+
+The turn runs on the first attacker's agent, and on its model unless
+`defender: { model: … }` names another; its time and tokens are that
+attacker's, kept apart under its `defender`. One that fails or refuses leaves
+the attack as it stood.
+
+```sh
+devflow config set stages.attack.defender on
 ```
 
 ## Holes that chain

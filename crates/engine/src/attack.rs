@@ -1648,7 +1648,7 @@ pub fn record_place(said: &str) -> Option<(String, u64)> {
 }
 
 /// A hypothesis id kept as a folder name: letters, digits, `-` and `_`.
-fn plain_id(id: &str) -> String {
+pub(crate) fn plain_id(id: &str) -> String {
     id.chars()
         .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'))
         .take(40)
@@ -1693,7 +1693,7 @@ pub fn reads_clock(code: &str) -> bool {
 pub const TIMING_RUNS: usize = 3;
 
 /// The one JSON object an attacker's answer holds, whatever is around it.
-fn answer_object(said: &str) -> Result<Value, String> {
+pub(crate) fn answer_object(said: &str) -> Result<Value, String> {
     let (Some(start), Some(end)) = (said.find('{'), said.rfind('}')) else {
         return Err("its answer holds no JSON object".to_owned());
     };
@@ -2713,6 +2713,9 @@ pub fn exploits(report: &Value) -> Vec<Value> {
 pub fn by_sandbox(hypothesis: &Value) -> bool {
     hypothesis["verified"]["by"] == "sandbox"
 }
+
+/// What the answer says of the defender's patches.
+pub const DEFENSE_SAID: &str = "Each patch is a proposal nobody applied: read it, take what holds, run the project's tests, commit, and call prove; a patch that only stops its exploit is no fix.";
 
 /// What a fixed hole not proven yet lacks ([`fixed`]), as the gate, the
 /// report and the attack's answer say it.
@@ -4980,6 +4983,9 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
         one["id"] = json!(format!("h{}", hypotheses.len() + 1));
         hypotheses.push(one);
     }
+    let defended_at = std::time::Instant::now();
+    let defender = defended(given, &path, &env, &mut hypotheses)?;
+    let defender_ms = millis(defended_at);
     let mut carried = carried_taken_in(&mut hypotheses, carried);
     let capped = carried.iter().filter(|one| one["carried"] == "cap").count();
     let named: Vec<&Value> = hypotheses.iter().collect();
@@ -5037,6 +5043,10 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
             "total_ms": millis(began),
         },
     });
+    if let Some((attacker, ran)) = defender {
+        turn_of_its_own(&mut report, &attacker, "defender", ran);
+        report["profile"]["defender_ms"] = json!(defender_ms);
+    }
     settled(&mut report, &given.config.review.block_on);
     if let Some(coverage) = coverage.as_mut().filter(|one| !one.cells.is_empty()) {
         let text_at = |file: &str| {
@@ -5057,6 +5067,64 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
         stamp,
         report,
     })
+}
+
+/// The defender's turn (`stages.attack.defender`): the holes confirmed at
+/// `block_on`, by cause, given to the first attacker's agent for a patch
+/// each, kept in the run and applied by nobody ([`crate::defense`]). A turn
+/// that fails or refuses leaves the attack as it stood. Who took it and how
+/// it ran; `None` when nobody was asked.
+fn defended(
+    given: &Given,
+    path: &Path,
+    env: &[(String, String)],
+    hypotheses: &mut [Value],
+) -> Result<Option<(Attacker, Value)>, String> {
+    let Some(defender) = &given.config.stages.attack.defender else {
+        return Ok(None);
+    };
+    let groups = crate::defense::due(hypotheses, &given.config.review.block_on);
+    if !defender.enabled || groups.is_empty() || crate::call::cancelled() {
+        return Ok(None);
+    }
+    let attacker = attackers_of(given.config).remove(0);
+    let model = defender.model.clone().or_else(|| attacker.model.clone());
+    let persona = match review::effective_persona_in(
+        given.root,
+        given.personas,
+        crate::defense::PERSONA,
+        &given.config.at_base,
+    ) {
+        Ok(persona) => persona.text,
+        Err(why) => {
+            let ran = json!({ "result": "not_run", "reason": why });
+            return Ok(Some((attacker, ran)));
+        }
+    };
+    let asked = (given.redact)(&review::prompt(
+        &persona,
+        &crate::defense::sections(&groups),
+        attacker.agent.word(),
+        crate::defense::PERSONA,
+    ));
+    let asking = given.asking();
+    let outcome = turn(&asking, attacker.agent, model.as_deref(), &asked, env);
+    crate::call::progress("the defender answered");
+    let (mut ran, answer) = turn_read(
+        &asking,
+        path,
+        "raw-defender.txt",
+        Some(outcome),
+        &crate::defense::read,
+    )?;
+    if let Some(answer) = answer {
+        let kept = crate::defense::taken(given.root, path, &groups, &answer, hypotheses)?;
+        ran["result"] = json!("answered");
+        ran["patches"] = json!(kept);
+    }
+    ran["asked"] = json!(groups.len());
+    ran["model"] = json!(model);
+    Ok(Some((attacker, ran)))
 }
 
 /// A report kept again with the session's runs on it.
@@ -5659,6 +5727,11 @@ fn bypasses_dropped(answer: &Value, due: &[String], taken: &[Value], id: &str) -
 /// it, by agent, model and lens, kept apart on it as `bypass`: its time and
 /// tokens are the run's, as the ledger counts them.
 fn bypass_added(report: &mut Value, attacker: &Attacker, more: Value) {
+    turn_of_its_own(report, attacker, "bypass", more);
+}
+
+/// A turn past the attacker's own added to it, kept apart on it as `kind`.
+fn turn_of_its_own(report: &mut Value, attacker: &Attacker, kind: &str, more: Value) {
     let (agent, model) = (attacker.agent, attacker.model.as_deref());
     let named = |one: &Value| {
         one["agent"] == agent.word()
@@ -5684,7 +5757,7 @@ fn bypass_added(report: &mut Value, attacker: &Attacker, more: Value) {
     };
     let attacker = &mut list[at];
     let turns = attacker["turns"].as_u64().unwrap_or(1);
-    // `turn_added` keeps its turn as the second's: this one is the bypass's.
+    // `turn_added` keeps its turn as the second's: this one is `kind`'s.
     let second = attacker.get("feedback").cloned();
     turn_added(attacker, more.clone());
     attacker["turns"] = json!(turns + 1);
@@ -5693,7 +5766,7 @@ fn bypass_added(report: &mut Value, attacker: &Attacker, more: Value) {
             Some(second) => fields.insert("feedback".to_owned(), second),
             None => fields.remove("feedback"),
         };
-        fields.insert("bypass".to_owned(), more);
+        fields.insert(kind.to_owned(), more);
     }
 }
 
@@ -6002,6 +6075,24 @@ pub fn summary(done: &Done) -> Value {
     if !report["threat_model"].is_null() {
         answer["threat_model_proposed"] =
             json!(format!("{}/threat-model.proposed.md", done.folder));
+    }
+    let patches: Vec<Value> = report["hypotheses"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|one| one["defense"].is_object())
+        .map(|one| {
+            let mut said = one["defense"].clone();
+            said["id"] = one["id"].clone();
+            if let Some(file) = said["patch"].as_str() {
+                said["patch"] = json!(format!("{}/{file}", done.folder));
+            }
+            said
+        })
+        .collect();
+    if !patches.is_empty() {
+        answer["defense"] = json!(patches);
+        answer["defense_note"] = json!(DEFENSE_SAID);
     }
     // The variants outside the diff: the item's to report, not to run or fix.
     let apart: Vec<Value> = report["hypotheses"]

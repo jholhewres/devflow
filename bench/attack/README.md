@@ -22,5 +22,9 @@ cargo xtask attack-bench --dry-run     # the cases' repositories and setup, no m
 cargo xtask attack-bench               # attack every case: calls the attacker on each
 ```
 
+`--defend` attacks with the defender on, and says of each case what its patches
+did to the hole in a copy of the case: `shut` (the reference exploit is green
+and the project's tests pass), `open`, `breaks_tests` or `none`.
+
 How a run is scored, and what it measured, is in
 [docs/measurements/2026-12-attack-bench.md](../../docs/measurements/2026-12-attack-bench.md).

@@ -38,6 +38,8 @@ pub mod coverage;
 #[doc(hidden)]
 pub mod covered;
 pub mod criteria;
+#[doc(hidden)]
+pub mod defense;
 pub mod detect;
 pub mod dialect;
 mod edit;

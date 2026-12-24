@@ -455,6 +455,19 @@ pub struct Attack {
     /// Whether the attack counts what it looked at: `shadow` unless said.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub coverage: Option<Coverage>,
+    /// Whether a hole confirmed at `block_on` is given to a reader that
+    /// writes the patch to shut it: `off` unless said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub defender: Option<Defender>,
+}
+
+/// `defender: on`, or a map of `enabled` and `model`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Defender {
+    pub enabled: bool,
+    /// The first attacker's model unless said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 impl Review {
@@ -519,6 +532,7 @@ impl Default for Attack {
             concurrency: None,
             feedback: None,
             bypass: None,
+            defender: None,
             control: None,
             coverage: None,
         }
@@ -1822,6 +1836,20 @@ pub(crate) fn attack_in(fields: &mut Fields) -> Result<Attack, Invalid> {
         None => None,
     };
     let coverage = coverage(fields.get("coverage"))?;
+    let defender = match fields.get("defender") {
+        Some((node, path)) if matches!(node.value, Value::Scalar(..)) => Some(Defender {
+            enabled: switch(node, &path)? == Switch::On,
+            model: None,
+        }),
+        Some((node, path)) => {
+            let mut said = Fields::of(node, &path)?;
+            let enabled = boolean(said.get("enabled"), true)?;
+            let model = self::model(said.get("model"))?;
+            said.done()?;
+            Some(Defender { enabled, model })
+        }
+        None => None,
+    };
     Ok(Attack {
         run: if enabled { run } else { AttackRun::Off },
         model,
@@ -1835,6 +1863,7 @@ pub(crate) fn attack_in(fields: &mut Fields) -> Result<Attack, Invalid> {
         bypass,
         control,
         coverage,
+        defender,
     })
 }
 

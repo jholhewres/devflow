@@ -1091,6 +1091,14 @@ control an error, as 0.10.0 warned: a red exploit that names none stays `tried`,
 but for a hole an earlier attack confirmed, which stands until its fix shuts it. `review::Given` gains `home`, which
 a host of the engine fills or leaves `None`.
 
+**Phase 9: the defender (0.12.0).** `stages.attack.defender`, off by default:
+`crates/engine/src/defense.rs` and the persona `devflow-defender`, devflow's own
+text. Tests: the three the proposal names in `crates/engine/tests`.
+`attack-bench --defend` applies each patch to a copy of its case and runs the
+reference exploit and the project's tests there: `shut`, `open` or
+`breaks_tests`. Decided here: a patch git would not apply is refused rather
+than shown; a hole confirmed without a control gets none.
+
 ## Release
 
 `VERSION` is the one version. `cargo xtask version-sync` writes it into the

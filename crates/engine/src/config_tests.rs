@@ -630,3 +630,32 @@ fn the_notes_and_the_impact_are_off_unless_said_and_are_written_back() {
     assert!(again.review.knowledge && again.review.impact);
     assert!(!Config::default().review.impact);
 }
+
+#[test]
+fn the_defender_is_off_unless_said_and_is_written_back() {
+    use crate::config::Defender;
+    let read = |said: &str| {
+        parse(&format!(
+            "version: 1\nstages:\n  attack:\n    run: per-item\n    defender: {said}\n"
+        ))
+        .map(|config| config.stages.attack.defender)
+    };
+    let on = |model: Option<&str>| {
+        Some(Defender {
+            enabled: true,
+            model: model.map(str::to_owned),
+        })
+    };
+    assert_eq!(Config::default().stages.attack.defender, None);
+    assert_eq!(read("on").expect("on"), on(None));
+    assert_eq!(read("{ model: large }").expect("map"), on(Some("large")));
+    assert!(read("off").expect("off").is_some_and(|one| !one.enabled));
+    assert!(read("maybe").is_err());
+    for said in [on(None), on(Some("large"))] {
+        let mut config = Config::default();
+        config.stages.attack.run = AttackRun::PerItem;
+        config.stages.attack.defender = said.clone();
+        let again = parse(&crate::render::render(&config)).expect("rendered");
+        assert_eq!(again.stages.attack.defender, said);
+    }
+}

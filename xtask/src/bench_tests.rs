@@ -417,3 +417,14 @@ fn a_cases_row_says_how_it_did_its_tokens_and_time_or_why_it_could_not_run() {
                 "outcome": "could_not_run", "why": "no attacker answered" })
     );
 }
+
+#[test]
+fn the_defending_setup_switches_the_defender_on_and_nothing_else() {
+    let config = devflow_engine::config::parse(&defending(&setup())).unwrap();
+    let defender = config.stages.attack.defender.clone();
+    assert!(defender.is_some_and(|one| one.enabled));
+    let mut without = config;
+    without.stages.attack.defender = None;
+    let plain = devflow_engine::config::parse(&setup()).unwrap();
+    assert_eq!(without.stages.attack, plain.stages.attack);
+}

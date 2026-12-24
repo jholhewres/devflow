@@ -60,13 +60,14 @@ struct Asked {
     reference: bool,
     dry_run: bool,
     json: bool,
+    defend: bool,
     case: Option<String>,
     out: Option<PathBuf>,
     devflow: Option<PathBuf>,
     compare: Option<(PathBuf, PathBuf)>,
 }
 
-const USAGE: &str = "usage: cargo xtask attack-bench [--list | --reference | --compare A.json B.json | [--dry-run] [--json] [--devflow PATH]] [--case NAME] [--out DIR]";
+const USAGE: &str = "usage: cargo xtask attack-bench [--list | --reference | --compare A.json B.json | [--dry-run] [--json] [--defend] [--devflow PATH]] [--case NAME] [--out DIR]";
 
 fn asked(args: &[String]) -> Result<Asked, String> {
     let mut asked = Asked::default();
@@ -82,6 +83,7 @@ fn asked(args: &[String]) -> Result<Asked, String> {
             "--reference" => asked.reference = true,
             "--dry-run" => asked.dry_run = true,
             "--json" => asked.json = true,
+            "--defend" => asked.defend = true,
             "--case" => asked.case = Some(value("--case")?),
             "--out" => asked.out = Some(PathBuf::from(value("--out")?)),
             "--devflow" => asked.devflow = Some(PathBuf::from(value("--devflow")?)),
@@ -163,13 +165,23 @@ fn run(root: &Path, args: &[String]) -> Result<ExitCode, String> {
     for (index, case) in chosen.iter().enumerate() {
         let at = out.join(folder_of(&cases, case));
         let prepared = prepare(&bench, case, &at)?;
+        if asked.defend {
+            let at = prepared.repo.join(".devflow/devflow.yaml");
+            write(&at, &defending(&setup()))?;
+        }
         if asked.dry_run {
             dry(&devflow, &prepared, &at, index == 0)?;
             continue;
         }
         eprintln!("attack-bench: attacking {}…", case.name);
         let row = match attack(&devflow, &prepared, &at) {
-            Ok((report, seconds)) => row(case, Ok(&report), seconds),
+            Ok((report, seconds)) => {
+                let mut row = row(case, Ok(&report), seconds);
+                if asked.defend {
+                    row["defense"] = json!(defense(&bench, case, &at)?);
+                }
+                row
+            }
             Err(why) => row(case, Err(why), 0.0),
         };
         eprintln!(
@@ -473,6 +485,48 @@ pub fn setup() -> String {
         "version: 2\nenabled: true\nstages:\n  - uses: builtin/execution\n    checks:\n      - {{ name: unit, run: \"go test ./...\", report: none }}\n  - uses: builtin/review\n    enabled: false\n  - uses: builtin/attack\n    run: release\n    test: '{}'\n    image: {IMAGE}\n    attackers:\n      - agent: claude\n  - uses: builtin/completion\n",
         devflow_engine::detect::GO_EXPLOIT
     )
+}
+
+/// [`setup`] with the defender on.
+fn defending(yaml: &str) -> String {
+    yaml.replace("    attackers:\n", "    defender: on\n    attackers:\n")
+}
+
+/// What the defender's patches did to a case's hole: each applied alone to a
+/// copy of the case, then the reference exploit and the project's own tests
+/// run there. `shut` when one patch stops the exploit and breaks nothing,
+/// else the best that was seen; `none` with no patch.
+fn defense(bench: &Path, case: &Case, at: &Path) -> Result<&'static str, String> {
+    let report = read_json(&at.join("attack.json"))?;
+    let answer = read_json(&at.join("devflow.stdout"))?;
+    let vault = PathBuf::from(answer["vault"].as_str().unwrap_or_default());
+    let patches: std::collections::BTreeSet<&str> = report["hypotheses"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|one| one["defense"]["patch"].as_str())
+        .collect();
+    let mut best = "none";
+    for (nth, patch) in patches.into_iter().enumerate() {
+        let copy = at.join(format!("defended-{nth}"));
+        copy_tree(&bench.join("cases").join(&case.name), &copy)?;
+        let patch = vault.join(patch).display().to_string();
+        git(&copy, &["init", "-q"])?;
+        git(&copy, &["apply", &patch])?;
+        if !go(&copy, &["test", "./..."])?.status.success() {
+            best = if best == "none" { "breaks_tests" } else { best };
+            continue;
+        }
+        let exploit = format!("{}_exploit_test.go", case.seeded());
+        let code = std::fs::read_to_string(bench.join("reference").join(&exploit))
+            .map_err(|e| format!("{exploit}: {e}"))?;
+        write(&copy.join(&exploit), &code)?;
+        if go(&copy, &["test", "./..."])?.status.success() {
+            return Ok("shut");
+        }
+        best = "open";
+    }
+    Ok(best)
 }
 
 /// `case` at `at`: a repository whose first commit holds only devflow's

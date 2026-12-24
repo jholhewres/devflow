@@ -454,6 +454,21 @@ fn attack_fields(out: &mut String, attack: &Attack) {
             coverage.word()
         );
     }
+    if let Some(defender) = &attack.defender {
+        let on = if defender.enabled { "on" } else { "off" };
+        let _ = match &defender.model {
+            None => writeln!(
+                out,
+                "    defender: {on}   # on | off: a confirmed hole gets a patch to read, never applied"
+            ),
+            Some(model) => writeln!(
+                out,
+                "    defender: {{ enabled: {}, model: {} }}",
+                defender.enabled,
+                scalar(model)
+            ),
+        };
+    }
     if !attack.attackers.is_empty() {
         out.push_str("    attackers:\n");
         for attacker in &attack.attackers {

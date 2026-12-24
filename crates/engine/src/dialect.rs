@@ -251,6 +251,7 @@ impl Dialect {
             .map(|(_, text)| *text)
             // No axis's reviewer, so not among them.
             .or_else(|| (name == crate::check::PERSONA).then_some(crate::check::PERSONA_TEXT))
+            .or_else(|| (name == crate::defense::PERSONA).then_some(crate::defense::PERSONA_TEXT))
     }
 
     /// A rubric's text as this dialect ships it.
