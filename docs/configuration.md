@@ -145,6 +145,17 @@ review:
   check: single
 ```
 
+## Notes on the kind of code
+
+`review.knowledge: on` (`off` by default) tells the security reader, and only
+it, about the kinds of code the change touches
+([security](security.md#notes-on-the-kind-of-code)):
+
+```yaml
+review:
+  knowledge: on
+```
+
 ## Coverage
 
 `review.coverage` and `stages.attack.coverage` count the risky spots of a

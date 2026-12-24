@@ -497,3 +497,20 @@ fn an_overlay_rewritten_with_the_same_coverage_does_not_weaken() {
     let held = held_to(&base(), &base(), &of(before), &of(clearer));
     assert!(held.at_base.is_empty());
 }
+
+#[test]
+fn switching_the_notes_off_weakens_and_on_does_not() {
+    let (off, mut on) = (base_config(), base_config());
+    on.review.knowledge = true;
+    let of = |config: &Config| Guarding::of(config, Texts::default());
+    assert_eq!(
+        weakens(&of(&on), &of(&off)),
+        ["review.knowledge was switched off"]
+    );
+    assert!(weakens(&of(&off), &of(&on)).is_empty());
+    assert!(
+        held_to(&off, &on, &Texts::default(), &Texts::default())
+            .review
+            .knowledge
+    );
+}

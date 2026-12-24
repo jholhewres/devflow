@@ -336,6 +336,12 @@ fn review(dialect: &Dialect, out: &mut String, config: &Config) {
         );
         let _ = writeln!(out, "  check: {}", config.review.check.word());
     }
+    if config.review.knowledge {
+        out.push_str(
+            "  # The security reader is told of the kinds of code the change touches.\n  \
+             knowledge: on\n",
+        );
+    }
     if let Some(coverage) = config.review.coverage {
         out.push_str(
             "  # The risky spots of a change counted: off, shadow (reported) or enforce.\n",

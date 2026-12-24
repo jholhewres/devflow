@@ -611,3 +611,21 @@ fn the_second_check_is_off_unless_said_and_is_written_back() {
     let again = parse(&crate::render::render(&config)).expect("rendered");
     assert_eq!(again.review.check, SecondCheck::Council);
 }
+
+#[test]
+fn the_notes_are_off_unless_said_and_are_written_back() {
+    let read = |said: &str| {
+        parse(&format!("version: 1\nreview:\n  knowledge: {said}\n"))
+            .map(|config| config.review.knowledge)
+    };
+    assert!(!Config::default().review.knowledge);
+    assert_eq!(
+        (read("on").ok(), read("off").ok()),
+        (Some(true), Some(false))
+    );
+    assert!(read("maybe").is_err());
+    let mut config = Config::default();
+    config.review.knowledge = true;
+    let again = parse(&crate::render::render(&config)).expect("rendered");
+    assert!(again.review.knowledge);
+}

@@ -53,6 +53,8 @@ pub struct Guarding {
     pub coverage: [Coverage; 2],
     /// Whether a second check may take blocks away.
     pub check: bool,
+    /// Whether the security reader is told of the kinds of code it reads.
+    pub knowledge: bool,
     pub texts: Texts,
 }
 
@@ -73,6 +75,7 @@ impl Guarding {
             control: config.stages.attack.controls(),
             coverage: [config.review.covers(), config.stages.attack.covers()],
             check: config.review.check != SecondCheck::Off,
+            knowledge: config.review.knowledge,
             texts,
         }
     }
@@ -92,6 +95,7 @@ impl Guarding {
             "control": self.control,
             "coverage": self.coverage,
             "check": self.check,
+            "knowledge": self.knowledge,
             "overlays": self.texts.overlays,
             "rubrics": self.texts.rubrics,
             "threat_model": self.texts.threat_model,
@@ -399,6 +403,9 @@ pub fn weakens(base: &Guarding, head: &Guarding) -> Vec<String> {
     if head.check && !base.check {
         said.push("review.check was switched on".to_owned());
     }
+    if base.knowledge && !head.knowledge {
+        said.push("review.knowledge was switched off".to_owned());
+    }
     files_loosened(
         &base.texts.overlays,
         &head.texts.overlays,
@@ -439,6 +446,7 @@ pub fn held_to(head: &Config, base: &Config, base_texts: &Texts, head_texts: &Te
     config.stages.attack.control = base.stages.attack.control;
     config.review.coverage = base.review.coverage;
     config.review.check = base.review.check;
+    config.review.knowledge |= base.review.knowledge;
     config.stages.attack.coverage = base.stages.attack.coverage;
     type Lost = fn(&str, &str) -> usize;
     let files = base_texts

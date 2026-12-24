@@ -52,6 +52,8 @@ pub mod git;
 #[doc(hidden)]
 pub mod home;
 pub mod jev;
+#[doc(hidden)]
+pub mod knowledge;
 pub mod layers;
 #[doc(hidden)]
 pub mod lineage;

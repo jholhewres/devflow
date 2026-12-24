@@ -86,6 +86,13 @@ cloudflare/security-audit-skill
   that carry "origin", copied as data), and the bench's shape: its case
   kinds, its dev and test split by advisory group, and its arms
 
+  Also adapted from it: the notes under flow/knowledge/, from
+  skills/security-audit/ (WEB-PROTOCOL-AND-AUTH.md, CLIENT-SIDE.md,
+  DATA-ISOLATION-AND-LIFECYCLE.md, SUPPLY-CHAIN-AND-RELEASE.md,
+  PROTOCOLS-RPC-AND-MESSAGING.md, RESOURCE-EXHAUSTION-AND-AVAILABILITY.md,
+  AI-AND-LLM.md, DESKTOP-MOBILE-AND-LOCAL-IPC.md, CLOUD-AND-DEPLOYMENT.md,
+  MEMORY-SAFETY-AND-BINARY.md, FRAMEWORK-DEFAULTS.md)
+
 The MIT-licensed sources above are distributed under these terms:
 
   Permission is hereby granted, free of charge, to any person obtaining a copy

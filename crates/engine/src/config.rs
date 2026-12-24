@@ -139,6 +139,10 @@ words!(
     SecondCheck { Off = "off", Single = "single", Council = "council" }
 );
 
+fn is_off(on: &bool) -> bool {
+    !on
+}
+
 impl SecondCheck {
     fn off(&self) -> bool {
         *self == SecondCheck::Off
@@ -380,6 +384,10 @@ pub struct Review {
     /// away; it runs only where `block_on` has `medium`.
     #[serde(skip_serializing_if = "SecondCheck::off")]
     pub check: SecondCheck,
+    /// Whether the security reader is told of the kinds of code the change
+    /// touches, and the owner's word on them.
+    #[serde(skip_serializing_if = "is_off")]
+    pub knowledge: bool,
     /// One more reading before the review's, on a large model, of a diff
     /// past `scale`'s small; not said, it is on only with `models` said.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -621,6 +629,7 @@ impl Default for Config {
                 scale_kept: None,
                 verify: Verify::Off,
                 check: SecondCheck::Off,
+                knowledge: false,
                 analysis: None,
                 coverage: None,
                 attack: None,
@@ -1597,6 +1606,7 @@ pub(crate) fn review(node: &Node, path: &str) -> Result<Review, Invalid> {
         },
         None => SecondCheck::Off,
     };
+    let knowledge = switched(fields.get("knowledge"))?;
     let analysis = match fields.get("analysis") {
         Some((node, path)) => Some(analysis(node, &path)?),
         None => None,
@@ -1616,9 +1626,17 @@ pub(crate) fn review(node: &Node, path: &str) -> Result<Review, Invalid> {
         scale_kept,
         verify,
         check,
+        knowledge,
         analysis,
         coverage,
         attack,
+    })
+}
+
+/// A part of the review said `on` or `off`; off unless said.
+fn switched(field: Option<(&Node, String)>) -> Result<bool, Invalid> {
+    field.map_or(Ok(false), |(node, path)| {
+        Ok(switch(node, &path)? == Switch::On)
     })
 }
 

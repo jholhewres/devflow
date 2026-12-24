@@ -175,6 +175,10 @@ With `review.check` on, a second reader looked again at the blocking
 findings. Those in `refuted` hold nothing: show them to the person with the
 line that refuted each, and never restore one yourself.
 
+With `review.knowledge` on, the run's `knowledge.md` holds what the security
+reader is told of this kind of code: when you read that axis yourself, read it
+after the persona.
+
 Done when the answer names the verdict and `findings_file`.
 
 ### 5. Verify the criticals and highs

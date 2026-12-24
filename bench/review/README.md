@@ -61,3 +61,5 @@ The arms `medium`, `check-single` and `check-council` block on `medium` too, the
 last two with `review.check`. `refuted` is how many findings the second check
 took a block from, and `refuted_right` how many of them were at a truth's place:
 a real find it lost.
+
+The arm `knowledge` is `p1` with `review.knowledge: on`.

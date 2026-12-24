@@ -1071,6 +1071,16 @@ its own review; the persona is devflow's own text. Measured: it refuted nothing
 in 88 reviews and cost 25% to 30% more tokens, so it stays off
 ([numbers](measurements/2026-12-coverage-gate-and-check.md)).
 
+**Phase 7: knowledge packs and the owner's threat model (0.11.0).**
+`review.knowledge`, off by default: `crates/engine/src/knowledge.rs` chooses
+from `flow/knowledge/` by paths and words, capped, for the security reader
+alone. The notes are adapted from an MIT source (`NOTICE`, and a line in each
+file). Tests: four of the proposal's five in `crates/engine/tests`, and
+`the_threat_model_is_read_at_base_with_its_sections` over a real commit in
+`review_tests.rs`. Bench arm `knowledge`. Decided here: the frameworks are one
+file with a section each; one stray word calls for no family; the owner's files
+are always read at BASE, not only when the change loosened them.
+
 ## Release
 
 `VERSION` is the one version. `cargo xtask version-sync` writes it into the

@@ -97,6 +97,32 @@ does a PoC run that confirms it.
 differ; a finding the judge upholds blocks as `contested`. It spends up to
 three readings where `single` spends one.
 
+### Notes on the kind of code
+
+With `review.knowledge: on`, the reader of the security axis (or
+`devflow-all`) is given, after its persona:
+
+- **What goes wrong in this kind of code:** at most 6 KB of the notes in
+  `flow/knowledge/`, from at most three families (web and authentication,
+  client side, data isolation, supply chain, protocols and messaging, resource
+  exhaustion, AI and LLM, desktop and IPC, cloud and deployment, memory
+  safety), and the defaults of one framework, at most 2 KB.
+- **The owner's notes:** at most 2 KB of `context.md` in devflow's folder. Each
+  `## ` topic has a `Signals:` line, the words of code that call for it.
+- **The owner's word:** at most 3 KB of the threat model's `Wanted`,
+  `Not wanted`, `Validation` and `Principals`.
+
+Code chooses, by the changed files' paths and the words of the changed lines;
+a change that calls for nothing is told nothing. A piece that does not fit is
+left out whole. The two files are read as the change's BASE has them, so a
+change cannot write its own exception. The answer's `knowledge` names what was
+told, and the run keeps it in `knowledge.md`.
+
+A threat model may stay free text. The sections devflow knows are `Principals`
+(who may attack), `Wanted`, `Not wanted`, `Validation` (what a finding must
+show) and `Surfaces`, whose `paths:` globs also seed coverage. The attack may
+suggest them in its proposed update; only the person writes them in.
+
 ## What a headless reader may do
 
 A reviewer or attacker devflow starts headless is there to read. Every
@@ -186,6 +212,7 @@ stands. A change loosens its review when it:
   glob or switches `sinks` off;
 - lowers `review.verify` (`required` → `advise` → `off`);
 - switches `review.check` on, since it can take a block away;
+- switches `review.knowledge` off;
 - moves `stages.attack.run` down `per-item` → `sensitive` → `release` →
   `off` (`release` sits below `sensitive` because only a person's call
   starts it), or switches `stages.attack.feedback`, `bypass` or `control` off;

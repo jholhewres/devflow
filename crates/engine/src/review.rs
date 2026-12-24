@@ -1294,6 +1294,8 @@ pub struct Done {
     pub coverage: Option<Value>,
     /// What the second check did, with who read for it under `ran`.
     pub check: Option<Value>,
+    /// What the security reader was told ([`crate::knowledge`]).
+    pub knowledge: Option<Value>,
 }
 
 impl Done {
@@ -1332,6 +1334,8 @@ struct Record {
     retro: bool,
     /// The personas of the axes the review is held to; all when empty.
     axes: Vec<String>,
+    /// What the security reader was told ([`crate::knowledge`]).
+    knowledge: Option<Value>,
 }
 
 /// An answer to a retro review, refused when a defect it follows up says
@@ -1374,6 +1378,9 @@ struct Reading<'a> {
     git: Git<'a>,
     packet: String,
     packet_at: String,
+    /// What the readers of the security axis are told besides
+    /// ([`crate::knowledge`]).
+    told: Option<String>,
 }
 
 impl Reading<'_> {
@@ -1393,6 +1400,14 @@ impl Reading<'_> {
         .text;
         let agent = reviewer.agent.word();
         let attack = reader.stage == models::ATTACK;
+        let reads_security = matches!(
+            reviewer.persona.as_str(),
+            "devflow-security" | scale::ALL_AXES
+        );
+        let persona = match &self.told {
+            Some(told) if reads_security => format!("{}\n\n{told}", persona.trim_end()),
+            _ => persona,
+        };
         let asked = if attack {
             attack_prompt(&persona, &self.packet, agent)
         } else {
@@ -1510,6 +1525,44 @@ fn review_packet(
     write(path, PACKET, &packet)?;
     write(path, SCHEMA, dialect.assets.schema)?;
     Ok(packet)
+}
+
+/// The most of a changed file read for a framework's words, and of the
+/// owner's `context.md`.
+const MOST_TOLD_FILE: u64 = 64 * 1024;
+
+/// What the security reader is told of the change, kept in the run: with
+/// `review.knowledge` on, and only when the change calls for any. The
+/// owner's files are read as BASE has them.
+fn told_of(given: &Given, git: Git, path: &Path) -> Result<Option<crate::knowledge::Told>, String> {
+    if !given.config.review.knowledge {
+        return Ok(None);
+    }
+    let at = |commit: &str, file: &str| {
+        crate::git::plain_revision(commit)
+            .then(|| crate::git::text_at(given.root, commit, file, MOST_TOLD_FILE).ok())
+            .flatten()
+            .flatten()
+    };
+    let owners = |name: &str| {
+        at(
+            git.base,
+            &format!("{}/{name}", crate::folder::dir(given.root)),
+        )
+    };
+    let told = crate::knowledge::told(&crate::knowledge::Change {
+        files: git.files,
+        diff: git.diff,
+        text_at: &|file| at(git.head, file),
+        context: owners("context.md").as_deref(),
+        threat_model: owners("threat-model.md").as_deref(),
+    });
+    let Some(mut told) = told else {
+        return Ok(None);
+    };
+    told.text = (given.redact)(&told.text);
+    write(path, crate::knowledge::FILE, &told.text)?;
+    Ok(Some(told))
 }
 
 /// `section` before the packet's last one, its `## Output`.
@@ -1652,11 +1705,14 @@ fn reviewed_anew(given: &Given) -> Result<(String, PathBuf, Record), String> {
     let touched = given.previous.map(|_| findings::touched(git.diff));
     let blocked = blocked_before(given, touched.as_ref());
     let packet = review_packet(given, git, &path, &blocked)?;
+    let told = told_of(given, git, &path)?;
+    let knowledge = told.as_ref().map(crate::knowledge::Told::record);
     let reading = Reading {
         given,
         git,
         packet_at: path.join(PACKET).display().to_string(),
         packet,
+        told: told.map(|told| told.text),
     };
     let review = &given.config.review;
     let held = match crate::check::due(review.check, &review.block_on) {
@@ -1712,6 +1768,7 @@ fn reviewed_anew(given: &Given) -> Result<(String, PathBuf, Record), String> {
         scale,
         retro: given.retro,
         axes: given.asked.axes.clone(),
+        knowledge,
     };
     for (reader, outcome) in readers.iter().zip(outcomes) {
         kept_reading(given, &path, reader, outcome, &mut record)?;
@@ -1846,6 +1903,7 @@ fn reviewed_again(given: &Given, run: &str) -> Result<(String, PathBuf, Record),
                     .collect()
             })
             .unwrap_or_default(),
+        knowledge: kept.get("knowledge").cloned(),
     };
     for mut one in ran {
         let answer = one.file.as_deref().and_then(|file| read_json(&path, file));
@@ -2554,6 +2612,7 @@ pub fn reviewed(given: &Given) -> Result<Done, String> {
         axes: record.axes,
         coverage,
         check,
+        knowledge: record.knowledge,
     };
     write(&path, RECORD, &pretty(&recorded(&done)))?;
     Ok(done)
@@ -2644,6 +2703,7 @@ fn verified(given: &Given, stamp: String, path: &Path, record: Record) -> Result
         axes: record.axes,
         coverage,
         check: read_json(path, RECORD).and_then(|kept| kept.get("check").cloned()),
+        knowledge: record.knowledge,
     })
 }
 
@@ -2699,6 +2759,9 @@ pub fn recorded(done: &Done) -> Value {
     }
     if let Some(check) = &done.check {
         recorded["check"] = check.clone();
+    }
+    if let Some(knowledge) = &done.knowledge {
+        recorded["knowledge"] = knowledge.clone();
     }
     recorded
 }
@@ -3010,6 +3073,9 @@ pub fn summary(done: &Done) -> Value {
     }
     if let Some(check) = &done.check {
         answer["check"] = json!(crate::check::line(check));
+    }
+    if let Some(knowledge) = &done.knowledge {
+        answer["knowledge"] = knowledge.clone();
     }
     let refuted = refuted_said(done);
     if !refuted.is_empty() {
