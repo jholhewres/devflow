@@ -1079,7 +1079,9 @@ file). Tests: four of the proposal's five in `crates/engine/tests`, and
 `the_threat_model_is_read_at_base_with_its_sections` over a real commit in
 `review_tests.rs`. Bench arm `knowledge`. Decided here: the frameworks are one
 file with a section each; one stray word calls for no family; the owner's files
-are always read at BASE, not only when the change loosened them.
+are always read at BASE, not only when the change loosened them. Measured: one
+more hole and one more wrong block, so it stays off
+([numbers](measurements/2026-12-knowledge-and-impact.md)).
 
 **Phase 8: code map and impact radius (0.11.0).** `review.impact`, off by
 default: `crates/engine/src/codemap.rs`, step 1 of the proposal only, no new
@@ -1088,8 +1090,10 @@ one over a real commit in `codemap_tests.rs`. Bench arm `impact`. Decided here:
 the map is keyed by each file's blob, not by commit, so any commit reuses it;
 cells from the radius are never mandatory. The same release makes a missing
 control an error, as 0.10.0 warned: a red exploit that names none stays `tried`,
-but for a hole an earlier attack confirmed, which stands until its fix shuts it. `review::Given` gains `home`, which
-a host of the engine fills or leaves `None`.
+but for a hole an earlier attack confirmed, which stands until its fix shuts it.
+`review::Given` gains `home`, which a host of the engine fills or leaves `None`.
+Measured: the radius found the same and blocked two more, so it stays off
+([numbers](measurements/2026-12-knowledge-and-impact.md)).
 
 **Phase 9: the defender (0.12.0).** `stages.attack.defender`, off by default:
 `crates/engine/src/defense.rs` and the persona `devflow-defender`, devflow's own
@@ -1097,7 +1101,9 @@ text. Tests: the three the proposal names in `crates/engine/tests`.
 `attack-bench --defend` applies each patch to a copy of its case and runs the
 reference exploit and the project's tests there: `shut`, `open` or
 `breaks_tests`. Decided here: a patch git would not apply is refused rather
-than shown; a hole confirmed without a control gets none.
+than shown; a hole confirmed without a control gets none. Measured: it shut the
+seeded hole in the 6 cases of 6 where it was asked, for 33% to 67% more tokens,
+so it stays off ([numbers](measurements/2026-12-defender-and-lessons.md)).
 
 **Phase 10: lessons (0.12.0).** `lessons: off | shadow | inject`, `shadow` by
 default: `crates/engine/src/lessons.rs`, taught in `flow/attack.rs` (mcp) after
@@ -1105,7 +1111,9 @@ an attack and in `review.rs` at a re-review, from the last findings as the
 person left them. Tests: the five the proposal names, the last one in
 `crates/mcp/tests`. Bench arm `lessons`. Decided here: only an item's attack
 teaches, a range's or a surface's does not; adoption goes into an overlay, and
-the payloads keep their own command (`devflow payloads add`).
+the payloads keep their own command (`devflow payloads add`). Measured: one
+wrong block fewer and one hole fewer, so `shadow` stays the default
+([numbers](measurements/2026-12-defender-and-lessons.md)).
 
 ## Release
 
