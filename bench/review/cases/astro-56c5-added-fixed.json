@@ -46,5 +46,16 @@
     "bytes": 25312,
     "lines": 808
   },
-  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License"
+  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License",
+  "known": [
+    {
+      "file": "packages/integrations/netlify/src/index.ts",
+      "lines": [
+        82,
+        92
+      ],
+      "why": "a `/**` pathname loses its slash, so the pattern also matches other hosts and sibling folders",
+      "shown": "read at this commit; upstream now keeps the slash, naming the sibling folder case"
+    }
+  ]
 }

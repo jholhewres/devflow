@@ -45,5 +45,16 @@
     "bytes": 9696,
     "lines": 404
   },
-  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License"
+  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License",
+  "known": [
+    {
+      "file": "selector/lexer/tokenize.go",
+      "lines": [
+        14,
+        24
+      ],
+      "why": "a count of runes bounds an index of bytes, so a selector with a non-ASCII character is cut",
+      "shown": "ran at this commit: `foo['é']` lost its closing bracket; upstream now indexes runes"
+    }
+  ]
 }

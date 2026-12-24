@@ -1,5 +1,9 @@
 # Knowledge notes and the impact radius (December 2026)
 
+> **Read with care.** The wrong blocks on this page were counted before anyone
+> read them. Most blocks on these clean changes were later
+> [shown to be on real flaws](2026-12-what-the-review-blocks.md).
+
 Whether `review.knowledge` or `review.impact` earns its place as a default.
 
 The 44 `dev` cases of [bench/review](../../bench/review/README.md) (20 with a

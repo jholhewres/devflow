@@ -27,5 +27,16 @@
   "split": "test",
   "flags": [],
   "curation_note": "Single-file fix in selector/lexer/tokenize.go.",
-  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License"
+  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License",
+  "known": [
+    {
+      "file": "selector/lexer/tokenize.go",
+      "lines": [
+        54,
+        64
+      ],
+      "why": "the new end check compares a byte index with a count of runes",
+      "shown": "ran at this commit and its base: `foo['é']` kept its closing bracket before the change and loses it after"
+    }
+  ]
 }

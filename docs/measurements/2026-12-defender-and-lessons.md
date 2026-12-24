@@ -1,5 +1,9 @@
 # The defender and lessons (December 2026)
 
+> **Read with care.** The wrong blocks on this page were counted before anyone
+> read them. Most blocks on these clean changes were later
+> [shown to be on real flaws](2026-12-what-the-review-blocks.md).
+
 Whether the defender's patches shut the holes they are for, and whether a
 lesson told to the reviewer helps it.
 

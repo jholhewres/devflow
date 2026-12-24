@@ -1,5 +1,9 @@
 # Answers, the gate and the second check (December 2026)
 
+> **Read with care.** The wrong blocks on this page were counted before anyone
+> read them. Most blocks on these clean changes were later
+> [shown to be on real flaws](2026-12-what-the-review-blocks.md).
+
 What 0.10.0 costs as it ships, whether `coverage: enforce` can be offered, and
 whether a second check takes wrong blocks away.
 

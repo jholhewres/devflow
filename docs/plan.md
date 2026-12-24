@@ -1115,6 +1115,13 @@ the payloads keep their own command (`devflow payloads add`). Measured: one
 wrong block fewer and one hole fewer, so `shadow` stays the default
 ([numbers](measurements/2026-12-defender-and-lessons.md)).
 
+**After 0.12: a bench to trust.** Each row of `review-bench` keeps what blocked,
+`--repeat` reviews a case more than once, and a case's `known` lists the real
+flaws of a clean change, each with how it was shown. Of 20 blocks on clean
+changes, 17 were on real flaws
+([numbers](measurements/2026-12-what-the-review-blocks.md)). What was decided on
+the old count is measured again before any default changes.
+
 ## Release
 
 `VERSION` is the one version. `cargo xtask version-sync` writes it into the

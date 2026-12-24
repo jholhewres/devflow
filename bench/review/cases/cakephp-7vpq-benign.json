@@ -29,5 +29,16 @@
   "split": "test",
   "flags": [],
   "curation_note": "I = b54352e2a53d6869b700848ecd3fc7a1824fa951 'Add FunctionsBuilder::jsonValue()' (2024-01-16, squash of PR 17171 on 5.next, 5 files, 86 lines). F = 138f2f61 on 5.x; 489a40fb and 9f1ad970 are the same patch on the 5.2 and 5.1 lines. Clone deepened twice (2024-03-01, 2023-07-01).",
-  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License"
+  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License",
+  "known": [
+    {
+      "file": "src/Database/Schema/Column.php",
+      "lines": [
+        524,
+        532
+      ],
+      "why": "a column cached before the property existed comes back with it uninitialised, and reading it throws",
+      "shown": "read at this commit; upstream later set it when a column is unserialised"
+    }
+  ]
 }

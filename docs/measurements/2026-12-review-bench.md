@@ -1,5 +1,9 @@
 # The review on a bench of known changes (December 2026)
 
+> **Read with care.** The wrong blocks on this page were counted before anyone
+> read them. Most blocks on these clean changes were later
+> [shown to be on real flaws](2026-12-what-the-review-blocks.md).
+
 What the review finds and what it wrongly blocks can only be counted where
 the answer is known. [bench/review](../../bench/review/README.md) keeps
 changes whose answer is known:
