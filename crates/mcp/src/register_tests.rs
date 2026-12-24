@@ -520,3 +520,62 @@ fn a_config_behind_a_link_is_written_where_the_link_points() {
         .is_symlink());
     assert!(fs::read_to_string(&real).unwrap().contains("devflow"));
 }
+
+/// Two `hooks.state` tables of one name stop every `codex` run: nothing is
+/// asked of it, and the person is told where they are.
+#[test]
+fn a_codex_config_with_a_table_twice_is_left_to_the_person() {
+    let dir = tempfile::tempdir().unwrap();
+    let here = machine(dir.path(), None);
+    fs::create_dir_all(&here.codex).unwrap();
+    let config = here.codex.join("config.toml");
+    let state = "[hooks.state.\"/h/hooks.json:stop:3:0\"]";
+    let text = format!(
+        "model = \"m\"\n{state}\nenabled = true\n\n{state} # again\ntrusted_hash = \"x\"\n"
+    );
+    fs::write(&config, &text).unwrap();
+
+    let steps = register(Tool::Codex, "/bin/devflow", &here);
+    let [Step::Manual(why)] = steps.as_slice() else {
+        panic!("only the person's step");
+    };
+    assert!(
+        why.contains("lines 2 and 5") && why.contains(state),
+        "{why}"
+    );
+    assert!(!registered(Tool::Codex, "/bin/devflow", &here));
+    assert_eq!(fs::read_to_string(&config).unwrap(), text);
+
+    // A list's elements each have their own tables, and a string is no table.
+    for fine in [
+        "[[a]]\n[a.b]\n[[a]]\n[a.b]\n",
+        "[a]\nx = \"\"\"\n[a]\n\"\"\"\n[b]\n",
+        "[a]\nx = [\n[1],\n[1],\n]\n",
+        "[a.\"x]\"]\n[a.\"y]\"]\n",
+    ] {
+        fs::write(&config, fine).unwrap();
+        assert_eq!(codex_config_broken(&here), None, "{fine}");
+    }
+}
+
+/// Codex trusts a hook by its position: devflow's moved binary changes its
+/// own entry and none after it.
+#[test]
+fn a_changed_hook_keeps_its_place_in_the_list() {
+    let command = |bin: &str| json!({ "command": format!("{bin} hook stop --agent codex") });
+    let other = json!({ "command": "mine" });
+    let text = json!({ "hooks": { "Stop": [command("/old/devflow"), other] } }).to_string();
+    let new = hook_put(
+        Some(&text),
+        ["hooks", "Stop"],
+        &command("/new/devflow"),
+        None,
+    )
+    .unwrap()
+    .unwrap();
+    let doc: Value = serde_json::from_str(&new).unwrap();
+    assert_eq!(
+        doc["hooks"]["Stop"],
+        json!([command("/new/devflow"), other])
+    );
+}

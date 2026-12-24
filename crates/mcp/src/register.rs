@@ -263,6 +263,10 @@ pub fn register(tool: Tool, bin: &str, machine: &Machine) -> Vec<Step> {
             steps
         }
         Tool::Codex => {
+            // Every `codex` run fails on it, `codex mcp add` first.
+            if let Some(broken) = codex_config_broken(machine) {
+                return vec![Step::Manual(broken)];
+            }
             let mut steps = match (machine.ask)(&["codex", "mcp", "get", NAME]) {
                 Some(_) => vec![Step::Done(
                     "codex already has the devflow server".to_owned(),
@@ -618,8 +622,11 @@ pub fn hook_put(
         .as_array_mut()
         .ok_or_else(|| format!("`{}.{}` is not a list", path[0], path[1]))?;
     if !list.contains(entry) {
-        list.retain(|had| !ours(had));
-        list.push(entry.clone());
+        // In its own place: Codex keeps its trust of a hook by its position.
+        match list.iter_mut().find(|had| ours(had)) {
+            Some(had) => *had = entry.clone(),
+            None => list.push(entry.clone()),
+        }
     }
     let after = Value::Object(doc);
     Ok((after != before).then(|| pretty(&after)))
@@ -645,6 +652,62 @@ pub fn hook_drop(text: Option<&str>, path: [&str; 2]) -> Result<Option<String>, 
         hooks.shift_remove(path[1]);
     }
     Ok(Some(pretty(&Value::Object(doc))))
+}
+
+/// A table a TOML file defines twice, which no reader of it accepts: its
+/// header and both lines, counted from 1.
+fn toml_twice(text: &str) -> Option<(String, usize, usize)> {
+    let mut seen: Vec<(String, usize)> = Vec::new();
+    let mut within: Option<&str> = None;
+    for (at, line) in text.lines().enumerate() {
+        let was = within;
+        for quotes in ["\"\"\"", "'''"] {
+            if within.is_none_or(|open| open == quotes) && line.matches(quotes).count() % 2 == 1 {
+                within = within.is_none().then_some(quotes);
+            }
+        }
+        let line = line.trim();
+        if was.is_some() || !line.starts_with('[') {
+            continue;
+        }
+        let mut quote = None;
+        let end = line.char_indices().find(|(_, one)| {
+            match (quote, one) {
+                (None, '"' | '\'') => quote = Some(*one),
+                (Some(open), _) if open == *one => quote = None,
+                _ => {}
+            }
+            quote.is_none() && *one == ']'
+        });
+        let Some((end, _)) = end else { continue };
+        let name = line[..end].trim_start_matches('[').trim();
+        if line.starts_with("[[") {
+            // Each element of a list of tables has tables of its own.
+            let under = format!("{name}.");
+            seen.retain(|(one, _)| !one.starts_with(&under));
+        } else if line[end + 1..].trim().is_empty() || line[end + 1..].trim().starts_with('#') {
+            if let Some((_, first)) = seen.iter().find(|(one, _)| one == name) {
+                return Some((format!("[{name}]"), *first, at + 1));
+            }
+            seen.push((name.to_owned(), at + 1));
+        }
+    }
+    None
+}
+
+/// Why Codex cannot read its own config.toml, and what to do about it.
+pub fn codex_config_broken(machine: &Machine) -> Option<String> {
+    let file = machine.codex.join("config.toml");
+    let (table, first, again) = toml_twice(&read(&file).ok()??)?;
+    let trust = if table.starts_with("[hooks.state.") {
+        ", trust your hooks again in Codex's /hooks"
+    } else {
+        ""
+    };
+    Some(format!(
+        "{} defines {table} twice, at lines {first} and {again}, so Codex does not start: remove one of them{trust}, then `devflow register --tools=codex`",
+        file.display()
+    ))
 }
 
 /// A TOML file with `key = value` under `[table]`: `None` when the table

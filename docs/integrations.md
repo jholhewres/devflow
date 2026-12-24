@@ -82,6 +82,14 @@ fails is sent back with what is missing. Codex runs a hook only once you
 review and trust it in its `/hooks`; until then the gate holds `finish`,
 not the end of a turn. `devflow doctor` says whether the hook is there.
 
+A `config.toml` that defines one table twice stops every `codex` run. devflow
+then registers nothing with Codex and changes nothing: `register`, `setup` and
+`doctor` name the table and both lines, for you to remove one.
+
+As a reviewer, Codex reads files by running commands in its own read-only
+sandbox. Where that sandbox cannot start, Codex still answers. A turn in which
+no command worked is `not run`, with the reason, never an approval.
+
 Run in a project devflow is set up in (or through `devflow setup`, which
 asks), it adds devflow's section to the project's `AGENTS.md`, between
 `<!-- devflow -->` and `<!-- /devflow -->`, beside what the file already

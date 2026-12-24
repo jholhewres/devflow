@@ -86,6 +86,7 @@ pub fn findings(
     // One tool is enough; the others are the person's to want.
     let any = registered.iter().any(|(_, yes)| *yes);
     let server = register::user_server(&machine.claude);
+    let codex_broken = register::codex_config_broken(machine);
     for (tool, yes) in registered {
         let what = match (tool, &server) {
             (register::Tool::Claude, UserServer::Missing) => format!(
@@ -99,6 +100,9 @@ pub fn findings(
                  Claude Code keeps it beside the plugin's and each devflow tool shows twice: \
                  `{CLAUDE_FIX}` sets it to `devflow mcp`"
             ),
+            (register::Tool::Codex, _) if codex_broken.is_some() => {
+                format!("codex: {}", codex_broken.clone().unwrap_or_default())
+            }
             _ => format!(
                 "{}: devflow is not registered: `devflow register --tools={}`",
                 tool.id(),
