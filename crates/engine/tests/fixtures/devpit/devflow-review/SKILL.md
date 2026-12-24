@@ -234,6 +234,9 @@ attack's unconfirmed ones and what a static analyser reported (a check with
 handoff, or into a new card if the person says yes. A fix moves HEAD, and the gate then asks for another
 review that finds new nits.
 
+What was there before the change (`known_debt` in the answer) is a list of its
+own, never under `Left`: show it to the person, who decides what becomes work.
+
 **A blocking finding that comes back is a design question.** When a re-review
 reports a blocking finding of the previous run again, on the same file and
 axis, do not patch it a third time: quote both findings and ask the person to

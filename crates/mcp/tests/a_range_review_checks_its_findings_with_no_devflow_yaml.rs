@@ -106,7 +106,7 @@ fn a_range_review_checks_quotes_confidence_and_cause_with_no_devflow_yaml() {
     for (title, why) in [
         (
             "old",
-            "it was there before the change: followed up, holds nothing",
+            "it was there before the change: known debt, holds nothing",
         ),
         ("a guess", "(low confidence), so it holds nothing"),
         (

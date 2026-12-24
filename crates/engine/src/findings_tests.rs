@@ -1027,15 +1027,16 @@ fn a_low_confidence_finding_is_shown_and_never_blocks() {
 }
 
 #[test]
-fn a_pre_existing_finding_never_blocks_and_is_followed_up() {
+fn a_pre_existing_finding_never_blocks_and_is_known_debt() {
     let block_on = [Severity::High];
     let before = said("src/open.rs", json!({ "change": "pre_existing" }));
     assert!(!blocks(&before, &block_on, Verify::Off));
-    assert_eq!(left(std::slice::from_ref(&before)).len(), 1);
+    assert_eq!(known_debt(std::slice::from_ref(&before)).len(), 1);
+    assert!(left(std::slice::from_ref(&before)).is_empty());
     for change in ["introduced", "reopened", "exposed"] {
         let one = said("src/open.rs", json!({ "change": change }));
         assert!(blocks(&one, &block_on, Verify::Off), "{change}");
-        assert!(left(std::slice::from_ref(&one)).is_empty());
+        assert!(known_debt(std::slice::from_ref(&one)).is_empty());
     }
 }
 

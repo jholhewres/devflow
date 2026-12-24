@@ -2003,12 +2003,14 @@ fn control_of(exploit: &Value) -> Option<String> {
 /// The longest control test's name kept.
 const LONGEST_CONTROL: usize = 300;
 
-/// Why a red exploit with no control confirms nothing.
-pub const NO_CONTROL: &str = "unproven: control. Red, but its exploit names no control (`exploit.control.test`, a test in the same file that passes at HEAD), so red may be any failure: it confirms nothing while stages.attack.control is required";
+/// What a red exploit with no control is warned of: it still confirms, and
+/// from 0.11.0 it does not.
+pub const NO_CONTROL: &str = "Warning: it names no control (`exploit.control.test`, a test in the same file that passes at HEAD), so red may be any failure; from devflow 0.11.0 such an exploit confirms nothing while stages.attack.control is required";
 
 /// How a red exploit ends once its control ran beside it: confirmed only
-/// when the control, run after it, passed. A red control, one that ran no
-/// test, or none at all leaves the hypothesis `tried`, `unproven: control`.
+/// when the control, run after it, passed. A red control, or one that ran no
+/// test, leaves the hypothesis `tried`, `unproven: control`. With none named
+/// it confirms, and says [`NO_CONTROL`].
 pub fn controlled(
     exploit: (&'static str, &'static str, String),
     control: Option<(&'static str, &'static str, String)>,
@@ -2017,7 +2019,11 @@ pub fn controlled(
         return exploit;
     }
     match control {
-        None => ("tried", "not_run", NO_CONTROL.to_owned()),
+        None => (
+            exploit.0,
+            exploit.1,
+            format!("{}. {NO_CONTROL}", exploit.2.trim_end_matches('.')),
+        ),
         Some(("refuted", _, _)) => exploit,
         Some((_, result, why)) => (
             "tried",
@@ -2237,6 +2243,9 @@ impl Exploits<'_> {
                     }));
                     ended
                 });
+                if control.is_none() {
+                    control_ran = Some(json!({ "result": "missing", "reason": NO_CONTROL }));
+                }
                 controlled((status, result, why), ended)
             } else {
                 (status, result, why)
@@ -5364,7 +5373,27 @@ fn proved(
         } else {
             run(&base, "base")
         };
-        let (at_head, why_head, printed_head) = run(given.head, "head");
+        let (mut at_head, mut why_head, printed_head) = run(given.head, "head");
+        // Green because the hole is shut, or because nothing works there: its
+        // control, on the same path, tells which.
+        let control = one["exploit"]["control"]["test"]
+            .as_str()
+            .filter(|_| at_head == "green" && attack.controls());
+        if let Some(control) = control {
+            let (ended, why, _) = side(
+                found,
+                given.root,
+                &trees.join(format!("{id}-control")),
+                given.head,
+                (exploit_at.as_str(), control, code.as_str(), false, None),
+                (command, limits),
+                redact,
+            );
+            if ended != "green" {
+                at_head = "error";
+                why_head = format!("its exploit is green, but its control `{control}` did not pass at HEAD ({ended}: {why}): the path is broken, so it shows no fix");
+            }
+        }
         let earlier = one["proof"].take();
         one["proof"] = json!({
             "base": { "commit": base, "result": at_base, "reason": why_base },

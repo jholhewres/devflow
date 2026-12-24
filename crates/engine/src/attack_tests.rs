@@ -4908,10 +4908,8 @@ fn a_red_exploit_confirms_only_beside_a_control_that_passed() {
     let passed = Some(("refuted", "refuted", "green".to_owned()));
     assert_eq!(controlled(red(), passed.clone()), red());
     let (status, result, why) = controlled(red(), None);
-    assert_eq!(
-        (status, result, why.as_str()),
-        ("tried", "not_run", NO_CONTROL)
-    );
+    assert_eq!((status, result), ("confirmed", "confirmed"));
+    assert!(why.starts_with("red as it said. Warning"), "{why}");
     let (status, _, why) = controlled(red(), Some(("confirmed", "confirmed", "red".to_owned())));
     assert_eq!(status, "tried");
     assert!(

@@ -1011,6 +1011,11 @@ landing on its own.
 - A reader's answer may carry `coverage`, `not_reviewed` and `debrief`; a
   host that hands back `reports` may leave them out.
 - The gate's answer and gate.json gain `would_hold`.
+- An exploit that names no control confirms again, with a warning, until
+  0.11.0; `prove` runs the control at HEAD too.
+- A `pre_existing` finding is in the review answer's `known_debt`, no longer in
+  `left`.
+- An overlay rewritten with the same coverage no longer holds the item.
 - With `review.check` on, a finding gains `check`, and a review's answer
   `check` and `refuted`.
 - devflow.yaml gains `review.coverage`, `stages.attack.coverage` and

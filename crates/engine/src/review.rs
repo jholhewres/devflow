@@ -2989,14 +2989,18 @@ pub fn summary(done: &Done) -> Value {
     if let Some(repeats) = findings.and_then(|findings| findings.get("repeats")) {
         answer["repeats"] = repeats.clone();
     }
-    let left = findings::left(list);
-    if !left.is_empty() {
-        answer["left"] = json!(left
-            .iter()
-            .map(|finding| findings::line_of(finding, done.verify)
-                .trim_start_matches("- ")
-                .to_owned())
-            .collect::<Vec<_>>());
+    for (key, followed) in [
+        ("left", findings::left(list)),
+        ("known_debt", findings::known_debt(list)),
+    ] {
+        if !followed.is_empty() {
+            answer[key] = json!(followed
+                .iter()
+                .map(|finding| findings::line_of(finding, done.verify)
+                    .trim_start_matches("- ")
+                    .to_owned())
+                .collect::<Vec<_>>());
+        }
     }
     if let Some(exploits) = findings
         .and_then(|findings| findings.get("exploits"))

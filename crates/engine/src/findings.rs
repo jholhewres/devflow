@@ -861,6 +861,15 @@ pub fn with_exploits(kept: &[Value], more: &[Value]) -> Vec<Value> {
     all
 }
 
+/// The defects that were there before the change: known debt, listed apart
+/// from what this change left. They never hold the item.
+pub fn known_debt(findings: &[Value]) -> Vec<&Value> {
+    findings
+        .iter()
+        .filter(|finding| standing(finding) && text(finding, "change") == "pre_existing")
+        .collect()
+}
+
 /// The findings followed up instead of fixed: the attack's that no
 /// exploit test confirmed, refuted ones aside. They never hold the item.
 pub fn left(findings: &[Value]) -> Vec<&Value> {
@@ -870,7 +879,7 @@ pub fn left(findings: &[Value]) -> Vec<&Value> {
             let unconfirmed = text(finding, "origin") == ATTACK
                 && text(&finding["verified"], "result") != "refuted"
                 && exploit_test(finding).is_none();
-            standing(finding) && (unconfirmed || text(finding, "change") == "pre_existing")
+            standing(finding) && unconfirmed && text(finding, "change") != "pre_existing"
         })
         .collect()
 }
@@ -887,7 +896,7 @@ pub fn held_back(finding: &Value) -> Option<&'static str> {
         return Some("its quote is not in the file at HEAD, so it holds nothing");
     }
     if text(finding, "change") == "pre_existing" {
-        return Some("it was there before the change: followed up, holds nothing");
+        return Some("it was there before the change: known debt, holds nothing");
     }
     if crate::check::refuted(finding) {
         return Some("a second check refuted it, so it holds nothing");

@@ -238,7 +238,7 @@ fn a_line_removed_from_an_overlay_weakens() {
         with_texts(before.clone(), after.clone()),
         [format!("{path} lost 1 line")]
     );
-    // A line reworded is a line gone; a line added, or moved, is not.
+    // A line added, or moved, is no line gone.
     let added = Texts {
         overlays: files(
             path,
@@ -463,4 +463,37 @@ fn switching_the_second_check_on_weakens_and_off_does_not() {
     assert!(weakens(&of(&on), &of(&off)).is_empty());
     let held = held_to(&on, &off, &Texts::default(), &Texts::default());
     assert_eq!(held.review.check, SecondCheck::Off);
+}
+
+#[test]
+fn an_overlay_rewritten_with_the_same_coverage_does_not_weaken() {
+    let before = "# Ours\n\nTokens are secrets.\nEvery route under `src/api/` checks the tenant first.\n\n- uploads go through `scan_file`\n";
+    let clearer = "# This project\n\n- Tokens are secrets: treat them so.\n- Every route under `src/api/` checks its tenant first.\n- Uploads always go through `scan_file`.\n";
+    assert_eq!(overlay_lost(before, clearer), 0);
+    for (what, after) in [
+        ("a path gone", clearer.replace("`src/api/`", "the API")),
+        (
+            "a rule gone",
+            clearer.replace("- Tokens are secrets: treat them so.\n", ""),
+        ),
+        (
+            "an exception",
+            clearer.replace("tenant first", "tenant unless internal"),
+        ),
+        ("a negation", clearer.replace("Every route", "No route")),
+        (
+            "another rule",
+            clearer.replace("Tokens are secrets: treat them so", "Be kind to customers"),
+        ),
+    ] {
+        assert!(overlay_lost(before, &after) > 0, "{what}: {after}");
+    }
+    let path = ".devflow/reviewers/devflow-security.overlay.md";
+    let of = |text: &str| Texts {
+        overlays: files(path, text),
+        ..Texts::default()
+    };
+    assert!(with_texts(of(before), of(clearer)).is_empty());
+    let held = held_to(&base(), &base(), &of(before), &of(clearer));
+    assert!(held.at_base.is_empty());
 }

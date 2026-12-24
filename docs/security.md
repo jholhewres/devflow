@@ -134,8 +134,8 @@ Each check is code, run on every review and attack; none asks a model.
   `exposed` or `pre_existing`. A finding said `introduced` or `reopened` on
   lines the diff does not touch is read again: `exposed` when it names a
   changed `file:line`, else `pre_existing`, and `reattributed` keeps what
-  was said and why. A `pre_existing` finding holds nothing: it is followed
-  up, where it was already.
+  was said and why. A `pre_existing` finding holds nothing: it is known debt,
+  listed in the answer's `known_debt`, apart from what this change left.
 - **Confidence.** A finding said `confidence: low` is shown and holds
   nothing.
 - **One finding, not two.** Two readers that quote the same line of one file,
@@ -157,7 +157,10 @@ tree, its **control** passes: a test in the same file (`exploit.control.test`)
 on the same path with a benign input, or its rightful owner. The control runs
 only after a red exploit that failed as it said. A red control means the
 exploit fails for any input: the hypothesis stays `tried`, `unproven:
-control`, and holds nothing; so does an exploit that names no control.
+control`, and holds nothing. An exploit that names no control still confirms
+in 0.10, with a warning in its evidence; from 0.11.0 it confirms nothing.
+Proving a fix runs the control at HEAD too, once the exploit is green there: a
+control that does not pass says the path is broken, not that the hole is shut.
 `stages.attack.control: off` confirms on red alone, as 0.8 did. A session's own
 run of an exploit (`verified`) still confirms without a control.
 
@@ -188,8 +191,12 @@ stands. A change loosens its review when it:
   starts it), or switches `stages.attack.feedback`, `bypass` or `control` off;
 - lowers `review.coverage` or `stages.attack.coverage` (`enforce` → `shadow`
   → `off`);
-- takes a line out of a reviewer's overlay (`reviewers/*.overlay.md`) or a
-  rubric (`rubrics/*.json`), or removes the file;
+- takes a line out of a rubric (`rubrics/*.json`), or removes the file;
+- takes coverage out of a reviewer's overlay (`reviewers/*.overlay.md`), or
+  removes the file. An overlay rewritten for clarity loses none while it names
+  every path and piece of code it did, states as many rules, says at least half
+  the words of each line it replaced, and gains no word that excuses or
+  conditions one (`unless`, `not`, `only`…);
 - takes a line out of the threat model's `Wanted` or `Validation` section,
   or adds one to `Not wanted`. A threat model without those headings is
   free text, and nothing in it is guarded.

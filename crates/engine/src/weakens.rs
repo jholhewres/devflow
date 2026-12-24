@@ -127,6 +127,119 @@ pub fn lines_lost(base: &str, head: &str) -> usize {
     lines(base).difference(&lines(head)).count()
 }
 
+/// Words that take from a rule, or put a condition on it.
+const RELAXING: [&str; 22] = [
+    "allow",
+    "allowed",
+    "except",
+    "fine",
+    "if",
+    "ignore",
+    "ignored",
+    "may",
+    "never",
+    "no",
+    "not",
+    "only",
+    "optional",
+    "optionally",
+    "rarely",
+    "safe",
+    "should",
+    "skip",
+    "unless",
+    "when",
+    "without",
+    "don't",
+];
+
+fn words(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.split(|ch: char| !ch.is_alphanumeric() && ch != '\'')
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+}
+
+/// The code, paths and globs a text names: what is in backticks, and each
+/// word with a slash, a star, an underscore or `::` in it.
+fn names(text: &str) -> BTreeSet<String> {
+    let quoted = text.split('`').skip(1).step_by(2).map(str::trim);
+    let plain = text.split_whitespace().map(|word| {
+        word.trim_matches(|ch: char| matches!(ch, '`' | ',' | ';' | ':' | '(' | ')' | '"' | '.'))
+    });
+    quoted
+        .chain(plain.filter(|word| word.contains(['/', '*', '_']) || word.contains("::")))
+        .filter(|name| name.chars().any(char::is_alphanumeric))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// How many rules a text states: its list items, and the sentences outside
+/// them. Headings are none.
+fn rules(text: &str) -> usize {
+    let (mut count, mut prose, mut in_item) = (0, String::new(), false);
+    for line in text.lines().map(str::trim) {
+        let numbered = line
+            .split_once(['.', ')'])
+            .is_some_and(|(at, _)| !at.is_empty() && at.bytes().all(|b| b.is_ascii_digit()));
+        if line.is_empty() || line.starts_with('#') {
+            in_item = false;
+            prose.push_str(". ");
+        } else if numbered || line.starts_with("- ") || line.starts_with("* ") {
+            in_item = true;
+            count += 1;
+        } else if !in_item {
+            prose.push_str(line);
+            prose.push(' ');
+        }
+    }
+    let sentences = prose.split_inclusive(['.', '!', '?']);
+    // A dot inside a word (`app.py`) ends no sentence.
+    let mut open = String::new();
+    for part in sentences {
+        if !open.is_empty() && part.starts_with(char::is_whitespace) {
+            count += usize::from(open.chars().any(char::is_alphanumeric));
+            open.clear();
+        }
+        open.push_str(part);
+    }
+    count + usize::from(open.chars().any(char::is_alphanumeric))
+}
+
+/// How many lines an overlay lost that its new text does not still cover. A
+/// rewrite keeps the overlay's coverage, and loses none, when it names every
+/// path and piece of code it did, states as many rules, puts no new
+/// condition or exception on one, and says at least half the words of each
+/// line it replaced.
+pub fn overlay_lost(base: &str, head: &str) -> usize {
+    let lost: Vec<&str> = lines(base).difference(&lines(head)).copied().collect();
+    if lost.is_empty() {
+        return 0;
+    }
+    let relaxed = |word: &str| {
+        words(head).filter(|one| one == word).count()
+            > words(base).filter(|one| one == word).count()
+    };
+    let now: BTreeSet<String> = words(head).collect();
+    let still_said = |line: &&str| {
+        let before: BTreeSet<String> = words(line)
+            .filter(|word| word.chars().count() > 3)
+            .collect();
+        before.intersection(&now).count() * 2 >= before.len()
+    };
+    let covered = names(base).is_subset(&names(head))
+        && rules(head) >= rules(base)
+        && !RELAXING.iter().any(|word| relaxed(word))
+        && lost
+            .iter()
+            .filter(|line| !line.starts_with('#'))
+            .all(still_said);
+    if covered {
+        0
+    } else {
+        lost.len()
+    }
+}
+
 /// The sections of a threat model the owner alone writes, and whether a
 /// line gone from one loosens it (`Wanted`, `Validation`) or a line added
 /// does (`Not wanted`).
@@ -187,6 +300,7 @@ fn counted(lines: usize) -> String {
 fn files_loosened(
     base: &BTreeMap<String, String>,
     head: &BTreeMap<String, String>,
+    lines_lost: fn(&str, &str) -> usize,
     said: &mut Vec<String>,
 ) {
     for (path, before) in base {
@@ -285,8 +399,18 @@ pub fn weakens(base: &Guarding, head: &Guarding) -> Vec<String> {
     if head.check && !base.check {
         said.push("review.check was switched on".to_owned());
     }
-    files_loosened(&base.texts.overlays, &head.texts.overlays, &mut said);
-    files_loosened(&base.texts.rubrics, &head.texts.rubrics, &mut said);
+    files_loosened(
+        &base.texts.overlays,
+        &head.texts.overlays,
+        overlay_lost,
+        &mut said,
+    );
+    files_loosened(
+        &base.texts.rubrics,
+        &head.texts.rubrics,
+        lines_lost,
+        &mut said,
+    );
     if let Some((path, before)) = &base.texts.threat_model {
         let after = head
             .texts
@@ -316,18 +440,20 @@ pub fn held_to(head: &Config, base: &Config, base_texts: &Texts, head_texts: &Te
     config.review.coverage = base.review.coverage;
     config.review.check = base.review.check;
     config.stages.attack.coverage = base.stages.attack.coverage;
+    type Lost = fn(&str, &str) -> usize;
     let files = base_texts
         .overlays
         .iter()
-        .map(|(path, text)| (path, text, head_texts.overlays.get(path)))
-        .chain(
-            base_texts
-                .rubrics
-                .iter()
-                .map(|(path, text)| (path, text, head_texts.rubrics.get(path))),
-        );
-    for (path, before, after) in files {
-        if after.is_none_or(|after| lines_lost(before, after) > 0) {
+        .map(|(path, text)| {
+            let lost: Lost = overlay_lost;
+            (path, text, head_texts.overlays.get(path), lost)
+        })
+        .chain(base_texts.rubrics.iter().map(|(path, text)| {
+            let lost: Lost = lines_lost;
+            (path, text, head_texts.rubrics.get(path), lost)
+        }));
+    for (path, before, after, lost) in files {
+        if after.is_none_or(|after| lost(before, after) > 0) {
             config.at_base.insert(path.clone(), before.clone());
         }
     }
