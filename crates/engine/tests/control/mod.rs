@@ -48,6 +48,12 @@ pub fn tried(id: &str, code: &str, control: Option<&str>) -> Value {
 /// The attack's report, the attacker answering `hypotheses`.
 #[cfg(unix)]
 pub fn attacked(hypotheses: Value, yaml: &str) -> Value {
+    answered(json!({ "version": 1, "hypotheses": hypotheses }), yaml)
+}
+
+/// [`attacked`], every reader answering `answer` whole.
+#[cfg(unix)]
+pub fn answered(answer: Value, yaml: &str) -> Value {
     let dir = tempfile::tempdir().expect("dir");
     let root = dir.path().canonicalize().expect("root");
     let checkout = root.join("checkout");
@@ -62,7 +68,6 @@ pub fn attacked(hypotheses: Value, yaml: &str) -> Value {
     let head = devflow_engine::git::head_of(&checkout).expect("head");
     let bin = root.join("bin");
     std::fs::create_dir_all(&bin).expect("bin");
-    let answer = json!({ "version": 1, "hypotheses": hypotheses });
     let envelope = json!({ "type": "result", "result": answer.to_string() });
     std::fs::write(bin.join("answer.json"), envelope.to_string()).expect("answer");
     let claude = bin.join("claude");

@@ -13,7 +13,7 @@ fn hole(id: &str, extra: Value) -> Value {
         "file": "src/session.js", "line": 1, "severity": "high", "status": "confirmed",
         "root": "accept", "cause": "unverified-token", "record": "none",
         "verified": { "by": "sandbox", "result": "confirmed" },
-        "ran": { "control": { "result": "green" } },
+        "ran": { "control": { "result": "refuted" } },
         "exploit": { "test": "forged", "code": "assert(!accept(forged))" },
     });
     for (key, value) in extra.as_object().unwrap() {
@@ -42,7 +42,10 @@ const PATCH: &str = "diff --git a/src/session.js b/src/session.js\n--- a/src/ses
 fn a_confirmed_hole_at_block_on_gets_a_defense_patch() {
     let mut holes = vec![
         hole("h1", json!({})),
-        hole("h2", json!({ "severity": "medium", "root": "other" })),
+        hole(
+            "h2",
+            json!({ "class": "logging", "severity": "medium", "root": "other" }),
+        ),
         hole("h3", json!({ "status": "tried", "root": "third" })),
         hole(
             "h4",

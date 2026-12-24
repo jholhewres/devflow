@@ -32,20 +32,28 @@ fn text<'a>(one: &'a Value, key: &str) -> &'a str {
 }
 
 /// Whether a hypothesis is one to defend: confirmed by the sandbox in this
-/// change, its control green, at a severity that holds the item.
+/// change, its control passed (a run that passes is `refuted`), at a severity
+/// that holds the item.
 fn defended(one: &Value, block_on: &[Severity]) -> bool {
     one["status"] == "confirmed"
         && crate::attack::by_sandbox(one)
-        && one["ran"]["control"]["result"] == "green"
+        && one["ran"]["control"]["result"] == "refuted"
         && !crate::attack::outside_diff(one)
         && Severity::of(text(one, "severity")).is_some_and(|at| block_on.contains(&at))
 }
 
 /// The holes to defend, those of one `root` and `cause` together, each group
-/// named by its first hole.
+/// named by its first hole. Each at its class's floor, which the report is
+/// given only later.
 pub fn due(hypotheses: &[Value], block_on: &[Severity]) -> Vec<Vec<Value>> {
     let mut groups: Vec<Vec<Value>> = Vec::new();
-    for one in hypotheses.iter().filter(|one| defended(one, block_on)) {
+    for one in hypotheses {
+        let mut one = one.clone();
+        crate::severity::floored(&mut one);
+        if !defended(&one, block_on) {
+            continue;
+        }
+        let one = &one;
         let key = |one: &Value| (text(one, "root").to_owned(), text(one, "cause").to_owned());
         let same = |group: &Vec<Value>| !text(one, "root").is_empty() && key(&group[0]) == key(one);
         match groups.iter().position(same) {

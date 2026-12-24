@@ -12,7 +12,7 @@ fn hole(id: &str, extra: Value) -> Value {
         "file": "src/session.js", "line": 1, "severity": "high", "status": "confirmed",
         "root": "accept", "cause": "unverified-token", "record": "none",
         "verified": { "by": "sandbox", "result": "confirmed" },
-        "ran": { "control": { "result": "green" } },
+        "ran": { "control": { "result": "refuted" } },
         "exploit": { "test": "forged", "code": "assert(!accept(forged))" },
     });
     for (key, value) in extra.as_object().unwrap() {
@@ -47,7 +47,7 @@ fn devflow_never_applies_a_defense_patch() {
         hole("h2", json!({ "root": "b" })),
         hole("h3", json!({ "root": "c" })),
     ];
-    let groups = due(&holes, &[Severity::High]);
+    let groups = due(&holes, &[Severity::Critical]);
     let stale = PATCH.replace("-accept(any);", "-accept(none);");
     let answer = json!({ "patches": [
         { "for": "h1", "patch": PATCH },
