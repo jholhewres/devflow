@@ -602,6 +602,52 @@ fn three_reviewers_run_at_once_and_the_problem_two_found_is_kept_once() {
     }
 }
 
+/// A Codex whose sandbox did not start answered "approve" having read
+/// nothing: its axis is not reviewed, and the record says why.
+#[cfg(unix)]
+#[test]
+fn a_reader_that_read_nothing_never_approves() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    let approves = answer("codex", "devflow-all", Vec::new()).to_string();
+    let config = config_with(
+        vec![reviewer(Agent::Codex, "devflow-all")],
+        Consolidate::Jev,
+    );
+    let reviewed = |commands: &[(Option<i32>, &str)]| {
+        let said = crate::agents::tests::codex_said(commands, &approves);
+        std::fs::write(root.join("events.jsonl"), said).expect("its events");
+        let codex = root.join("codex-fake");
+        let script = format!(
+            "#!/bin/sh\ncat > /dev/null\ncat '{}/events.jsonl'\n",
+            root.display()
+        );
+        written_apart(&codex, &script);
+        let reach = move |_: Agent| Ok(codex.display().to_string());
+        Ran {
+            root,
+            config: &config,
+            asked: fresh(),
+            reach: &reach,
+            jev: None,
+        }
+        .review()
+    };
+    let done = reviewed(&[(Some(0), "fn a() {}")]).expect("reviewed");
+    assert_eq!(done.findings.expect("findings")["verdict"], "approve");
+
+    match reviewed(&[(Some(1), "bwrap: loopback: denied")]) {
+        Ok(done) => {
+            let why = done.ran[0].reason.clone().unwrap_or_default();
+            assert!(why.contains("bwrap: loopback"), "{why}");
+            assert!(done.ran[0].file.is_none());
+            let verdict = done.findings.map(|found| found["verdict"].clone());
+            assert_ne!(verdict, Some(json!("approve")));
+        }
+        Err(why) => assert!(why.contains("bwrap: loopback"), "{why}"),
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_missing_cli_is_skipped_and_said_and_the_review_goes_on() {

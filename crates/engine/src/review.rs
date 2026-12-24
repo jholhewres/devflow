@@ -1440,6 +1440,9 @@ impl Reading<'_> {
             },
         )
         .map_err(|why| (why, None))?;
+        if let Some(why) = &said.unread {
+            return Err((why.clone(), Some(said)));
+        }
         match findings::read_signed(&said.text, agent, &reviewer.persona)
             .and_then(|answer| held_to_retro(answer, given.retro))
         {

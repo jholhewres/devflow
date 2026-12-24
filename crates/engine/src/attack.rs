@@ -4899,7 +4899,7 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
     );
     let one = |attacker: &Attacker| {
         let persona = persona.clone()?;
-        turn(
+        let said = turn(
             &given.asking(),
             attacker.agent,
             attacker.model.as_deref(),
@@ -4914,7 +4914,12 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
                 &format!("{sections}{}", lens_of(attacker)),
             ),
             &env,
-        )
+        )?;
+        // An attacker that read nothing found nothing: not a clean attack.
+        match said.unread {
+            Some(why) => Err(why),
+            None => Ok(said),
+        }
     };
     // At most `concurrency` attackers at once: one after another unless said.
     let at_once = usize::from(given.config.stages.attack.concurrency.unwrap_or(1)).max(1);

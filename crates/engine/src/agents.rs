@@ -34,6 +34,10 @@ pub trait ReviewAgent: Sync {
     fn tokens_of(&self, _stdout: &str) -> Option<Tokens> {
         None
     }
+    /// Why its answer rests on no file it read, when its output says so.
+    fn unread(&self, _stdout: &str) -> Option<String> {
+        None
+    }
 }
 
 /// The agent CLIs a review runs on.
@@ -103,6 +107,10 @@ impl ReviewAgent for Cli {
     fn tokens_of(&self, stdout: &str) -> Option<Tokens> {
         tokens_of(*self, stdout)
     }
+
+    fn unread(&self, stdout: &str) -> Option<String> {
+        unread(*self, stdout)
+    }
 }
 
 /// What one review is run with.
@@ -125,6 +133,8 @@ pub struct Reviewed {
     pub text: String,
     pub duration_ms: u64,
     pub tokens: Option<Tokens>,
+    /// Why the answer rests on no file read, when its CLI's output says so.
+    pub unread: Option<String>,
 }
 
 /// The tokens one turn spent, as its CLI counts them.
@@ -155,8 +165,25 @@ impl Tokens {
     }
 }
 
-/// The tokens Claude Code's or Cursor's result object counts in `usage`.
+/// The tokens Claude Code's or Cursor's result object, or Codex's last
+/// `turn.completed`, counts in `usage`.
 pub fn tokens_of(cli: Cli, stdout: &str) -> Option<Tokens> {
+    if cli == Cli::Codex {
+        let events = codex_events(stdout)?;
+        let usage = of_type(&events, "turn.completed").last()?.get("usage")?;
+        let count = |key: &str| usage.get(key).and_then(Value::as_u64).unwrap_or(0);
+        // Codex counts what it read from its cache in its input too.
+        let (cached, written) = (
+            count("cached_input_tokens"),
+            count("cache_write_input_tokens"),
+        );
+        return Some(Tokens {
+            input: count("input_tokens").saturating_sub(cached + written),
+            output: count("output_tokens"),
+            cache_read: cached,
+            cache_write: written,
+        });
+    }
     if !matches!(cli, Cli::Claude | Cli::Cursor) {
         return None;
     }
@@ -230,6 +257,7 @@ pub fn argv(cli: Cli, model: Option<&str>, prompt: &str) -> Vec<String> {
             "read-only".into(),
             "--color".into(),
             "never".into(),
+            "--json".into(),
         ],
         // Cursor's ask mode answers and runs nothing.
         Cli::Cursor => vec![
@@ -285,10 +313,13 @@ pub fn on_stdin(cli: Cli) -> bool {
 }
 
 /// The text a CLI answered: Claude Code and Cursor print a result object,
-/// Gemini a response object, Codex and OpenCode their last message as it
-/// is. Output in none of these shapes is taken as the text. A dollar figure
+/// Gemini a response object, Codex its events ([`codex_answer`]), OpenCode
+/// its last message as it is. Output in none of these shapes is taken as the text. A dollar figure
 /// it prints beside the text is never read.
 pub fn answer_of(cli: Cli, stdout: &str) -> Result<String, String> {
+    if let Some(events) = codex_events(stdout).filter(|_| cli == Cli::Codex) {
+        return codex_answer(&events);
+    }
     let printed: Option<Value> = serde_json::from_str(stdout.trim()).ok().map(last_result);
     let Some(printed) = printed.filter(|_| !matches!(cli, Cli::Codex | Cli::OpenCode)) else {
         return Ok(stdout.to_owned());
@@ -321,6 +352,67 @@ pub fn answer_of(cli: Cli, stdout: &str) -> Result<String, String> {
         .get(field)
         .and_then(Value::as_str)
         .map_or_else(|| stdout.to_owned(), str::to_owned))
+}
+
+/// The events `codex exec --json` prints, one a line; `None` when the output
+/// is not that.
+fn codex_events(stdout: &str) -> Option<Vec<Value>> {
+    let events: Vec<Value> = stdout
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    of_type(&events, "thread.started").next()?;
+    Some(events)
+}
+
+fn of_type<'a>(events: &'a [Value], kind: &'a str) -> impl Iterator<Item = &'a Value> {
+    events
+        .iter()
+        .filter(move |event| event.get("type").and_then(Value::as_str) == Some(kind))
+}
+
+/// The finished items of one kind among Codex's events.
+fn items<'a>(events: &'a [Value], kind: &'a str) -> impl Iterator<Item = &'a Value> {
+    of_type(events, "item.completed")
+        .filter_map(|event| event.get("item"))
+        .filter(move |item| item.get("type").and_then(Value::as_str) == Some(kind))
+}
+
+/// Codex's last message, or why its turn failed.
+fn codex_answer(events: &[Value]) -> Result<String, String> {
+    if let Some(failed) = of_type(events, "turn.failed").last() {
+        let said = failed["error"]["message"].as_str().unwrap_or("");
+        return Err(format!("its CLI reported an error: {}", first_line(said)));
+    }
+    items(events, "agent_message")
+        .last()
+        .and_then(|item| item["text"].as_str())
+        .map(str::to_owned)
+        .ok_or_else(|| "its CLI printed no answer".to_owned())
+}
+
+/// Codex reads files only by running commands, and answers all the same when
+/// its sandbox cannot start: a turn in which none worked read nothing. Some
+/// of those failures leave no event at all.
+fn unread(cli: Cli, stdout: &str) -> Option<String> {
+    let events = codex_events(stdout).filter(|_| cli == Cli::Codex)?;
+    let mut ran = 0;
+    let mut said = String::new();
+    for command in items(&events, "command_execution") {
+        if command["exit_code"] == 0 {
+            return None;
+        }
+        ran += 1;
+        if said.is_empty() {
+            said = first_line(command["aggregated_output"].as_str().unwrap_or(""));
+        }
+    }
+    let why = match (ran, said.as_str()) {
+        (0, _) => "it ran no command, as when its sandbox cannot start".to_owned(),
+        (_, "") => format!("none of the {ran} commands it ran worked"),
+        (_, said) => format!("none of the {ran} commands it ran worked: {said}"),
+    };
+    Some(format!("read no file: {why}"))
 }
 
 /// The result object of what a CLI printed. With `"verbose": true` in the
@@ -364,8 +456,9 @@ fn first_line(text: &str) -> String {
     line.chars().take(200).collect()
 }
 
-/// The most of a reviewer's output read: a findings object, not a log.
-const MOST_OUTPUT: u64 = 4 * 1024 * 1024;
+/// The most of a reviewer's output read. Codex's events hold what each of its
+/// commands printed, before the answer.
+const MOST_OUTPUT: u64 = 64 * 1024 * 1024;
 
 fn drained(from: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<String> {
     std::thread::spawn(move || {
@@ -439,7 +532,14 @@ pub fn review(asked: &Review<'_>) -> Result<Reviewed, Unreviewed> {
     let stderr = stderr.join().unwrap_or_default();
     let duration_ms = began.elapsed().as_millis() as u64;
     if !status.success() {
-        let said = format!("{stderr}\n{stdout}");
+        // Events quote the files read, which may hold a sign-in's words.
+        let said = match codex_events(&stdout) {
+            Some(events) => format!(
+                "{stderr}\n{}",
+                codex_answer(&events).err().unwrap_or_default()
+            ),
+            None => format!("{stderr}\n{stdout}"),
+        };
         if agent.signed_out(&said) {
             return Err(Unreviewed::SignedOut(first_line(&said)));
         }
@@ -462,6 +562,7 @@ pub fn review(asked: &Review<'_>) -> Result<Reviewed, Unreviewed> {
         text,
         duration_ms,
         tokens: agent.tokens_of(&stdout),
+        unread: agent.unread(&stdout),
     })
 }
 

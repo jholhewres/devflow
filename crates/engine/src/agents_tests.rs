@@ -245,6 +245,12 @@ fn claude_codes_result_says_the_tokens_its_turn_spent() {
         (7, 3, 900, 40)
     );
     assert_eq!(tokens_of(Cli::Codex, printed), None);
+    let codex = codex_said(&[], "{}");
+    let tokens = tokens_of(Cli::Codex, &codex).expect("its usage");
+    assert_eq!(
+        (tokens.input, tokens.cache_read, tokens.output),
+        (30, 70, 5)
+    );
     assert_eq!(tokens_of(Cli::Claude, "plain text"), None);
 }
 
@@ -330,4 +336,43 @@ fn no_agent_cli_is_given_a_dollar_cap() {
         );
     }
     assert_eq!(Unreviewed::TimedOut.reason(), TIMED_OUT);
+}
+
+/// What `codex exec --json` prints: `commands` as (exit code, output), then
+/// `answer`.
+pub(crate) fn codex_said(commands: &[(Option<i32>, &str)], answer: &str) -> String {
+    let mut events = vec![serde_json::json!({ "type": "thread.started", "thread_id": "t" })];
+    events.extend(commands.iter().map(|(exit, output)| {
+        serde_json::json!({ "type": "item.completed", "item": { "type": "command_execution",
+            "command": "cat a.rs", "aggregated_output": output, "exit_code": exit } })
+    }));
+    events.push(serde_json::json!({ "type": "item.completed",
+        "item": { "type": "agent_message", "text": answer } }));
+    events.push(serde_json::json!({ "type": "turn.completed",
+        "usage": { "input_tokens": 100, "cached_input_tokens": 70, "output_tokens": 5 } }));
+    events.iter().map(|event| format!("{event}\n")).collect()
+}
+
+/// Codex answers though its sandbox did not start, with a failed command or
+/// with none at all; one command that worked is a turn that read.
+#[test]
+fn a_codex_turn_whose_commands_all_failed_read_nothing() {
+    let unread = |commands: &[(Option<i32>, &str)]| {
+        let said = codex_said(commands, "approved");
+        assert_eq!(answer_of(Cli::Codex, &said), Ok("approved".to_owned()));
+        Cli::Codex.unread(&said)
+    };
+    let why = unread(&[(Some(1), "bwrap: loopback: denied"), (None, "")]).expect("unread");
+    assert!(
+        why.contains("2 commands") && why.contains("bwrap: loopback"),
+        "{why}"
+    );
+    let why = unread(&[]).expect("unread");
+    assert!(why.contains("ran no command"), "{why}");
+    assert_eq!(unread(&[(Some(1), ""), (Some(0), "fn a() {}")]), None);
+    assert_eq!(Cli::Codex.unread("{}"), None, "output that does not say");
+
+    let failed = "{\"type\":\"thread.started\"}\n{\"type\":\"turn.failed\",\"error\":{\"message\":\"usage limit\"}}\n";
+    let why = answer_of(Cli::Codex, failed).expect_err("no answer");
+    assert!(why.contains("usage limit"), "{why}");
 }
