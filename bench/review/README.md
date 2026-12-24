@@ -39,6 +39,7 @@ open.
 cargo xtask review-bench --list                       # every case
 cargo xtask review-bench --arm p1 --split dev --jobs 4   # review each dev case, four at once: calls the reviewer
 cargo xtask review-bench --arm baseline --split dev --devflow ~/.local/bin/devflow
+cargo xtask review-bench --arm p1 --split dev --repeat 3   # each case three times: how much one reader varies
 cargo xtask review-bench --compare target/review-bench/baseline.json target/review-bench/p1.json
 cargo xtask review-bench import --from <a clone of cloudflare/security-audit-skill> [--most 40]
 ```
@@ -51,6 +52,11 @@ is a `wrong_block` when any finding blocks, else `clean`. A review still
 pending or failed is `not_run`, never graded. The judge is the place, not the
 mechanism: a finding at the right lines for another reason counts. A model
 judge with the truth's `must_identify` is for a later phase.
+
+**What blocked is kept.** A row's `blocked_by` has each finding that blocked,
+with its place, evidence and confidence: a wrong block is judged from it, and
+so is a case whose truth may be wrong. `varied` is how many cases got more than
+one grade under `--repeat`; every number then counts each pass.
 
 **Runs are kept** by case, arm and a digest of the case's manifest, the arm's
 files and the devflow binary, under `target/review-bench/runs/`: an edit to

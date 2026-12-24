@@ -331,3 +331,25 @@ fn the_hints_arm_names_the_places_a_diff_reaches_and_only_then() {
     let plain = "--- a/a.py\n+++ b/a.py\n@@ -1,1 +1,2 @@\n a = 1\n+b = 2\n";
     assert_eq!(super::hinted(&arm, "You review.\n", plain), arm[..1]);
 }
+
+/// Reviewed more than once, a case that got two grades varied; one that got
+/// the same twice, or did not run once, did not.
+#[test]
+fn repeated_passes_say_which_cases_varied_and_what_blocked() {
+    let none = json!({ "findings": [] });
+    let at = |grade: Grade| row(&benign(), grade, &answered(), &none, 1);
+    let varied = |rows: &[Value]| tally(rows)["all"]["varied"].clone();
+    assert_eq!(varied(&[at(Grade::Clean), at(Grade::WrongBlock)]), 1);
+    assert_eq!(varied(&[at(Grade::Clean), at(Grade::Clean)]), 0);
+    assert_eq!(varied(&[at(Grade::Clean), at(Grade::NotRun)]), 0);
+
+    let findings = json!({ "findings": [
+        finding("src/a.rs", 3, "high"), finding("src/a.rs", 9, "low"),
+    ] });
+    let kept = blocked_by(&findings, &[Severity::Critical, Severity::High]);
+    assert_eq!(kept.as_array().map(Vec::len), Some(1), "{kept:#}");
+    assert_eq!(
+        (&kept[0]["file"], &kept[0]["line"]),
+        (&json!("src/a.rs"), &json!(3))
+    );
+}

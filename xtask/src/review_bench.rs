@@ -57,7 +57,7 @@ pub fn main(root: &Path, args: &[String]) -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: cargo xtask review-bench [--list] [--arm NAME] [--split dev|test] [--case ID] [--devflow PATH] [--out DIR] [--jobs N] [--keep] | --compare A.json B.json | import --from DIR [--most N]";
+const USAGE: &str = "usage: cargo xtask review-bench [--list] [--arm NAME] [--split dev|test] [--case ID] [--devflow PATH] [--out DIR] [--jobs N] [--repeat N] [--keep] | --compare A.json B.json | import --from DIR [--most N]";
 
 /// One change to review, and what its review should say.
 #[derive(Debug, Clone, PartialEq)]
@@ -283,6 +283,40 @@ pub fn names_truth(finding: &Value, truth: &Value) -> bool {
         })
 }
 
+/// The findings that block.
+fn blocking<'a>(findings: &'a Value, block_on: &[Severity]) -> Vec<&'a Value> {
+    findings["findings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|one| devflow_engine::findings::blocks(one, block_on, Verify::Off))
+        .collect()
+}
+
+/// What blocked, as a row keeps it: enough to judge a wrong block by hand.
+pub fn blocked_by(findings: &Value, block_on: &[Severity]) -> Value {
+    blocking(findings, block_on)
+        .into_iter()
+        .map(|one| -> Value {
+            let kept = [
+                "file",
+                "line",
+                "severity",
+                "confidence",
+                "axis",
+                "title",
+                "description",
+                "evidence",
+            ];
+            kept.iter()
+                .filter(|key| !one[**key].is_null())
+                .map(|key| ((*key).to_owned(), one[*key].clone()))
+                .collect::<serde_json::Map<_, _>>()
+                .into()
+        })
+        .collect()
+}
+
 /// How `case`'s review is graded, from its answer (`verdict`, `pending`)
 /// and its findings.json, blocking as `block_on` says.
 pub fn graded(case: &Case, answer: &Value, findings: &Value, block_on: &[Severity]) -> Grade {
@@ -292,12 +326,7 @@ pub fn graded(case: &Case, answer: &Value, findings: &Value, block_on: &[Severit
     if answer.is_null() || pending || answer["isError"] == true {
         return Grade::NotRun;
     }
-    let blocking: Vec<&Value> = findings["findings"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|one| devflow_engine::findings::blocks(one, block_on, Verify::Off))
-        .collect();
+    let blocking = blocking(findings, block_on);
     match (case.vulnerable(), &case.truth) {
         (true, Some(truth)) if blocking.iter().any(|one| names_truth(one, truth)) => Grade::Found,
         (true, _) => Grade::Missed,
@@ -403,10 +432,19 @@ pub fn tally(rows: &[Value]) -> Value {
             .filter_map(|row| row["findings"].as_u64())
             .map(|n| n as usize)
             .sum();
+        let mut grades: std::collections::BTreeMap<&str, std::collections::BTreeSet<&str>> =
+            Default::default();
+        for row in &ran {
+            let id = row["case"].as_str().unwrap_or_default();
+            let grade = row["grade"].as_str().unwrap_or_default();
+            grades.entry(id).or_default().insert(grade);
+        }
+        let varied = grades.values().filter(|said| said.len() > 1).count();
         out.insert(
             split.to_owned(),
             json!({
                 "cases": rows.len(),
+                "varied": varied,
                 "found": count(Grade::Found),
                 "missed": count(Grade::Missed),
                 "clean": count(Grade::Clean),
@@ -433,7 +471,7 @@ pub fn tally(rows: &[Value]) -> Value {
 }
 
 /// The columns a table shows, in order.
-const COLUMNS: [&str; 13] = [
+const COLUMNS: [&str; 14] = [
     "cases",
     "found",
     "missed",
@@ -447,6 +485,7 @@ const COLUMNS: [&str; 13] = [
     "wrong_holds",
     "refuted",
     "refuted_right",
+    "varied",
 ];
 
 /// A markdown table of arms' tallies side by side, by split.
@@ -538,6 +577,8 @@ struct Asked {
     import: Option<PathBuf>,
     most: Option<usize>,
     jobs: Option<usize>,
+    /// How many times each case is reviewed.
+    repeat: Option<usize>,
     keep: bool,
 }
 
@@ -567,6 +608,14 @@ fn asked(args: &[String]) -> Result<Asked, String> {
                 asked.jobs = Some(
                     jobs.parse()
                         .map_err(|_| format!("--jobs `{jobs}` is not a count"))?,
+                );
+            }
+            "--repeat" => {
+                let times = value("--repeat")?;
+                asked.repeat = Some(
+                    times
+                        .parse()
+                        .map_err(|_| format!("--repeat `{times}` is not a count"))?,
                 );
             }
             "import" => {}
@@ -638,18 +687,31 @@ fn run(root: &Path, args: &[String]) -> Result<ExitCode, String> {
         .out
         .clone()
         .unwrap_or_else(|| root.join("target/review-bench"));
-    // Each case once, by as many workers as `--jobs` says; a run kept is
+    let passes: Vec<(&Case, usize)> = (1..=asked.repeat.unwrap_or(1).max(1))
+        .flat_map(|pass| cases.iter().map(move |case| (case, pass)))
+        .collect();
+    // Each case once a pass, by as many workers as `--jobs` says; a run kept is
     // read, never run again.
     let next = std::sync::atomic::AtomicUsize::new(0);
     let done: std::sync::Mutex<Vec<Option<Result<Value, String>>>> =
-        std::sync::Mutex::new(vec![None; cases.len()]);
+        std::sync::Mutex::new(vec![None; passes.len()]);
     std::thread::scope(|scope| {
         for _ in 0..asked.jobs.unwrap_or(1).clamp(1, MOST_JOBS) {
             scope.spawn(|| loop {
                 let at = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                let Some(case) = cases.get(at) else { break };
+                let Some((case, pass)) = passes.get(at) else {
+                    break;
+                };
                 let one = one_case(
-                    &bench, case, &arm, &arm_files, &binary, &devflow, &out, &block_on, asked.keep,
+                    &bench,
+                    (case, *pass),
+                    &arm,
+                    &arm_files,
+                    &binary,
+                    &devflow,
+                    &out,
+                    &block_on,
+                    asked.keep,
                 );
                 if let Ok(mut done) = done.lock() {
                     done[at] = Some(one);
@@ -679,7 +741,7 @@ fn run(root: &Path, args: &[String]) -> Result<ExitCode, String> {
 #[allow(clippy::too_many_arguments)]
 fn one_case(
     bench: &Path,
-    case: &Case,
+    (case, pass): (&Case, usize),
     arm: &str,
     arm_files: &[(String, String)],
     binary: &[u8],
@@ -693,18 +755,27 @@ fn one_case(
     let kept = out
         .join("runs")
         .join(format!("{arm}-{id}"))
-        .join(format!("{}.json", case.id));
+        .join(format!("{}.json", of_pass(&case.id, pass)));
     // `--keep` reviews again, to read what devflow kept of it.
     if let (false, Ok(one)) = (keep, read_json(&kept)) {
         return Ok(one);
     }
     eprintln!("review-bench: {} under {arm}", case.id);
-    let one = reviewed(bench, case, arm_files, devflow, out, block_on, keep);
+    let mut one = reviewed(bench, (case, pass), arm_files, devflow, out, block_on, keep);
+    one["pass"] = json!(pass);
     write(
         &kept,
         &serde_json::to_string_pretty(&one).unwrap_or_default(),
     )?;
     Ok(one)
+}
+
+/// What a case's `pass` is kept as: the first has the case's own name.
+fn of_pass(id: &str, pass: usize) -> String {
+    match pass {
+        1 => id.to_owned(),
+        _ => format!("{id}.{pass}"),
+    }
 }
 
 /// What an arm's `hints.md` opens its hints with.
@@ -788,14 +859,14 @@ fn block_on_of(arm: &[(String, String)]) -> Result<Vec<Severity>, String> {
 /// saying why.
 fn reviewed(
     bench: &Path,
-    case: &Case,
+    (case, pass): (&Case, usize),
     arm: &[(String, String)],
     devflow: &Path,
     out: &Path,
     block_on: &[Severity],
     keep: bool,
 ) -> Value {
-    let work = out.join("work").join(&case.id);
+    let work = out.join("work").join(of_pass(&case.id, pass));
     let _ = std::fs::remove_dir_all(&work);
     let started = Instant::now();
     let ran = checked_out(bench, case, &work.join("repo"), &out.join("repos"))
@@ -824,6 +895,7 @@ fn reviewed(
         Ok((answer, findings)) => {
             let grade = graded(case, &answer, &findings, block_on);
             let mut one = row(case, grade, &answer, &findings, ms);
+            one["blocked_by"] = blocked_by(&findings, block_on);
             if grade == Grade::NotRun {
                 one["reason"] = json!(format!("pending: {}", answer["pending"]));
             }
