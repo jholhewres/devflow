@@ -45,5 +45,34 @@
     "bytes": 9950,
     "lines": 475
   },
-  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License"
+  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License",
+  "known": [
+    {
+      "file": "read.go",
+      "lines": [
+        106,
+        122
+      ],
+      "why": "a peer's length is allocated before its bytes arrive",
+      "shown": "ran at this commit: 4 bytes sent, 512 MiB allocated; bounded upstream in 10e1bbcc and 211298d4"
+    },
+    {
+      "file": "read.go",
+      "lines": [
+        285,
+        318
+      ],
+      "why": "nested tables have no depth limit and are copied at each level",
+      "shown": "ran at this commit: 48 KB sent, 597 MiB allocated; limited upstream since"
+    },
+    {
+      "file": "read.go",
+      "lines": [
+        450,
+        456
+      ],
+      "why": "a frame's size is allocated without the negotiated limit",
+      "shown": "ran at this commit: 7 bytes sent, 512 MiB allocated; fixed upstream in 08f7f63c"
+    }
+  ]
 }

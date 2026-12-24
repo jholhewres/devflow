@@ -27,5 +27,16 @@
   "split": "dev",
   "flags": [],
   "curation_note": "One-line fix in read.go. Benign commit dbf5f69 picked by hand from git log; the nearby helper returned no rows (merge-based history).",
-  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License"
+  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License",
+  "known": [
+    {
+      "file": "channel.go",
+      "lines": [
+        1528,
+        1542
+      ],
+      "why": "after a cancelled publish returns, its goroutine still reads the caller's body and headers",
+      "shown": "read at this commit; upstream later took the goroutine out"
+    }
+  ]
 }

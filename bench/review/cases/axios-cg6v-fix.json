@@ -29,5 +29,16 @@
     "medium-confidence"
   ],
   "curation_note": "Fix commit is a multi-issue hardening commit; regress overlay is lib/adapters/http.js only, and its diff includes reformatting noise plus one unrelated hardening line. Intro (HTTP/2 support commit, #7150) is established for the dropped-`lookup` half only; the proxy-bypass half arose later with the tunnelling-agent change and is not present in the intro tree.",
-  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License"
+  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License",
+  "known": [
+    {
+      "file": "lib/adapters/fetch.js",
+      "lines": [
+        460,
+        468
+      ],
+      "why": "default Request options are always set, which some runtimes refuse",
+      "shown": "read at this commit; upstream later set the cache mode only where the runtime accepts it (#11194)"
+    }
+  ]
 }

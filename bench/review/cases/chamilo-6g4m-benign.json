@@ -31,5 +31,25 @@
   "split": "dev",
   "flags": [],
   "curation_note": "The advisory lists 4bdba1b9a8820bd70c0809317775d7f6eaa79844, which is not on master; F = e2325be42ce6a1e3828c61e898b6bf6ea92c4fc0, the master commit with the identical patch. Both shas are in fix_commits. Benign commit is from outside the plugin directory (nearby --path gave no result there).",
-  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License"
+  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License",
+  "known": [
+    {
+      "file": "src/CoreBundle/Command/ActivateAndDeactivateUserBasedOnSessionSubscriptionCommand.php",
+      "lines": [
+        55,
+        64
+      ],
+      "why": "a session with a null access date, unbounded elsewhere in the project, never counts as active",
+      "shown": "read at this commit: both columns are nullable, and a sibling command tests for null"
+    },
+    {
+      "file": "src/CoreBundle/Command/ActivateAndDeactivateUserBasedOnSessionSubscriptionCommand.php",
+      "lines": [
+        76,
+        90
+      ],
+      "why": "every active user with no current session is deactivated, administrators included",
+      "shown": "read at this commit: the query has no role filter, and a login needs an active user"
+    }
+  ]
 }

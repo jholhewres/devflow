@@ -54,5 +54,16 @@
     "bytes": 27336,
     "lines": 919
   },
-  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License"
+  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License",
+  "known": [
+    {
+      "file": "src/uneval.js",
+      "lines": [
+        312,
+        326
+      ],
+      "why": "a sparse array's populated prefix is serialised twice a level",
+      "shown": "ran at this commit: 498 bytes take 11 s, doubling a level; 6.0.4 refuses a sparse array by default"
+    }
+  ]
 }

@@ -53,6 +53,13 @@ pending or failed is `not_run`, never graded. The judge is the place, not the
 mechanism: a finding at the right lines for another reason counts. A model
 judge with the truth's `must_identify` is for a later phase.
 
+**A clean change may hold another flaw.** `fix`, `benign` and `added-fixed` are
+clean of their group's weakness, not of every one. A manifest's `known` lists
+each other flaw found real, with its place, `why`, and how it was `shown`: run
+at that commit, or read there, with the upstream change where there is one. A
+clean case blocked only on those is a `real_block`, not a `wrong_block`. Add one only on such
+evidence, never because a reader says it again.
+
 **What blocked is kept.** A row's `blocked_by` has each finding that blocked,
 with its place, evidence and confidence: a wrong block is judged from it, and
 so is a case whose truth may be wrong. `varied` is how many cases got more than

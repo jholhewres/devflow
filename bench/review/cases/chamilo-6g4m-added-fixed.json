@@ -51,5 +51,16 @@
     "bytes": 8781,
     "lines": 321
   },
-  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License"
+  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License",
+  "known": [
+    {
+      "file": "public/plugin/CStudio/editor/import-project/inc/big-upload.php",
+      "lines": [
+        258,
+        265
+      ],
+      "why": "the guard asks only for a user id, so a learner passes it",
+      "shown": "read at this commit; upstream now also asks for edit rights and a CSRF token"
+    }
+  ]
 }

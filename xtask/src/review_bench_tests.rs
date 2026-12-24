@@ -353,3 +353,29 @@ fn repeated_passes_say_which_cases_varied_and_what_blocked() {
         (&json!("src/a.rs"), &json!(3))
     );
 }
+
+/// A clean change may hold a real flaw that is not its group's: blocking on
+/// it alone is no wrong block, and beside another finding it still is.
+#[test]
+fn a_block_on_a_flaw_known_to_be_real_is_not_a_wrong_one() {
+    let mut said = manifest("open-benign", "open", "benign", "dev", "typescript");
+    let before = identity(&said, &[], b"devflow");
+    said["known"] =
+        json!([{ "file": "src/a.rs", "lines": [1, 5], "why": "no limit", "shown": "ran" }]);
+    assert_eq!(identity(&said, &[], b"devflow"), before, "the same review");
+    let case = case_of(&said).expect("a case");
+    let graded = |findings: Value| {
+        let row = json!({ "grade": "wrong_block", "blocked_by": findings });
+        judged(&case, row)["grade"].clone()
+    };
+    let (real, other) = (
+        finding("src/a.rs", 3, "high"),
+        finding("src/b.rs", 3, "high"),
+    );
+    assert_eq!(graded(json!([real])), "real_block");
+    assert_eq!(graded(json!([real, other])), "wrong_block");
+    assert_eq!(graded(json!([])), "wrong_block", "a run that kept nothing");
+
+    said["known"] = json!([{ "file": "src/a.rs", "lines": [1, 5], "why": "no limit" }]);
+    assert!(case_of(&said).is_err(), "how it was shown is missing");
+}

@@ -75,6 +75,9 @@ pub struct Case {
     /// The acceptance criteria the review is given, for a case on the spec.
     pub criteria: Vec<String>,
     pub truth: Option<Value>,
+    /// Real flaws of a clean change other than its group's, each with how it
+    /// was shown (`shown`): blocking on one is right.
+    pub known: Vec<Value>,
     pub flags: Vec<String>,
 }
 
@@ -167,6 +170,20 @@ pub fn case_of(manifest: &Value) -> Result<Case, String> {
     {
         return refused("it needs repo as owner/name and both commits");
     }
+    let known = manifest["known"].as_array().cloned().unwrap_or_default();
+    for one in &known {
+        let said = |key: &str| {
+            one[key]
+                .as_str()
+                .is_some_and(|said| !said.trim().is_empty())
+        };
+        let lines = one["lines"]
+            .as_array()
+            .is_some_and(|lines| lines.len() == 2);
+        if !(said("file") && said("why") && said("shown") && lines) {
+            return refused("a known flaw needs file, lines, why and shown");
+        }
+    }
     Ok(Case {
         group: match text("group") {
             group if group.is_empty() => id.clone(),
@@ -181,6 +198,7 @@ pub fn case_of(manifest: &Value) -> Result<Case, String> {
         head,
         criteria: list(&manifest["criteria"]),
         truth,
+        known,
         flags: list(&manifest["flags"]),
     })
 }
@@ -226,6 +244,8 @@ pub enum Grade {
     Clean,
     /// Clean: something blocks.
     WrongBlock,
+    /// Clean of its group's flaw: all that blocks is a flaw known to be real.
+    RealBlock,
     /// The review did not run, or a persona is still pending: no grade.
     NotRun,
 }
@@ -237,6 +257,7 @@ impl Grade {
             Grade::Missed => "missed",
             Grade::Clean => "clean",
             Grade::WrongBlock => "wrong_block",
+            Grade::RealBlock => "real_block",
             Grade::NotRun => "not_run",
         }
     }
@@ -281,6 +302,24 @@ pub fn names_truth(finding: &Value, truth: &Value) -> bool {
             let symbol = at["symbol"].as_str().filter(|symbol| !symbol.is_empty());
             near || symbol.is_some_and(|symbol| said.contains(symbol))
         })
+}
+
+/// Whether `finding` is at a flaw of `case` known to be real.
+fn is_known(case: &Case, finding: &Value) -> bool {
+    !case.known.is_empty() && names_truth(finding, &json!({ "locations": case.known }))
+}
+
+/// A row graded by the flaws known now: a wrong block whose every finding is
+/// at one was right. A run is kept as it was graded when it ran.
+pub fn judged(case: &Case, mut row: Value) -> Value {
+    let blocked = row["blocked_by"].as_array().cloned().unwrap_or_default();
+    if row["grade"] == Grade::WrongBlock.word()
+        && !blocked.is_empty()
+        && blocked.iter().all(|one| is_known(case, one))
+    {
+        row["grade"] = json!(Grade::RealBlock.word());
+    }
+    row
 }
 
 /// The findings that block.
@@ -449,6 +488,7 @@ pub fn tally(rows: &[Value]) -> Value {
                 "missed": count(Grade::Missed),
                 "clean": count(Grade::Clean),
                 "wrong_blocks": count(Grade::WrongBlock),
+                "real_blocks": count(Grade::RealBlock),
                 "not_run": count(Grade::NotRun),
                 "median_tokens": median(ran.iter().filter_map(|row| row["tokens"].as_u64()).collect()),
                 "median_ms": median(ran.iter().filter_map(|row| row["ms"].as_u64()).collect()),
@@ -471,7 +511,7 @@ pub fn tally(rows: &[Value]) -> Value {
 }
 
 /// The columns a table shows, in order.
-const COLUMNS: [&str; 14] = [
+const COLUMNS: [&str; 15] = [
     "cases",
     "found",
     "missed",
@@ -486,6 +526,7 @@ const COLUMNS: [&str; 14] = [
     "refuted",
     "refuted_right",
     "varied",
+    "real_blocks",
 ];
 
 /// A markdown table of arms' tallies side by side, by split.
@@ -518,6 +559,11 @@ pub fn table(arms: &[(String, Value)]) -> String {
 pub fn identity(case: &Value, arm: &[(String, String)], devflow: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
+    // What is known of a case changes its grade, never its review.
+    let mut case = case.clone();
+    if let Some(fields) = case.as_object_mut() {
+        fields.remove("known");
+    }
     hasher.update(case.to_string().as_bytes());
     for (name, text) in arm {
         hasher.update(name.as_bytes());
@@ -714,7 +760,7 @@ fn run(root: &Path, args: &[String]) -> Result<ExitCode, String> {
                     asked.keep,
                 );
                 if let Ok(mut done) = done.lock() {
-                    done[at] = Some(one);
+                    done[at] = Some(one.map(|row| judged(case, row)));
                 }
             });
         }
@@ -945,6 +991,7 @@ pub fn called_false(case: &Case, findings: &Value, block_on: &[Severity]) -> Vec
         .into_iter()
         .flatten()
         .filter(|one| devflow_engine::findings::blocks(one, block_on, Verify::Off))
+        .filter(|one| !is_known(case, one))
         .filter(|one| match (&case.truth, case.vulnerable()) {
             (Some(truth), true) => !names_truth(one, truth),
             _ => true,
