@@ -156,6 +156,11 @@ review:
   knowledge: on
 ```
 
+## The impact radius
+
+`review.impact: on` (`off` by default) adds to the review's packet who reaches
+the changed code ([security](security.md#the-impact-radius)).
+
 ## Coverage
 
 `review.coverage` and `stages.attack.coverage` count the risky spots of a

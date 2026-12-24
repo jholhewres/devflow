@@ -152,6 +152,7 @@ pub fn on_item(
             .map_err(|err| err.to_string())
     };
     let redacting = |text: &str| redact(text);
+    let home = devflow_engine::lineage::home(&project.cache(), root).ok();
     let done = review::reviewed(&Given {
         root,
         runs: &runs,
@@ -183,6 +184,7 @@ pub fn on_item(
         },
         previous: previous.as_ref(),
         lines_at: &lines_at,
+        home: home.as_deref(),
         retro: false,
     })?;
     let run = PathBuf::from(&done.folder);
@@ -426,6 +428,7 @@ pub fn standalone(
         verified: asked.verified.clone(),
         axes: asked.axes.clone(),
     };
+    let home = devflow_engine::lineage::home(&project.cache(), root).ok();
     let done = review::reviewed(&Given {
         root: &reading,
         runs: &runs,
@@ -460,6 +463,7 @@ pub fn standalone(
         },
         previous: None,
         lines_at: &lines_at,
+        home: home.as_deref(),
         retro: asked.retro,
     });
     let read_detached = detached

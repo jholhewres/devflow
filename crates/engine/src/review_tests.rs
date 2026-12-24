@@ -382,6 +382,7 @@ impl Ran<'_> {
             jev: self.jev,
             previous,
             lines_at: &|_, _| Ok(Some(LONG_ENOUGH)),
+            home: None,
             retro,
         })
     }
@@ -2447,6 +2448,7 @@ fn a_reader_that_timed_out_is_asked_again() {
         jev: None,
         previous: None,
         lines_at: &|_, _| Ok(Some(LONG_ENOUGH)),
+        home: None,
         retro: false,
     })
     .expect("reviewed");

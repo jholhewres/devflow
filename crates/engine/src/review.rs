@@ -1180,6 +1180,9 @@ pub struct Given<'a> {
     pub previous: Option<&'a Previous>,
     /// What a finding's line is held to past the hunks.
     pub lines_at: LinesAt<'a>,
+    /// Where what one review leaves for the next is kept, outside the
+    /// checkout: the code map, read anew each time without it.
+    pub home: Option<&'a Path>,
     /// A retro review of a range already in production: its verdict is
     /// follow_up, never request_changes.
     pub retro: bool,
@@ -1511,7 +1514,16 @@ fn review_packet(
             .map(|previous| (previous.run.as_str(), blocked)),
         retro: given.retro,
     }));
-    let packet = match cells_of(given, path)? {
+    let radius = radius_of(given, git);
+    let packet = match crate::codemap::section(&radius) {
+        said if said.is_empty() => packet,
+        said => with_section(packet, &(given.redact)(&said)),
+    };
+    if !radius.edges.is_empty() {
+        write(path, IMPACT, &crate::codemap::section(&radius))?;
+    }
+    let callers = crate::codemap::callers(&radius);
+    let packet = match cells_of(given, path, &callers)? {
         Some(cells) => with_section(
             packet,
             &(given.redact)(&crate::covered::section(
@@ -1563,6 +1575,28 @@ fn told_of(given: &Given, git: Git, path: &Path) -> Result<Option<crate::knowled
     told.text = (given.redact)(&told.text);
     write(path, crate::knowledge::FILE, &told.text)?;
     Ok(Some(told))
+}
+
+/// The run's file that keeps what the change reaches.
+pub const IMPACT: &str = "impact.md";
+
+/// What the change reaches, with `review.impact` on. A map that cannot be
+/// made leaves the review as it is without one, and says so.
+fn radius_of(given: &Given, git: Git) -> crate::codemap::Radius {
+    if !given.config.review.impact || !crate::git::plain_revision(git.head) {
+        return crate::codemap::Radius::default();
+    }
+    match crate::codemap::at(given.root, git.head, given.home) {
+        Ok(map) => crate::codemap::radius(&map, &jev::changed_lines(git.diff), &|file| {
+            crate::git::text_at(given.root, git.head, file, crate::codemap::MOST_BYTES)
+                .ok()
+                .flatten()
+        }),
+        Err(why) => {
+            crate::call::progress(&format!("no code map: {why}"));
+            crate::codemap::Radius::default()
+        }
+    }
 }
 
 /// `section` before the packet's last one, its `## Output`.
@@ -2430,7 +2464,7 @@ fn covered(
     merged: &[Value],
     (answers, head): (&[Value], &str),
 ) -> Result<Option<Value>, String> {
-    let Some(mut cells) = cells_of(given, path)? else {
+    let Some(mut cells) = cells_of(given, path, &[])? else {
         return Ok(None);
     };
     let text_at = |file: &str| {
@@ -2455,7 +2489,11 @@ fn reads_security(answer: &Value) -> bool {
 }
 
 /// The run's cells: those it kept, else seeded from the change and kept.
-fn cells_of(given: &Given, path: &Path) -> Result<Option<crate::coverage::Coverage>, String> {
+fn cells_of(
+    given: &Given,
+    path: &Path,
+    callers: &[&str],
+) -> Result<Option<crate::coverage::Coverage>, String> {
     if given.config.review.covers() == crate::config::Coverage::Off {
         return Ok(None);
     }
@@ -2471,6 +2509,7 @@ fn cells_of(given: &Given, path: &Path) -> Result<Option<crate::coverage::Covera
                     .found(given.card.id, Some(run), crate::coverage::COVERAGE)?;
                 Some((run, crate::coverage::read(at.parent()?)?))
             });
+            crate::coverage::reached(&mut cells, callers, &given.config.security.actors);
             if let Some((run, before)) = before {
                 crate::coverage::kept_from(&mut cells, &before, run);
             }

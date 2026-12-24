@@ -613,7 +613,7 @@ fn the_second_check_is_off_unless_said_and_is_written_back() {
 }
 
 #[test]
-fn the_notes_are_off_unless_said_and_are_written_back() {
+fn the_notes_and_the_impact_are_off_unless_said_and_are_written_back() {
     let read = |said: &str| {
         parse(&format!("version: 1\nreview:\n  knowledge: {said}\n"))
             .map(|config| config.review.knowledge)
@@ -625,7 +625,8 @@ fn the_notes_are_off_unless_said_and_are_written_back() {
     );
     assert!(read("maybe").is_err());
     let mut config = Config::default();
-    config.review.knowledge = true;
+    (config.review.knowledge, config.review.impact) = (true, true);
     let again = parse(&crate::render::render(&config)).expect("rendered");
-    assert!(again.review.knowledge);
+    assert!(again.review.knowledge && again.review.impact);
+    assert!(!Config::default().review.impact);
 }

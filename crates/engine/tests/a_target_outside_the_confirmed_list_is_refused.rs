@@ -88,6 +88,7 @@ fn reviewed_run(root: &std::path::Path, config: &config::Config) -> (runs::Runs,
                 personas: review::Personas::default(),
                 previous: None,
                 lines_at: &lines,
+                home: None,
                 retro: false,
             })
         };
@@ -151,6 +152,7 @@ fn verify(
         personas: review::Personas::default(),
         previous: None,
         lines_at: &lines,
+        home: None,
         retro: false,
     })
 }

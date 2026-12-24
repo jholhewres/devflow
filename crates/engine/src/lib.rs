@@ -30,6 +30,8 @@ pub mod call;
 pub mod canary;
 #[doc(hidden)]
 pub mod check;
+#[doc(hidden)]
+pub mod codemap;
 pub mod config;
 #[doc(hidden)]
 pub mod coverage;

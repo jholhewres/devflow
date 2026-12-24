@@ -177,7 +177,8 @@ line that refuted each, and never restore one yourself.
 
 With `review.knowledge` on, the run's `knowledge.md` holds what the security
 reader is told of this kind of code: when you read that axis yourself, read it
-after the persona.
+after the persona. With `review.impact` on, the packet's "Impact radius" names
+who reaches the changed code: leads to open, never proof.
 
 Done when the answer names the verdict and `findings_file`.
 

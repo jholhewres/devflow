@@ -388,6 +388,9 @@ pub struct Review {
     /// touches, and the owner's word on them.
     #[serde(skip_serializing_if = "is_off")]
     pub knowledge: bool,
+    /// Whether the packet says who reaches the changed code.
+    #[serde(skip_serializing_if = "is_off")]
+    pub impact: bool,
     /// One more reading before the review's, on a large model, of a diff
     /// past `scale`'s small; not said, it is on only with `models` said.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -630,6 +633,7 @@ impl Default for Config {
                 verify: Verify::Off,
                 check: SecondCheck::Off,
                 knowledge: false,
+                impact: false,
                 analysis: None,
                 coverage: None,
                 attack: None,
@@ -1607,6 +1611,7 @@ pub(crate) fn review(node: &Node, path: &str) -> Result<Review, Invalid> {
         None => SecondCheck::Off,
     };
     let knowledge = switched(fields.get("knowledge"))?;
+    let impact = switched(fields.get("impact"))?;
     let analysis = match fields.get("analysis") {
         Some((node, path)) => Some(analysis(node, &path)?),
         None => None,
@@ -1627,6 +1632,7 @@ pub(crate) fn review(node: &Node, path: &str) -> Result<Review, Invalid> {
         verify,
         check,
         knowledge,
+        impact,
         analysis,
         coverage,
         attack,

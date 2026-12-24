@@ -1081,6 +1081,14 @@ file). Tests: four of the proposal's five in `crates/engine/tests`, and
 file with a section each; one stray word calls for no family; the owner's files
 are always read at BASE, not only when the change loosened them.
 
+**Phase 8: code map and impact radius (0.11.0).** `review.impact`, off by
+default: `crates/engine/src/codemap.rs`, step 1 of the proposal only, no new
+dependency. Tests: the three the proposal names in `crates/engine/tests`, and
+one over a real commit in `codemap_tests.rs`. Bench arm `impact`. Decided here:
+the map is keyed by each file's blob, not by commit, so any commit reuses it;
+cells from the radius are never mandatory. `review::Given` gains `home`, which
+a host of the engine fills or leaves `None`.
+
 ## Release
 
 `VERSION` is the one version. `cargo xtask version-sync` writes it into the

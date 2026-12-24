@@ -332,6 +332,88 @@ pub fn files_at(root: &Path, commit: &str, paths: &[String]) -> Result<Vec<Strin
         .collect())
 }
 
+/// Every file `commit` has, with its blob and size.
+pub fn blobs_at(root: &Path, commit: &str) -> Result<Vec<crate::codemap::Blob>, GitError> {
+    if !super::plain_revision(commit) {
+        return Err(GitError::Refused(format!("`{commit}` is not a commit")));
+    }
+    // Each record is `<mode> blob <object> <size>\t<path>`.
+    Ok(
+        run(root, &["ls-tree", "-r", "-l", "-z", "--full-tree", commit])?
+            .split('\0')
+            .filter_map(|record| {
+                let (meta, path) = record.split_once('\t')?;
+                let mut meta = meta.split_whitespace();
+                let file = matches!(meta.next(), Some("100644" | "100755"));
+                let id = meta.nth(1)?.to_owned();
+                let bytes = meta.next()?.parse().ok()?;
+                file.then(|| crate::codemap::Blob {
+                    path: path.to_owned(),
+                    id,
+                    bytes,
+                })
+            })
+            .collect(),
+    )
+}
+
+/// The text of each blob, in order; `None` for one git does not have or
+/// that is not UTF-8.
+pub fn texts_of(root: &Path, blobs: &[&str]) -> Result<Vec<Option<String>>, GitError> {
+    use std::io::Write;
+    let failed = |stderr: String| GitError::Failed {
+        command: "cat-file --batch".to_owned(),
+        stderr,
+    };
+    if !blobs.iter().all(|blob| full_commit(blob)) {
+        return Err(failed("not a blob's id".to_owned()));
+    }
+    let mut child = crate::env::command("git")
+        .arg("-C")
+        .arg(root)
+        .args(["cat-file", "--batch"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|err| failed(err.to_string()))?;
+    let asked = blobs.join("\n") + "\n";
+    let stdin = child.stdin.take();
+    // Written beside the reading: git answers before it was asked it all.
+    let writer = std::thread::spawn(move || {
+        stdin.is_some_and(|mut stdin| stdin.write_all(asked.as_bytes()).is_ok())
+    });
+    let output = child
+        .wait_with_output()
+        .map_err(|err| failed(err.to_string()))?;
+    if !writer.join().unwrap_or(false) || !output.status.success() {
+        return Err(failed("it ended early".to_owned()));
+    }
+    // Each answer is `<object> blob <size>\n<bytes>\n`, or one line without.
+    let mut rest = output.stdout.as_slice();
+    let mut texts = Vec::with_capacity(blobs.len());
+    for _ in blobs {
+        let end = rest.iter().position(|byte| *byte == b'\n');
+        let end = end.ok_or_else(|| failed("a short answer".to_owned()))?;
+        let head = String::from_utf8_lossy(&rest[..end]).into_owned();
+        rest = &rest[end + 1..];
+        let size = match head.split(' ').collect::<Vec<_>>()[..] {
+            [_, "blob", size] => size.parse::<usize>().ok(),
+            _ => None,
+        };
+        let Some(size) = size else {
+            texts.push(None);
+            continue;
+        };
+        if rest.len() <= size {
+            return Err(failed("a short answer".to_owned()));
+        }
+        texts.push(std::str::from_utf8(&rest[..size]).ok().map(str::to_owned));
+        rest = &rest[size + 1..];
+    }
+    Ok(texts)
+}
+
 /// Whether `commit` has `path` as a file: what the repository carried
 /// there, never a file written into the checkout since.
 pub fn has_file_at(root: &Path, commit: &str, path: &str) -> bool {

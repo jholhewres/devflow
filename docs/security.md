@@ -123,6 +123,21 @@ A threat model may stay free text. The sections devflow knows are `Principals`
 show) and `Surfaces`, whose `paths:` globs also seed coverage. The attack may
 suggest them in its proposed update; only the person writes them in.
 
+### The impact radius
+
+With `review.impact: on`, the packet has an "Impact radius" section, at most
+40 lines: the files that import a changed file and call a function the change
+touched (with the route they serve, when they register one), those that only
+import it, and what the changed files import. Each has its file and line.
+
+devflow reads imports, function definitions and route handlers with plain
+patterns in JavaScript and TypeScript, Python, Go, Rust, PHP, Ruby, Java,
+Kotlin, Scala and C/C++. Every line is a lead, not proof: an import that names
+no file of the repository, or that two files could be, is left out. The map is
+kept in the project's cache, outside the checkout, and reads again only the
+files whose content changed; the run keeps the section in `impact.md`. Up to
+five callers also seed a coverage cell each, which is never mandatory.
+
 ## What a headless reader may do
 
 A reviewer or attacker devflow starts headless is there to read. Every
@@ -212,7 +227,7 @@ stands. A change loosens its review when it:
   glob or switches `sinks` off;
 - lowers `review.verify` (`required` → `advise` → `off`);
 - switches `review.check` on, since it can take a block away;
-- switches `review.knowledge` off;
+- switches `review.knowledge` or `review.impact` off;
 - moves `stages.attack.run` down `per-item` → `sensitive` → `release` →
   `off` (`release` sits below `sensitive` because only a person's call
   starts it), or switches `stages.attack.feedback`, `bypass` or `control` off;

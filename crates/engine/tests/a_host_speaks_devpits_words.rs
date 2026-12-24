@@ -542,6 +542,7 @@ fn a_whole_review_answers_records_and_comments_as_devpit_does() {
         personas: personas(),
         previous: None,
         lines_at: &lines,
+        home: None,
         retro: false,
     };
     let done = b::review::reviewed(&given).expect("reviewed");

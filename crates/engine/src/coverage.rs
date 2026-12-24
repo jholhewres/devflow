@@ -333,6 +333,37 @@ pub fn seeded(seeds: &Seeds) -> Coverage {
     capped(gathered.cells, seeds.files)
 }
 
+/// A cell for each file outside the change that calls into it: worth a
+/// look, never asked for, since the call is a lead a pattern found.
+pub fn reached(coverage: &mut Coverage, callers: &[&str], actors: &[String]) {
+    let seeds = Seeds {
+        diff: "",
+        files: &[],
+        boundary: false,
+        threat_model: None,
+        actors,
+        block_on: &[],
+    };
+    let mut gathered = Gathered {
+        seeds: &seeds,
+        cells: Vec::new(),
+    };
+    for file in callers {
+        let spot = Spot {
+            surface: (*file).to_owned(),
+            files: &[(*file).to_owned()],
+            lines: None,
+        };
+        gathered.add(&spot, "authz", Source::Impact);
+    }
+    for cell in gathered.cells {
+        if coverage.cells.len() < MOST_CELLS && !coverage.cells.iter().any(|one| one.id == cell.id)
+        {
+            coverage.cells.push(cell);
+        }
+    }
+}
+
 fn capped(cells: Vec<Cell>, files: &[String]) -> Coverage {
     let all = cells.len();
     let mut mandatory = 0;

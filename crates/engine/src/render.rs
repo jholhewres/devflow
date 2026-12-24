@@ -342,6 +342,12 @@ fn review(dialect: &Dialect, out: &mut String, config: &Config) {
              knowledge: on\n",
         );
     }
+    if config.review.impact {
+        out.push_str(
+            "  # The packet says who reaches the changed code, by plain patterns.\n  \
+             impact: on\n",
+        );
+    }
     if let Some(coverage) = config.review.coverage {
         out.push_str(
             "  # The risky spots of a change counted: off, shadow (reported) or enforce.\n",
