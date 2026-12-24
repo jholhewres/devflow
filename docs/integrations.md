@@ -67,6 +67,11 @@ the one command for it.
 
 ## Codex
 
+A Codex reviewer or attacker reads files only by commands run in Codex's own
+sandbox. Where that cannot open (some Linux machines refuse it the namespaces
+it needs), `devflow doctor` says so, asking `codex sandbox -- true` and no
+model.
+
 Codex gives up on a tool call after a few minutes (0.160.0 stopped waiting
 at 300 s, with no cancellation sent), and a review or the checks may take
 most of an hour. So `devflow register --tools=codex` also sets

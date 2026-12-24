@@ -998,3 +998,29 @@ fn a_docker_line_the_test_prints_cannot_rewrite_what_doctor_says() {
         assert!(!one.what.chars().any(char::is_control), "{:?}", one.what);
     }
 }
+
+/// Codex's sandbox that cannot open is said, with its own words in plain
+/// text; one that opens, or a Codex that knows no such command, is not.
+#[cfg(unix)]
+#[test]
+fn codexs_sandbox_that_cannot_open_is_said_before_a_turn_is_spent() {
+    let dir = tempfile::tempdir().unwrap();
+    let asked = |name: &str, does: &str| {
+        let codex = dir.path().join(name);
+        written_apart(&codex, &format!("#!/bin/sh\n{does}\n"));
+        codex_sandbox(&codex)
+    };
+    let said = asked(
+        "shut",
+        "[ \"$*\" = 'sandbox -- true' ] || exit 0\nprintf 'bwrap: no\\033[1A namespace\\n' >&2; exit 1",
+    )
+    .expect("said");
+    assert!(said.optional && !said.ok);
+    assert!(
+        said.what.contains("(bwrap: no[1A namespace)"),
+        "{}",
+        said.what
+    );
+    assert!(asked("open", "exit 0").is_none());
+    assert!(asked("older", "echo 'unexpected argument' >&2; exit 2").is_none());
+}

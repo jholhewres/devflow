@@ -1,8 +1,10 @@
 //! `devflow doctor`: what this machine and this project need for devflow,
 //! each said ok or not with what to do.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode, Stdio};
+use std::time::{Duration, Instant};
 
 use devflow_engine::folder::State;
 use devflow_engine::Ask;
@@ -164,6 +166,8 @@ pub fn findings(
             reviewers.join(", ")
         )));
     }
+    let codex = devflow_engine::env::found_on(&path, "codex".as_ref());
+    said.extend(codex.and_then(|codex| codex_sandbox(&codex)));
     if register::on_path("gh").is_some() {
         said.push(ok("gh is installed, for pull request reviews"));
     } else {
@@ -177,6 +181,54 @@ pub fn findings(
     said.extend(project(root, consent));
     said.extend(decisions(root));
     said
+}
+
+/// How long Codex may take to run `true` in its sandbox.
+const CODEX_WAIT: Duration = Duration::from_secs(10);
+
+/// Whether Codex's own sandbox opens here, asked by running `true` in it, no
+/// model called: a Codex reader reads files only by commands run in it, so
+/// where it cannot open every such turn is spent for nothing. `None` when it
+/// opens, or when this Codex cannot be asked.
+fn codex_sandbox(codex: &Path) -> Option<Said> {
+    let mut child = Command::new(codex)
+        .args(["sandbox", "--", "true"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+    let until = Instant::now() + CODEX_WAIT;
+    let ended = loop {
+        match child.try_wait() {
+            Ok(Some(ended)) => break ended,
+            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    // 2 is how it refuses arguments it does not know.
+    if ended.success() || ended.code().is_none_or(|code| code == 2) {
+        return None;
+    }
+    let mut printed = String::new();
+    let _ = child.stderr.take()?.take(4096).read_to_string(&mut printed);
+    let why: String = printed
+        .lines()
+        .find(|line| !line.trim().is_empty())?
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .take(200)
+        .collect();
+    Some(maybe(format!(
+        "codex: its own sandbox does not open here ({}), so a Codex reviewer or attacker reads \
+         no file and its turn is spent for nothing: name another agent in devflow.yaml until \
+         `codex sandbox -- true` works",
+        why.trim()
+    )))
 }
 
 /// devflow's update lock, when one is there: held by an update running now,
