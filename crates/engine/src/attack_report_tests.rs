@@ -171,8 +171,18 @@ fn a_confirmed_hole_carried_is_in_the_sarif_in_devflows_words() {
           "exploit": { "test": SAID[3], "saved": "exploits/carried-1/a.test.ts" } },
         { "title": SAID[7], "class": "authz", "file": "src/b.ts", "line": 5, "severity": "medium",
           "status": "not_run", "carried": "not_named", "not_run_reason": SAID[8],
+          "class_said": "session-fixation",
           "again": { "item": "item_1", "run": "20261118T120000Z", "id": "h3", "was": "not_run" } },
     ]);
+    report["dropped"] = json!([
+        { "title": SAID[7], "class": "authz", "file": "src/b.ts", "line": 7, "severity": "low",
+          "status": "not_run", "dropped": "not_named", "unnamed": 3, "not_run_reason": SAID[8],
+          "again": { "item": "item_1", "run": "20261118T120000Z", "id": "h4", "was": "not_run" } },
+    ]);
+    let shown = json_of(&report, &none());
+    assert_eq!(shown["carried"][0]["title"], "secrets in src/fetch.ts:9");
+    assert_eq!(shown["carried"][1]["class_said"], "session-fixation");
+    assert_eq!(shown["dropped"][0]["unnamed"], 3);
     let said = sarif(&report, &none());
     let results = said["runs"][0]["results"].as_array().expect("results");
     assert_eq!(results.len(), 2, "{said:#}");
@@ -194,6 +204,10 @@ fn a_confirmed_hole_carried_is_in_the_sarif_in_devflows_words() {
     );
     assert!(
         md.contains("- h3 of run 20261118T120000Z (not_run, medium authz"),
+        "{md}"
+    );
+    assert!(
+        md.contains("## Dropped") && md.contains("not named again by 3 attacks in a row"),
         "{md}"
     );
     let shown = [
@@ -834,6 +848,10 @@ fn the_markdown_says_a_runs_time_and_tokens_and_no_dollar_figure() {
     report["metrics"] = json!({ "duration_ms": 60_000 });
     let md = markdown(&report, &none());
     assert!(md.contains("Time 1 min.\n"), "{md}");
+    // The whole run's time, not its attackers' alone.
+    report["profile"] = json!({ "total_ms": 305_000 });
+    let md = markdown(&report, &none());
+    assert!(md.contains("Time 5 min.\n"), "{md}");
 }
 
 /// Each hypothesis that took others in says so in one line of the markdown:

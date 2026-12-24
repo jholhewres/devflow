@@ -1421,8 +1421,9 @@ the same work or of a range whose head this one's history holds, in their
 eight newest runs (one whose attacker wrote nothing hides none before it),
 or carried by them, is run again at HEAD from the run that kept it: red is
 confirmed again, green is refuted (the hole is shut), and one that cannot
-run stays tried with why. The runs go one at a time in the sandbox beside
-the attacker's turn, not before it. The attacker is told each, with how it
+run stays tried with why. The runs go beside the attacker's turn, not before
+it, at most three at once (fewer on a machine with under six processors); an
+exploit that proves by time, or reaches the stack, runs alone. The attacker is told each, with how it
 ended in the run that kept it, and covers the rest; the report counts them
 as `run_again`, each with where it came from under `again`, with what it
 had taken in by then (`merged`), and keeps its exploit so the next attack
@@ -1435,7 +1436,9 @@ dropped: each is `carried` to the next run (`carried: cap`, counted in
 `exploits/carried-<n>/`, and runs first among its severity there. A
 confirmed hole whose exploit is not in its run is carried too
 (`no_exploit`), as is one an earlier attack did not run that the attacker
-does not name again (`not_named`, listed to the next attacker). Each keeps
+does not name again (`not_named`, listed to the next attacker); the third
+attack in a row that leaves it unnamed drops it, and says so (`dropped` in
+both reports, "Dropped" in the markdown). Each carried keeps
 the run and the id that showed it under `again`, the attacker is told those
 carried so it does not look for them again, the reports list them ("Carried
 to the next run" in the markdown, `carried` in attack-report.json, each at

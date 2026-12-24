@@ -607,6 +607,7 @@ pub fn not_run_before(earlier: Option<&Value>) -> Vec<Value> {
             let mut listed = said(one, &one["again"]["run"], &one["again"]["id"]);
             listed["item"] = one["again"]["item"].clone();
             listed["reason"] = one["not_run_reason"].clone();
+            listed["unnamed"] = json!(one["unnamed"].as_u64().unwrap_or(1));
             listed
         });
     own.chain(carried).collect()
@@ -1063,6 +1064,10 @@ fn carried_open(one: &Value, run_folder: &Path, label: &str, run: &str) -> Optio
 /// (`no_exploit`). Each is carried to the next run, never lost.
 pub const CARRIED: [&str; 3] = ["cap", "not_named", "no_exploit"];
 
+/// How many attacks in a row may leave a hypothesis not run before unnamed:
+/// the last of them drops it.
+pub const MOST_UNNAMED: u64 = 3;
+
 /// A severity's rank, `critical` first; any other last.
 fn severity_rank(one: &Value) -> usize {
     ["critical", "high", "medium", "low", "info"]
@@ -1118,8 +1123,16 @@ fn carried(mut one: Value, why: &str) -> Value {
 
 /// What an earlier attack did not run that no hypothesis of this one names
 /// again (`again`, on it or on what it took in), carried with its run and
-/// id so the next attacker is told of it again.
-fn not_named(not_run: &[Value], named: &[&Value], item: &str) -> Vec<Value> {
+/// id so the next attacker is told of it again; and those left unnamed by
+/// [`MOST_UNNAMED`] attacks in a row, dropped: this report says each, and
+/// the next attacker is not told of it. An attack no attacker answered
+/// (`answered`) counts for none.
+fn not_named(
+    not_run: &[Value],
+    named: &[&Value],
+    item: &str,
+    answered: bool,
+) -> (Vec<Value>, Vec<Value>) {
     let names = |one: &Value, before: &Value| {
         let again = |said: &Value| {
             said["again"]["was"] == "not_run"
@@ -1146,9 +1159,16 @@ fn not_named(not_run: &[Value], named: &[&Value], item: &str) -> Vec<Value> {
             said = carried(said, "not_named");
             // Why it was not run, as said then: the next attacker reads it.
             said["not_run_reason"] = before["reason"].clone();
+            let unnamed = before["unnamed"].as_u64().unwrap_or(0) + u64::from(answered);
+            said["unnamed"] = json!(unnamed);
+            if unnamed >= MOST_UNNAMED {
+                said["reason"] = json!(format!(
+                    "not run, and not named again by {unnamed} attacks in a row: dropped"
+                ));
+            }
             said
         })
-        .collect()
+        .partition(|one| one["unnamed"].as_u64() < Some(MOST_UNNAMED))
 }
 
 /// Each carried hole an attacker's exploit confirmed again taken in by its
@@ -2112,21 +2132,84 @@ fn proven(
         limits,
         head: given.git.head.chars().take(12).collect(),
     };
+    // One that proves by time, or shares the stack, runs alone, after the rest.
+    let targets = given.stack.map(|stack| stack.targets.as_slice());
+    let (alone, beside): (Vec<usize>, Vec<usize>) = tried.into_iter().partition(|at| {
+        let one = &hypotheses[*at];
+        one["exploit"]["timing"] == true || on_stack(targets, one)
+    });
     let mut timing = 0;
-    for at in tried {
-        if crate::call::cancelled() {
-            hypotheses[at]["ran"] =
-                json!({ "result": "not_run", "reason": "its call was cancelled" });
-            continue;
+    for (some, most) in [(beside, exploits_at_once()), (alone, 1)] {
+        let given_out: Vec<Value> = some.iter().map(|at| hypotheses[*at].clone()).collect();
+        let ended = at_most(most, &given_out, &|one: &Value| {
+            let mut one = one.clone();
+            if crate::call::cancelled() {
+                one["ran"] = json!({ "result": "not_run", "reason": "its call was cancelled" });
+                return (one, 0, None);
+            }
+            let (took, said) = runner.run(&mut one);
+            crate::call::progress("an exploit ran in the sandbox");
+            (one, took, Some(said))
+        });
+        for (at, ended) in some.into_iter().zip(ended) {
+            let Some((one, took, said)) = ended else {
+                hypotheses[at]["ran"] =
+                    json!({ "result": "not_run", "reason": "its run stopped before it ended" });
+                continue;
+            };
+            timing += took;
+            if let (Some(id), Some(said)) = (one["id"].as_str(), said) {
+                printed.insert(id.to_owned(), said);
+            }
+            hypotheses[at] = one;
         }
-        let (took, said) = runner.run(&mut hypotheses[at]);
-        timing += took;
-        if let Some(id) = hypotheses[at]["id"].as_str() {
-            printed.insert(id.to_owned(), said);
-        }
-        crate::call::progress("an exploit ran in the sandbox");
     }
     timing
+}
+
+/// The most exploits run in the sandbox at once.
+const MOST_AT_ONCE: usize = 3;
+
+/// How many exploits run at once here: each may take two processors
+/// ([`sandbox::Limits`]).
+fn exploits_at_once() -> usize {
+    let processors = std::thread::available_parallelism().map_or(1, usize::from);
+    (processors / 2).clamp(1, MOST_AT_ONCE)
+}
+
+/// `run` on each of `items`, at most `most` at once, the next started as one
+/// ends: what each gave, in the items' order, `None` for one that stopped.
+fn at_most<T: Sync, R: Send>(
+    most: usize,
+    items: &[T],
+    run: &(dyn Fn(&T) -> R + Sync),
+) -> Vec<Option<R>> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let work = || {
+        let mut done = Vec::new();
+        loop {
+            let at = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let Some(item) = items.get(at) else {
+                return done;
+            };
+            let gave = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(item)));
+            done.push((at, gave.ok()));
+        }
+    };
+    let mut gave: Vec<Option<R>> = items.iter().map(|_| None).collect();
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..most.min(items.len()))
+            .map(|_| scope.spawn(work))
+            .collect();
+        for (at, one) in workers
+            .into_iter()
+            .filter_map(|worker| worker.join().ok())
+            .flatten()
+        {
+            gave[at] = one;
+        }
+    });
+    gave
 }
 
 /// All each exploit's run printed this attack, by its hypothesis's id: what
@@ -4925,7 +5008,7 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
     let at_once = usize::from(given.config.stages.attack.concurrency.unwrap_or(1)).max(1);
     let prepare_ms = millis(began);
     // What earlier attacks left open runs again at HEAD while the attackers
-    // work: one thing in the sandbox at a time, beside their turns.
+    // work, a few at once in the sandbox.
     let (outcomes, attackers_ms, rerun) = std::thread::scope(|scope| {
         let rerun = scope.spawn(|| {
             let at = std::time::Instant::now();
@@ -5002,8 +5085,16 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
     let mut carried = carried_taken_in(&mut hypotheses, carried);
     let capped = carried.iter().filter(|one| one["carried"] == "cap").count();
     let named: Vec<&Value> = hypotheses.iter().collect();
-    let unnamed = not_named(&not_run, &named, given.card.id);
+    let answered = answers.attackers.iter().any(|one| one["reason"].is_null());
+    let (unnamed, mut dropped) = not_named(&not_run, &named, given.card.id, answered);
     carried.extend(unnamed);
+    for one in &mut dropped {
+        one["dropped"] = json!("not_named");
+        if let Some(fields) = one.as_object_mut() {
+            fields.remove("carried");
+        }
+    }
+    let left: Vec<Value> = carried.iter().chain(&dropped).cloned().collect();
     runs_named(&mut hypotheses, &stamp);
     records_at_head(&mut hypotheses, &|file| {
         crate::git::has_file_at(given.root, given.git.head, file)
@@ -5029,12 +5120,13 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
         "run_again_cap": MOST_AGAIN,
         "run_again_capped": capped,
         "carried": carried,
+        "dropped": dropped,
         "refuted_before": refuted,
         "regression": given.config.stages.attack.regression,
         "proposed_cases": answers.cases,
         "flow": given.flow.map(|flowed| json!({ "name": flowed.name, "repos": flowed.repos })),
         "scanner": scanner_reached(&scanner, &answers.scanner_said),
-        "in_repo": in_repo(given.root, given.git.head, &hypotheses, &carried, &scanner),
+        "in_repo": in_repo(given.root, given.git.head, &hypotheses, &left, &scanner),
         "scanner_left_out": scanner_left_out(given.evidence),
         "dropped_cases": answers.dropped_cases,
         "threat_model": threat,

@@ -1461,21 +1461,47 @@ fn carried(report: &Value, known: &Known) -> Vec<Value> {
         .flatten()
         .enumerate()
         .map(|(at, one)| {
-            json!({
-                "id": id_of(&one["again"]["id"]), "run": run_of(&one["again"]["run"]),
-                "item": name_of(&one["again"]["item"]),
-                "was": one_of(&one["status"], &STATUSES),
-                "severity": one_of(&one["severity"], &SEVERITIES),
-                "class": class_of(&one["class"]),
-                "file": repo_path(&one["file"], known), "line": one["line"].as_u64(),
-                "cause": cause_of(one["cause"].as_str().unwrap_or_default()),
-                "carried": one_of(&one["carried"], &crate::attack::CARRIED),
-                "family": family(at),
-                // Its draft: its family's, else its own, when it was confirmed.
-                "draft": (one["status"] == "confirmed").then(|| {
-                    family(at).unwrap_or_else(|| json!(format!("carried-{}", at + 1)))
-                }),
-            })
+            let mut said = earlier_shown(one, known);
+            said["carried"] = one_of(&one["carried"], &crate::attack::CARRIED);
+            said["family"] = json!(family(at));
+            // Its draft: its family's, else its own, when it was confirmed.
+            said["draft"] = json!((one["status"] == "confirmed")
+                .then(|| { family(at).unwrap_or_else(|| json!(format!("carried-{}", at + 1))) }));
+            said
+        })
+        .collect()
+}
+
+/// A hole of an earlier run as a report shows it: the run and id that
+/// showed it, how it ended there, and its title in devflow's words, its
+/// class and place, never the attacker's.
+fn earlier_shown(one: &Value, known: &Known) -> Value {
+    let class = class_of(&one["class"]);
+    let file = repo_path(&one["file"], known);
+    json!({
+        "id": id_of(&one["again"]["id"]), "run": run_of(&one["again"]["run"]),
+        "item": name_of(&one["again"]["item"]),
+        "title": format!("{class} in {}:{}", cell(&file), one["line"].as_u64().unwrap_or(1)),
+        "was": one_of(&one["status"], &STATUSES),
+        "severity": one_of(&one["severity"], &SEVERITIES),
+        "class_said": class_said(&one["class_said"], &class), "class": class,
+        "file": file, "line": one["line"].as_u64(),
+        "cause": cause_of(one["cause"].as_str().unwrap_or_default()),
+    })
+}
+
+/// Each hypothesis no longer carried ([`crate::attack::MOST_UNNAMED`]), as a
+/// report shows it.
+fn dropped(report: &Value, known: &Known) -> Vec<Value> {
+    report["dropped"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|one| {
+            let mut said = earlier_shown(one, known);
+            said["dropped"] = one_of(&one["dropped"], &["not_named"]);
+            said["unnamed"] = json!(one["unnamed"].as_u64());
+            said
         })
         .collect()
 }
@@ -1501,6 +1527,10 @@ fn carried_lines(report: &Value, carried: &[Value]) -> String {
     carried
         .iter()
         .map(|one| {
+            let why = match one["unnamed"].as_u64() {
+                Some(times) => format!("not run, and not named again by {times} attacks in a row"),
+                None => carried_why(report, &one["carried"]),
+            };
             format!(
                 "- {} of run {} ({}, {} {} at `{}:{}`): {}\n",
                 cell(&one["id"]),
@@ -1510,7 +1540,7 @@ fn carried_lines(report: &Value, carried: &[Value]) -> String {
                 cell(&one["class"]),
                 cell(&one["file"]),
                 one["line"].as_u64().unwrap_or(1),
-                carried_why(report, &one["carried"])
+                why
             )
         })
         .collect()
@@ -1533,6 +1563,7 @@ pub fn json_of(report: &Value, known: &Known) -> Value {
         "run_again_capped": report["run_again_capped"].as_u64(),
         "feedback": feedback_shown(&report["feedback"]),
         "carried": carried(report, known),
+        "dropped": dropped(report, known),
         "coverage": report["coverage"],
         "chains": chains(&shown),
         "no_record": no_record(&shown),
@@ -2037,7 +2068,12 @@ pub fn markdown(report: &Value, known: &Known) -> String {
     if !metrics.is_null() {
         out.push_str(&format!(
             "Time {} min{}.\n",
-            metrics["duration_ms"].as_u64().unwrap_or_default() / 60_000,
+            // The whole run's; an older report says only its attackers'.
+            report["profile"]["total_ms"]
+                .as_u64()
+                .or(metrics["duration_ms"].as_u64())
+                .unwrap_or_default()
+                / 60_000,
             tokens_said(&metrics["tokens"])
         ));
     }
@@ -2230,6 +2266,11 @@ pub fn markdown(report: &Value, known: &Known) -> String {
     if !carried.is_empty() {
         out.push_str("\n## Carried to the next run\n\nNot run again this time and kept, so no hole is lost: each is named by the run that showed it, and comes back in the next run.\n\n");
         out.push_str(&carried_lines(report, &carried));
+    }
+    let dropped = dropped(report, known);
+    if !dropped.is_empty() {
+        out.push_str("\n## Dropped\n\nNever run, and named again by no attack since: the next run is not told of them.\n\n");
+        out.push_str(&carried_lines(report, &dropped));
     }
     out.push_str(
         "\n| Id | Status | Severity | Class | Where | Ran | Proof |\n|---|---|---|---|---|---|---|\n",

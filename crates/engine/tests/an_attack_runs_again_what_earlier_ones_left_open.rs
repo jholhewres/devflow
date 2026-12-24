@@ -1119,6 +1119,44 @@ fn a_not_run_hypothesis_not_named_again_is_carried_and_listed_next_run() {
     assert_eq!(next["carried"], json!([]), "{next:#}");
 }
 
+/// One left unnamed by three attacks in a row is dropped by the third, which
+/// says so, and the next attacker is not told of it.
+#[test]
+fn a_not_run_hypothesis_three_attacks_leave_unnamed_is_dropped() {
+    let project = project();
+    let card = "card_1";
+    let not_run = json!({ "title": "a deleted user keeps a session", "class": "authz",
+        "file": SESSION, "line": 5, "severity": "medium", "status": "not_run",
+        "reason": "needs a running instance" });
+    let first = project.earlier(card, &project.first, &[(not_run, "exit 0\n")]);
+    let attack = |at: u64| {
+        let nothing = json!({ "version": 1, "hypotheses": [] });
+        let (base, head) = (&project.first, &project.second);
+        project.attack_answered_at(
+            card,
+            base,
+            head,
+            SANDBOX_OFF,
+            nothing,
+            1_793_000_000 + at * 60,
+        )
+    };
+    for times in 1..=2 {
+        let (report, _) = attack(times);
+        assert_eq!(report["carried"][0]["unnamed"], times, "{report:#}");
+        assert_eq!(report["dropped"], json!([]), "{report:#}");
+    }
+    let (report, prompt) = attack(3);
+    assert!(prompt.contains("## Not run before"), "{prompt}");
+    assert_eq!(report["carried"], json!([]), "{report:#}");
+    let dropped = &report["dropped"][0];
+    assert_eq!(dropped["dropped"], "not_named", "{report:#}");
+    assert_eq!(dropped["again"]["run"], json!(first), "{report:#}");
+    let (report, prompt) = attack(4);
+    assert!(!prompt.contains("## Not run before"), "{prompt}");
+    assert_eq!(report["dropped"], json!([]), "{report:#}");
+}
+
 /// Thirteen high holes an earlier run confirmed, each exploit its own: the
 /// thirteenth is past the cap.
 fn thirteen_high(project: &Project, card: &str, at: u64) -> String {

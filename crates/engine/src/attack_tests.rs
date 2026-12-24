@@ -4957,3 +4957,23 @@ fn a_control_is_a_test_of_its_own_by_name() {
         Some(LONGEST_CONTROL)
     );
 }
+
+/// Exploits run a few at once, never more, and each result stays at its
+/// exploit's place; one that stops takes no other with it.
+#[test]
+fn at_most_so_many_run_at_once_in_their_order() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let (now, peak) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let items: Vec<usize> = (0..10).collect();
+    let gave = at_most(3, &items, &|one: &usize| {
+        peak.fetch_max(now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        now.fetch_sub(1, Ordering::SeqCst);
+        assert_ne!(*one, 4, "this one stops");
+        one * 2
+    });
+    let want: Vec<Option<usize>> = (0..10).map(|one| (one != 4).then_some(one * 2)).collect();
+    assert_eq!(gave, want);
+    assert!((2..=3).contains(&peak.load(Ordering::SeqCst)));
+    assert!(at_most(3, &[], &|one: &usize| *one).is_empty());
+}

@@ -1219,9 +1219,14 @@ pub struct Tree {
 
 impl Drop for Tree {
     fn drop(&mut self) {
+        let _one = WORKTREES.lock();
         crate::git::remove_detached(&self.root, &self.at);
     }
 }
+
+/// Exploits run a few at once, but git adds and removes one worktree at a
+/// time.
+static WORKTREES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// A worktree of `commit` at `at`, with the checkout's dependency folders
 /// ([`dependencies_for`]) to mount where the project keeps them, removed
@@ -1235,7 +1240,10 @@ pub fn tree_at(checkout: &Path, commit: &str, at: &Path) -> Result<Tree, String>
     if let Some(parent) = at.parent() {
         std::fs::create_dir_all(parent).map_err(|err| format!("{}: {err}", parent.display()))?;
     }
-    crate::git::add_detached(checkout, at, commit).map_err(|err| err.to_string())?;
+    {
+        let _one = WORKTREES.lock();
+        crate::git::add_detached(checkout, at, commit).map_err(|err| err.to_string())?;
+    }
     let mut tree = Tree {
         root: checkout.to_path_buf(),
         at: at.to_path_buf(),
