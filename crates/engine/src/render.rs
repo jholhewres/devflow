@@ -45,6 +45,14 @@ pub fn render_in(dialect: &Dialect, config: &Config) -> String {
             let _ = writeln!(out, "    - {}", scalar(heading));
         }
     }
+    if let Some(lessons) = config.lessons {
+        let _ = writeln!(
+            out,
+            "\n# What earlier runs showed: off | shadow (named, told to nobody) | inject\n\
+             # (told to the readers as data).\nlessons: {}",
+            lessons.word()
+        );
+    }
     if !config.security.is_empty() {
         out.push_str(
             "\n# The project's own running instances an attack may send requests to:\n\

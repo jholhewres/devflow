@@ -4867,6 +4867,14 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
             sections.push('\n');
         }
     }
+    let lessons = crate::lessons::told(
+        given.lineage.map(|lineage| lineage.home.as_path()),
+        given.config.learns(),
+        given.git.files,
+    );
+    if let Some((said, _)) = &lessons {
+        sections.push_str(&(given.redact)(said));
+    }
     let path = given.runs.fresh(given.card.id, given.at)?;
     let stamp = path
         .file_name()
@@ -5043,6 +5051,9 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
             "total_ms": millis(began),
         },
     });
+    if let Some((_, recalled)) = lessons {
+        report["lessons"] = recalled;
+    }
     if let Some((attacker, ran)) = defender {
         turn_of_its_own(&mut report, &attacker, "defender", ran);
         report["profile"]["defender_ms"] = json!(defender_ms);
@@ -6090,6 +6101,9 @@ pub fn summary(done: &Done) -> Value {
             said
         })
         .collect();
+    if report["lessons"].is_object() {
+        answer["lessons"] = report["lessons"].clone();
+    }
     if !patches.is_empty() {
         answer["defense"] = json!(patches);
         answer["defense_note"] = json!(DEFENSE_SAID);

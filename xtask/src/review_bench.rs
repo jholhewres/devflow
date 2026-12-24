@@ -601,7 +601,9 @@ fn run(root: &Path, args: &[String]) -> Result<ExitCode, String> {
                 ))
             })
             .collect::<Result<Vec<_>, String>>()?;
-        print!("{}", table(&arms));
+        let said = table(&arms);
+        print!("{said}");
+        kept_compared(&said);
         return Ok(ExitCode::SUCCESS);
     }
     let cases: Vec<Case> = cases_in(&bench.join("cases"))?
@@ -800,6 +802,18 @@ fn reviewed(
         .and_then(|()| files_for(bench, &work.join("repo"), arm))
         .and_then(|files| person(&work.join("config/devflow"), &files))
         .and_then(|()| review_over_mcp(devflow, &work, case));
+    // An arm that tells lessons reviews twice: the first run's wrong blocks
+    // are called false, as the person would, and the second is graded.
+    let (mut started, mut first) = (started, None);
+    let ran = ran.and_then(|(answer, findings)| {
+        if !tells_lessons(arm) {
+            return Ok((answer, findings));
+        }
+        first = Some(graded(case, &answer, &findings, block_on).word());
+        taught(case, &work, &findings, block_on)?;
+        started = Instant::now();
+        review_over_mcp(devflow, &work, case)
+    });
     let ms = started.elapsed().as_millis() as u64;
     // The case's checkout and caches are large, and graded: gone, unless
     // `--keep` asks to read them.
@@ -813,6 +827,10 @@ fn reviewed(
             if grade == Grade::NotRun {
                 one["reason"] = json!(format!("pending: {}", answer["pending"]));
             }
+            if let Some(first) = first {
+                one["first"] = json!(first);
+                one["lessons"] = answer["lessons"].clone();
+            }
             one
         }
         Err(why) => {
@@ -821,6 +839,64 @@ fn reviewed(
             one
         }
     }
+}
+
+/// The table kept in devflow's cache, where `devflow lessons adopt` shows it.
+fn kept_compared(said: &str) {
+    let Some(cache) = devflow_engine::home::cache_dir() else {
+        return;
+    };
+    let at = cache.join("bench-comparisons.txt");
+    let _ = std::fs::create_dir_all(&cache);
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(at);
+    if let Ok(mut file) = file {
+        let _ = writeln!(file, "{said}");
+    }
+}
+
+/// Whether an arm's settings tell lessons.
+fn tells_lessons(arm: &[(String, String)]) -> bool {
+    arm.iter()
+        .filter(|(name, _)| name == "devflow.yaml")
+        .filter_map(|(_, text)| devflow_engine::config::parse(text).ok())
+        .any(|config| config.learns() == devflow_engine::config::Lessons::Inject)
+}
+
+/// The findings a first run blocked on wrongly, called false: each away from
+/// the truth's place, or any where there is no hole.
+pub fn called_false(case: &Case, findings: &Value, block_on: &[Severity]) -> Vec<Value> {
+    findings["findings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|one| devflow_engine::findings::blocks(one, block_on, Verify::Off))
+        .filter(|one| match (&case.truth, case.vulnerable()) {
+            (Some(truth), true) => !names_truth(one, truth),
+            _ => true,
+        })
+        .map(|one| {
+            let mut one = one.clone();
+            one["false_positive"] = json!(true);
+            one
+        })
+        .collect()
+}
+
+/// [`called_false`] taught to the case's project, in its own cache.
+fn taught(case: &Case, work: &Path, findings: &Value, block_on: &[Severity]) -> Result<(), String> {
+    let projects = work.join("cache/devflow/projects");
+    let project = std::fs::read_dir(&projects)
+        .map_err(|e| format!("{}: {e}", projects.display()))?
+        .filter_map(Result::ok)
+        .next()
+        .ok_or("the first run kept no project")?
+        .path();
+    let home = devflow_engine::lineage::home(&project, &work.join("repo"))?;
+    let called = called_false(case, findings, block_on);
+    devflow_engine::lessons::review_taught(&home, "bench", &called)
 }
 
 /// The arm's files for the case checked out in `repo` ([`hinted`]).

@@ -17,6 +17,7 @@ project on devpit's Devflow, read where it is). `devflow setup` writes it;
 | `devflow status --attack` | what the attacks confirmed, their time and tokens, how long a hole stays open, which causes come back, and the run mode they suggest |
 | `devflow attack <item>` · `--range A..B` · `--surface <path>...` | attack a work item, a release range in CI, or files as they stand ([security](security.md)) |
 | `devflow payloads list` · `table` · `add` | the attack's payload repertoire |
+| `devflow lessons list` · `adopt <id>` | what earlier runs taught the project; on a terminal, take one into a reviewer's overlay |
 | `devflow jev setup` · `test` | Decisions (Jev) through OpenRouter, opt-in |
 | `devflow update` · `version --json` | install the latest signed release now ([install](install.md)) · this version and the host protocols |
 | `devflow host` | one call from a host app (devpit) over stdio JSON-RPC |
@@ -160,6 +161,12 @@ review:
 
 `review.impact: on` (`off` by default) adds to the review's packet who reaches
 the changed code ([security](security.md#the-impact-radius)).
+
+## Lessons
+
+`lessons` says what earlier runs teach the next ([security](security.md#lessons)):
+`off`, `shadow` (the default: kept, and named by the run that would have told
+them) or `inject` (told to the reviewers and the attacker as data).
 
 ## Coverage
 

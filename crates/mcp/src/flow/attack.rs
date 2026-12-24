@@ -44,6 +44,23 @@ fn lineage_said(kept: Result<std::path::PathBuf, String>, answer: &mut Value) {
     }
 }
 
+/// What the run teaches the next, kept in the lineage's home unless
+/// `lessons` is off; one that cannot be kept costs the attack nothing.
+fn taught(
+    config: &Config,
+    lineage: &Result<devflow_engine::runs::Runs, String>,
+    item: &str,
+    done: &attack::Done,
+) {
+    if config.learns() == devflow_engine::config::Lessons::Off {
+        return;
+    }
+    if let Ok(lineage) = lineage {
+        let _ =
+            devflow_engine::lessons::attack_taught(&lineage.home, item, &done.stamp, &done.report);
+    }
+}
+
 /// The lineage, when it holds the item's run as it stands: asked before a
 /// call rewrites the run, which is kept again after only then.
 fn held_in_lineage<'a>(
@@ -708,6 +725,7 @@ pub fn on_item(
         let kept = held
             .and_then(|held| devflow_engine::lineage::kept_again(&held.home, &item.id, &folder));
         lineage_said(kept, &mut answer);
+        taught(config, &lineage, &item.id, &done);
         return Ok(answer);
     }
     if let Some(run) = super::text(params, "run") {
@@ -734,6 +752,7 @@ pub fn on_item(
         let kept = held
             .and_then(|held| devflow_engine::lineage::kept_again(&held.home, &item.id, &folder));
         lineage_said(kept, &mut answer);
+        taught(config, &lineage, &item.id, &done);
         return Ok(answer);
     }
     if !verified.is_empty() {
@@ -818,6 +837,7 @@ pub fn on_item(
         .map_err(String::clone)
         .and_then(|lineage| devflow_engine::lineage::kept(&lineage.home, &item.id, &folder));
     lineage_said(kept, &mut answer);
+    taught(config, &lineage, &item.id, &done);
     if let Some(why) = not_in_force {
         answer["stack"] = json!(why);
     }

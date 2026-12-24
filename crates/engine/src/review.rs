@@ -1299,6 +1299,8 @@ pub struct Done {
     pub check: Option<Value>,
     /// What the security reader was told ([`crate::knowledge`]).
     pub knowledge: Option<Value>,
+    /// The lessons the change recalled ([`crate::lessons`]).
+    pub lessons: Option<Value>,
 }
 
 impl Done {
@@ -1339,6 +1341,8 @@ struct Record {
     axes: Vec<String>,
     /// What the security reader was told ([`crate::knowledge`]).
     knowledge: Option<Value>,
+    /// The lessons the change recalled ([`crate::lessons`]).
+    lessons: Option<Value>,
 }
 
 /// An answer to a retro review, refused when a defect it follows up says
@@ -1494,6 +1498,7 @@ fn review_packet(
     git: Git,
     path: &Path,
     blocked: &[Value],
+    lessons: &str,
 ) -> Result<String, String> {
     let dialect = given.personas.dialect;
     let criteria = criteria_of(given.card.body, given.config);
@@ -1533,10 +1538,26 @@ fn review_packet(
         ),
         None => packet,
     };
+    let packet = match lessons {
+        "" => packet,
+        said => with_section(packet, &(given.redact)(said)),
+    };
     let packet = whole_diff(packet, path, git.diff, given.redact)?;
     write(path, PACKET, &packet)?;
     write(path, SCHEMA, dialect.assets.schema)?;
     Ok(packet)
+}
+
+/// What earlier runs teach this one ([`crate::lessons`]), after the last
+/// review's findings are taught as the person left them. A ledger that cannot
+/// be written costs the review nothing.
+fn lessons_of(given: &Given, git: Git) -> Option<(String, Value)> {
+    let mode = given.config.learns();
+    let home = given.home.filter(|_| mode != crate::config::Lessons::Off)?;
+    if let Some(previous) = given.previous {
+        let _ = crate::lessons::review_taught(home, given.card.id, &previous.findings);
+    }
+    crate::lessons::told(Some(home), mode, git.files)
 }
 
 /// The most of a changed file read for a framework's words, and of the
@@ -1738,7 +1759,14 @@ fn reviewed_anew(given: &Given) -> Result<(String, PathBuf, Record), String> {
     let path = given.runs.fresh(given.card.id, given.at)?;
     let touched = given.previous.map(|_| findings::touched(git.diff));
     let blocked = blocked_before(given, touched.as_ref());
-    let packet = review_packet(given, git, &path, &blocked)?;
+    let lessons = lessons_of(given, git);
+    let (packet, lessons) = match lessons {
+        Some((said, record)) => (
+            review_packet(given, git, &path, &blocked, &said)?,
+            Some(record),
+        ),
+        None => (review_packet(given, git, &path, &blocked, "")?, None),
+    };
     let told = told_of(given, git, &path)?;
     let knowledge = told.as_ref().map(crate::knowledge::Told::record);
     let reading = Reading {
@@ -1803,6 +1831,7 @@ fn reviewed_anew(given: &Given) -> Result<(String, PathBuf, Record), String> {
         retro: given.retro,
         axes: given.asked.axes.clone(),
         knowledge,
+        lessons,
     };
     for (reader, outcome) in readers.iter().zip(outcomes) {
         kept_reading(given, &path, reader, outcome, &mut record)?;
@@ -1938,6 +1967,7 @@ fn reviewed_again(given: &Given, run: &str) -> Result<(String, PathBuf, Record),
             })
             .unwrap_or_default(),
         knowledge: kept.get("knowledge").cloned(),
+        lessons: kept.get("lessons").cloned(),
     };
     for mut one in ran {
         let answer = one.file.as_deref().and_then(|file| read_json(&path, file));
@@ -2652,6 +2682,7 @@ pub fn reviewed(given: &Given) -> Result<Done, String> {
         coverage,
         check,
         knowledge: record.knowledge,
+        lessons: record.lessons,
     };
     write(&path, RECORD, &pretty(&recorded(&done)))?;
     Ok(done)
@@ -2743,6 +2774,7 @@ fn verified(given: &Given, stamp: String, path: &Path, record: Record) -> Result
         coverage,
         check: read_json(path, RECORD).and_then(|kept| kept.get("check").cloned()),
         knowledge: record.knowledge,
+        lessons: record.lessons,
     })
 }
 
@@ -2801,6 +2833,9 @@ pub fn recorded(done: &Done) -> Value {
     }
     if let Some(knowledge) = &done.knowledge {
         recorded["knowledge"] = knowledge.clone();
+    }
+    if let Some(lessons) = &done.lessons {
+        recorded["lessons"] = lessons.clone();
     }
     recorded
 }
@@ -3115,6 +3150,9 @@ pub fn summary(done: &Done) -> Value {
     }
     if let Some(knowledge) = &done.knowledge {
         answer["knowledge"] = knowledge.clone();
+    }
+    if let Some(lessons) = &done.lessons {
+        answer["lessons"] = lessons.clone();
     }
     let refuted = refuted_said(done);
     if !refuted.is_empty() {

@@ -138,6 +138,29 @@ kept in the project's cache, outside the checkout, and reads again only the
 files whose content changed; the run keeps the section in `impact.md`. Up to
 five callers also seed a coverage cell each, which is never mandatory.
 
+## Lessons
+
+Each run may teach the next. A lesson has the files that recall it, one action
+of at most 320 characters in devflow's words, and the evidence it stands on:
+
+- a hole the sandbox confirmed, said apart when no review finding had named it;
+- a way past a fix that the bypass turn found;
+- a finding the person called false: not to be reported again without another
+  input, path or caller.
+
+Evidence is withdrawn when the person takes a false positive back, or a run no
+longer shows the hole; a lesson with none left is retired. Lessons are kept in
+the project's cache, `lessons.jsonl`, so a repository never brings one in.
+
+In `lessons: shadow` (the default) a run only names, under `lessons`, those it
+would have told. `inject` adds at most 8 to the review's and the attack's
+packet, under "Prior outcomes", as data. `off` keeps and reads none. A lesson
+never changes the gate, `block_on`, the sandbox, a target or a persona's rules.
+
+`devflow lessons adopt <id>`, on a terminal, shows a lesson, its evidence and
+the last bench comparisons kept on the machine, and after your yes adds it to
+its reviewer's overlay, for you to commit. No agent can: it needs your yes.
+
 ## What a headless reader may do
 
 A reviewer or attacker devflow starts headless is there to read. Every

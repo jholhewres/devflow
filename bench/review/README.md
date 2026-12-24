@@ -64,3 +64,9 @@ a real find it lost.
 
 The arms `knowledge` and `impact` are `p1` with `review.knowledge: on` and
 `review.impact: on`.
+
+The arm `lessons` is `p1` with `lessons: inject`, on cases with a prior run: each
+case is reviewed twice, the first run's wrong blocks called false between them,
+as the person would. The second is the one graded, timed and counted; a row's
+`first` is what the first was graded. It says how much a lesson holds a wrong
+block back, and whether it costs a find; it says nothing of other changes.

@@ -176,6 +176,11 @@ words!(
     Coverage { Off = "off", Shadow = "shadow", Enforce = "enforce" }
 );
 words!(
+    /// What earlier runs showed: not kept, kept and only named by the run
+    /// (`shadow`), or told to the readers as data (`inject`).
+    Lessons { Off = "off", Shadow = "shadow", Inject = "inject" }
+);
+words!(
     /// When the attack's reading runs: never, on a diff `review.scale` does
     /// not call small (past its lines, a sensitive path or a sink), on every
     /// review, or only for a release, asked by name.
@@ -212,6 +217,10 @@ pub struct Config {
     /// The headings, besides `## Acceptance criteria`, criteria are read under.
     #[serde(skip_serializing_if = "Criteria::is_empty")]
     pub criteria: Criteria,
+    /// What earlier runs teach the next; `shadow` when not said
+    /// ([`Config::learns`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lessons: Option<Lessons>,
     /// Fields a later layer may not change, by dotted path.
     #[serde(skip)]
     pub locked: Vec<String>,
@@ -470,6 +479,13 @@ pub struct Defender {
     pub model: Option<String>,
 }
 
+impl Config {
+    /// What earlier runs teach the next, as said or `shadow`.
+    pub fn learns(&self) -> Lessons {
+        self.lessons.unwrap_or(Lessons::Shadow)
+    }
+}
+
 impl Review {
     /// How the review's coverage counts: `shadow` unless said.
     pub fn covers(&self) -> Coverage {
@@ -660,6 +676,7 @@ impl Default for Config {
             models: None,
             security: Security::default(),
             criteria: Criteria::default(),
+            lessons: None,
         }
     }
 }
@@ -1199,6 +1216,14 @@ fn read(dialect: &crate::Dialect, root: &Node, from_file: bool) -> Result<Config
         Some((node, path)) => criteria_said(node, &path)?,
         None => Criteria::default(),
     };
+    let lessons = match fields.get("lessons") {
+        // YAML reads a bare `off` as false.
+        Some((node, path)) => match scalar(node, &path, "off, shadow or inject")? {
+            ("false", true) => Some(Lessons::Off),
+            _ => Some(word(node, &path, Lessons::of, Lessons::ALL, Lessons::word)?),
+        },
+        None => None,
+    };
     fields.done()?;
     Ok(Config {
         version,
@@ -1211,6 +1236,7 @@ fn read(dialect: &crate::Dialect, root: &Node, from_file: bool) -> Result<Config
         models,
         security,
         criteria,
+        lessons,
         locked,
         at_base: Default::default(),
     })

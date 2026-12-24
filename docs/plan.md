@@ -1099,6 +1099,14 @@ reference exploit and the project's tests there: `shut`, `open` or
 `breaks_tests`. Decided here: a patch git would not apply is refused rather
 than shown; a hole confirmed without a control gets none.
 
+**Phase 10: lessons (0.12.0).** `lessons: off | shadow | inject`, `shadow` by
+default: `crates/engine/src/lessons.rs`, taught in `flow/attack.rs` (mcp) after
+an attack and in `review.rs` at a re-review, from the last findings as the
+person left them. Tests: the five the proposal names, the last one in
+`crates/mcp/tests`. Bench arm `lessons`. Decided here: only an item's attack
+teaches, a range's or a surface's does not; adoption goes into an overlay, and
+the payloads keep their own command (`devflow payloads add`).
+
 ## Release
 
 `VERSION` is the one version. `cargo xtask version-sync` writes it into the

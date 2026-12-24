@@ -18,6 +18,7 @@ mod guard;
 mod hook;
 mod host;
 mod jev_cli;
+mod lessons_cli;
 mod payloads_cli;
 mod person;
 mod project;
@@ -191,6 +192,12 @@ enum Command {
         #[command(subcommand)]
         action: Payloads,
     },
+    /// What earlier runs taught this project, and taking one into a
+    /// reviewer's overlay.
+    Lessons {
+        #[command(subcommand)]
+        action: Learning,
+    },
     /// The project's own stages.
     Stage {
         #[command(subcommand)]
@@ -276,6 +283,16 @@ enum Payloads {
 }
 
 #[derive(Subcommand)]
+enum Learning {
+    /// Each lesson: its id, the files that recall it and what it says.
+    List,
+    /// Add a lesson to its persona's overlay in this repository, after your
+    /// yes on a terminal: its evidence and the last bench comparisons are
+    /// shown first.
+    Adopt { id: String },
+}
+
+#[derive(Subcommand)]
 enum Personas {
     /// Print a persona as a reader reads it here: its text from the layers,
     /// then the project's overlay, with devflow's version and each digest.
@@ -325,6 +342,7 @@ fn main() -> ExitCode {
             action: Personas::Show { name },
         } => status_cli::persona_show(&root, &name),
         Command::Payloads { action } => payloads_cli::payloads(&root, action),
+        Command::Lessons { action } => lessons_cli::command(&root, action),
         Command::Status { attack: false } => status_cli::status(&root),
         Command::Status { attack: true } => status_cli::attack_status(&root),
         Command::Attack { headless, .. }

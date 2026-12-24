@@ -162,7 +162,9 @@ the line that shows it, and what was not read. With `review.coverage:
 enforce` the gate holds a mandatory one left open.
 
 The person can call a finding a false positive in the [[item's]] diff; it then
-holds nothing.
+holds nothing. The next review of the change learns it:
+`lessons` in the answer names what earlier runs taught of these files. Only the
+person takes one into an overlay, with `devflow lessons adopt <id>`.
 
 An [[item's]] change cannot loosen its own review: where it lowers
 `review.block_on`, drops a reviewer, scales or verifies less, asks the attack

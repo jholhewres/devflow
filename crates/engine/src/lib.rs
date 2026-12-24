@@ -60,6 +60,8 @@ pub mod jev;
 pub mod knowledge;
 pub mod layers;
 #[doc(hidden)]
+pub mod lessons;
+#[doc(hidden)]
 pub mod lineage;
 pub mod locate;
 #[doc(hidden)]
