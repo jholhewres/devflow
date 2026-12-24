@@ -803,8 +803,12 @@ fn one_case(
         .join(format!("{arm}-{id}"))
         .join(format!("{}.json", of_pass(&case.id, pass)));
     // `--keep` reviews again, to read what devflow kept of it.
+    // A review that did not run, as past the reader's usage limit, is asked
+    // for again.
     if let (false, Ok(one)) = (keep, read_json(&kept)) {
-        return Ok(one);
+        if one["grade"] != Grade::NotRun.word() {
+            return Ok(one);
+        }
     }
     eprintln!("review-bench: {} under {arm}", case.id);
     let mut one = reviewed(bench, (case, pass), arm_files, devflow, out, block_on, keep);
@@ -814,6 +818,20 @@ fn one_case(
         &serde_json::to_string_pretty(&one).unwrap_or_default(),
     )?;
     Ok(one)
+}
+
+/// Why a review left its axes unread: what each reader said, else what waits.
+pub fn not_read(answer: &Value) -> String {
+    let said: Vec<&str> = answer["reviewers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|one| one["reason"].as_str())
+        .collect();
+    match said.is_empty() {
+        true => format!("pending: {}", answer["pending"]),
+        false => said.join("; "),
+    }
 }
 
 /// What a case's `pass` is kept as: the first has the case's own name.
@@ -943,7 +961,7 @@ fn reviewed(
             let mut one = row(case, grade, &answer, &findings, ms);
             one["blocked_by"] = blocked_by(&findings, block_on);
             if grade == Grade::NotRun {
-                one["reason"] = json!(format!("pending: {}", answer["pending"]));
+                one["reason"] = json!(not_read(&answer));
             }
             if let Some(first) = first {
                 one["first"] = json!(first);

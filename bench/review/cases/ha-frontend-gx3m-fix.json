@@ -29,5 +29,16 @@
     "medium-confidence"
   ],
   "curation_note": "Fix is broad (22 src files, +379/-615 in the regress diff): it moves tooltip rendering from HTML strings to lit templates. Truth names two locations derived from the code at P: StatisticsChart._renderTooltip (raw series name in the HTML tooltip) and HaChartBase._getSeries (early return for line series with sampling 'minmax' skips filterXSS). Commit 1b6c33efd43f (2025-10-10) was an earlier partial fix. Medium because the regress diff is large and carries refactor noise.",
-  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License"
+  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License",
+  "known": [
+    {
+      "file": "src/components/chart/ha-sankey-chart.ts",
+      "lines": [
+        98,
+        120
+      ],
+      "why": "the tooltip now escapes its value, and three of four callers still give it HTML",
+      "shown": "read at this commit: the energy, power and water flow cards return a `<div>` string"
+    }
+  ]
 }

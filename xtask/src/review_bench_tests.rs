@@ -379,3 +379,12 @@ fn a_block_on_a_flaw_known_to_be_real_is_not_a_wrong_one() {
     said["known"] = json!([{ "file": "src/a.rs", "lines": [1, 5], "why": "no limit" }]);
     assert!(case_of(&said).is_err(), "how it was shown is missing");
 }
+
+#[test]
+fn a_review_that_did_not_run_says_what_its_reader_said() {
+    let answer =
+        json!({ "pending": ["devflow-spec"], "reviewers": [{ "reason": "past its limit" }] });
+    assert_eq!(not_read(&answer), "past its limit");
+    let answer = json!({ "pending": ["devflow-spec"], "reviewers": [{}] });
+    assert_eq!(not_read(&answer), "pending: [\"devflow-spec\"]");
+}

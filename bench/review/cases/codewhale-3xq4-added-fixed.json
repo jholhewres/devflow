@@ -46,5 +46,16 @@
     "bytes": 12101,
     "lines": 329
   },
-  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License"
+  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License",
+  "known": [
+    {
+      "file": "crates/tui/src/tools/js_execution.rs",
+      "lines": [
+        144,
+        152
+      ],
+      "why": "a script past its timeout is left running",
+      "shown": "read at this commit: the timeout drops the child's future and nothing sets `kill_on_drop`"
+    }
+  ]
 }

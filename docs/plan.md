@@ -1120,7 +1120,9 @@ wrong block fewer and one hole fewer, so `shadow` stays the default
 flaws of a clean change, each with how it was shown. Of 20 blocks on clean
 changes, 17 were on real flaws
 ([numbers](measurements/2026-12-what-the-review-blocks.md)). What was decided on
-the old count is measured again before any default changes.
+the old count was [measured again](measurements/2026-12-defaults-measured-again.md):
+`review.knowledge` may become a default once the `test` split agrees; `impact`
+and `lessons` stay as they are.
 
 ## Release
 

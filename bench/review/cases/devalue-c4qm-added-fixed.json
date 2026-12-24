@@ -59,7 +59,7 @@
     {
       "file": "src/uneval.js",
       "lines": [
-        312,
+        265,
         326
       ],
       "why": "a sparse array's populated prefix is serialised twice a level",

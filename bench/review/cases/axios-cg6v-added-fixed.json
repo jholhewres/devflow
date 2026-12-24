@@ -47,5 +47,16 @@
     "bytes": 51769,
     "lines": 1467
   },
-  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License"
+  "origin": "Portions adapted from cloudflare/security-audit-skill, Copyright (c) 2025-2026 Cloudflare, Inc., MIT License",
+  "known": [
+    {
+      "file": "lib/adapters/http.js",
+      "lines": [
+        516,
+        528
+      ],
+      "why": "an HTTP/2 session has no `error` handler, so a refused connection ends the process",
+      "shown": "ran the same handlers on Node 22: the process ended on ECONNREFUSED; upstream later added the handler"
+    }
+  ]
 }

@@ -59,7 +59,7 @@
     {
       "file": "read.go",
       "lines": [
-        285,
+        250,
         318
       ],
       "why": "nested tables have no depth limit and are copied at each level",
@@ -73,6 +73,15 @@
       ],
       "why": "a frame's size is allocated without the negotiated limit",
       "shown": "ran at this commit: 7 bytes sent, 512 MiB allocated; fixed upstream in 08f7f63c"
+    },
+    {
+      "file": "read.go",
+      "lines": [
+        256,
+        266
+      ],
+      "why": "a byte array's length is allocated before its bytes arrive",
+      "shown": "read at this commit: the same allocation as the long string's, which was run"
     }
   ]
 }
