@@ -48,6 +48,7 @@ pub fn kept(home: &Path, card: &str, folder: &Path) -> Result<PathBuf, String> {
     for (file, code) in &exploits {
         crate::attack::put(home, &format!("{card}/{run}/{file}"), code)?;
     }
+    coverage_kept(home, card, run, folder)?;
     report_kept(home, card, run, &report)
 }
 
@@ -131,7 +132,22 @@ pub fn kept_again(home: &Path, card: &str, folder: &Path) -> Result<PathBuf, Str
             }
         }
     }
+    coverage_kept(home, card, run, folder)?;
     report_kept(home, card, run, &report)
+}
+
+/// The run's cells copied beside its report, when it kept any: the next
+/// attack counts on from them.
+fn coverage_kept(home: &Path, card: &str, run: &str, folder: &Path) -> Result<(), String> {
+    match crate::coverage::read(folder) {
+        Some(coverage) => {
+            crate::setup::folders(home, &format!("{card}/{run}"))?;
+            let at = crate::fsguard::resolve(home, &format!("{card}/{run}"))
+                .map_err(|err| err.to_string())?;
+            crate::coverage::write(&at, &coverage)
+        }
+        None => Ok(()),
+    }
 }
 
 /// Whether `saved` names a file under a run's `exploits/` by plain names

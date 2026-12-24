@@ -576,3 +576,23 @@ fn an_attackers_lens_is_written_back_and_two_lenses_are_two_attackers() {
     assert_eq!(step["attackers"][1]["lens"], "injection", "{step}");
     assert!(step["attackers"][2].get("lens").is_none(), "{step}");
 }
+
+#[test]
+fn coverage_and_the_roles_are_read_written_back_and_refused_when_wrong() {
+    use super::Coverage;
+    let config = parse(
+        "version: 2\nreview: { coverage: off }\nstages:\n  attack: { run: sensitive, control: off, coverage: enforce }\nsecurity:\n  actors: [anon, member, anon]\n",
+    )
+    .expect("a config");
+    assert_eq!(config.review.covers(), Coverage::Off);
+    assert_eq!(config.stages.attack.covers(), Coverage::Enforce);
+    assert_eq!(config.security.actors, ["anon", "member"]);
+    let again = parse(&crate::render::render(&config)).expect("written back");
+    assert_eq!(again, config);
+
+    assert_eq!(Config::default().review.covers(), Coverage::Shadow);
+    assert_eq!(Config::default().stages.attack.covers(), Coverage::Shadow);
+    refused("version: 2\nreview: { coverage: on }\n");
+    refused("version: 2\nsecurity: { actors: [a, b, c, d, e, f, g, h, i] }\n");
+    refused("version: 2\nsecurity: { actors: ['Jo Doe'] }\n");
+}

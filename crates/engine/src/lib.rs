@@ -29,6 +29,8 @@ pub mod call;
 #[doc(hidden)]
 pub mod canary;
 pub mod config;
+#[doc(hidden)]
+pub mod coverage;
 pub mod criteria;
 pub mod detect;
 pub mod dialect;

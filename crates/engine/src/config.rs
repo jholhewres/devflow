@@ -155,6 +155,11 @@ words!(
     Control { Required = "required", Off = "off" }
 );
 words!(
+    /// Whether what a change's review or attack looked at is counted: not,
+    /// reported and holding nothing (`shadow`), or held to (`enforce`).
+    Coverage { Off = "off", Shadow = "shadow", Enforce = "enforce" }
+);
+words!(
     /// When the attack's reading runs: never, on a diff `review.scale` does
     /// not call small (past its lines, a sensitive path or a sink), on every
     /// review, or only for a release, asked by name.
@@ -363,6 +368,9 @@ pub struct Review {
     /// past `scale`'s small; not said, it is on only with `models` said.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub analysis: Option<Analysis>,
+    /// Whether the review counts what it looked at: `shadow` unless said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coverage: Option<Coverage>,
     /// `review.attack` as the file said it: the older name of
     /// `stages.attack`, which holds what is in force.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -417,9 +425,24 @@ pub struct Attack {
     /// `required` unless said.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub control: Option<Control>,
+    /// Whether the attack counts what it looked at: `shadow` unless said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coverage: Option<Coverage>,
+}
+
+impl Review {
+    /// How the review's coverage counts: `shadow` unless said.
+    pub fn covers(&self) -> Coverage {
+        self.coverage.unwrap_or(Coverage::Shadow)
+    }
 }
 
 impl Attack {
+    /// How the attack's coverage counts: `shadow` unless said.
+    pub fn covers(&self) -> Coverage {
+        self.coverage.unwrap_or(Coverage::Shadow)
+    }
+
     /// Whether an attacker is given what the sandbox showed of its exploits
     /// and one more turn to answer it: unless `feedback: off`.
     pub fn feeds_back(&self) -> bool {
@@ -470,6 +493,7 @@ impl Default for Attack {
             feedback: None,
             bypass: None,
             control: None,
+            coverage: None,
         }
     }
 }
@@ -493,11 +517,18 @@ pub struct Security {
     /// network and attacks, once the person confirmed it on a terminal.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stack: Option<String>,
+    /// The project's roles by name (`anon`, `member`, `admin`), each asked
+    /// of what only some may do.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub actors: Vec<String>,
 }
+
+/// The most roles `security.actors` names.
+pub const MOST_ACTORS: usize = 8;
 
 impl Security {
     pub fn is_empty(&self) -> bool {
-        self.targets.is_empty() && self.stack.is_none()
+        self.targets.is_empty() && self.stack.is_none() && self.actors.is_empty()
     }
 }
 
@@ -574,6 +605,7 @@ impl Default for Config {
                 scale_kept: None,
                 verify: Verify::Off,
                 analysis: None,
+                coverage: None,
                 attack: None,
             },
             decisions: Decisions {
@@ -1195,8 +1227,29 @@ fn security(node: &Node, path: &str) -> Result<Security, Invalid> {
         Some((node, path)) => Some(text(node, &path, 300)?),
         None => None,
     };
+    let mut actors: Vec<String> = Vec::new();
+    if let Some((node, path)) = fields.get("actors") {
+        let listed = items(node, &path)?;
+        if listed.len() > MOST_ACTORS {
+            return Err(Invalid::at(
+                node.line(),
+                &path,
+                &format!("at most {MOST_ACTORS} roles"),
+            ));
+        }
+        for (index, item) in listed.iter().enumerate() {
+            let role = name(item, &format!("{path}.{index}"))?;
+            if !actors.contains(&role) {
+                actors.push(role);
+            }
+        }
+    }
     fields.done()?;
-    Ok(Security { targets, stack })
+    Ok(Security {
+        targets,
+        stack,
+        actors,
+    })
 }
 
 fn stage(field: Option<(&Node, String)>) -> Result<Stage, Invalid> {
@@ -1521,6 +1574,7 @@ pub(crate) fn review(node: &Node, path: &str) -> Result<Review, Invalid> {
         Some((node, path)) => Some(attack(node, &path)?),
         None => None,
     };
+    let coverage = coverage(fields.get("coverage"))?;
     fields.done()?;
     Ok(Review {
         reviewers,
@@ -1531,8 +1585,21 @@ pub(crate) fn review(node: &Node, path: &str) -> Result<Review, Invalid> {
         scale_kept,
         verify,
         analysis,
+        coverage,
         attack,
     })
+}
+
+fn coverage(field: Option<(&Node, String)>) -> Result<Option<Coverage>, Invalid> {
+    field
+        .map(|(node, path)| {
+            // YAML reads a bare `off` as false.
+            match scalar(node, &path, "off, shadow or enforce")? {
+                ("false", true) => Ok(Coverage::Off),
+                _ => word(node, &path, Coverage::of, Coverage::ALL, Coverage::word),
+            }
+        })
+        .transpose()
 }
 
 /// `attack: off|sensitive|per-item|release`, or a map of `run` and `model`.
@@ -1698,6 +1765,7 @@ pub(crate) fn attack_in(fields: &mut Fields) -> Result<Attack, Invalid> {
         Some((node, path)) => Some(word(node, &path, Control::of, Control::ALL, Control::word)?),
         None => None,
     };
+    let coverage = coverage(fields.get("coverage"))?;
     Ok(Attack {
         run: if enabled { run } else { AttackRun::Off },
         model,
@@ -1710,6 +1778,7 @@ pub(crate) fn attack_in(fields: &mut Fields) -> Result<Attack, Invalid> {
         feedback,
         bypass,
         control,
+        coverage,
     })
 }
 

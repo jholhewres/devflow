@@ -68,6 +68,10 @@ pub fn render_in(dialect: &Dialect, config: &Config) -> String {
             );
             let _ = writeln!(out, "  stack: {}", scalar(stack));
         }
+        if !config.security.actors.is_empty() {
+            out.push_str("  # The project's roles, each asked of what only some may do.\n");
+            let _ = writeln!(out, "  actors: [{}]", config.security.actors.join(", "));
+        }
     }
     if config.version != V1 && !config.locked.is_empty() {
         out.push_str("\n# Fields a project extending this file may not change.\nlocked:\n");
@@ -325,6 +329,12 @@ fn review(dialect: &Dialect, out: &mut String, config: &Config) {
         );
         let _ = writeln!(out, "  verify: {}", config.review.verify.word());
     }
+    if let Some(coverage) = config.review.coverage {
+        out.push_str(
+            "  # The risky spots of a change counted: off, shadow (reported) or enforce.\n",
+        );
+        let _ = writeln!(out, "  coverage: {}", coverage.word());
+    }
     if let Some(analysis) = &config.review.analysis {
         out.push_str(
             "  # One more reading, on a large model, of a diff past scale's small or\n  \
@@ -409,6 +419,20 @@ fn attack_fields(out: &mut String, attack: &Attack) {
             out,
             "    bypass: {}   # on | off: a proof's fix is attacked once more before its hole is called shut",
             bypass.word()
+        );
+    }
+    if let Some(control) = attack.control {
+        let _ = writeln!(
+            out,
+            "    control: {}   # required | off: a red exploit confirms only beside its green control",
+            control.word()
+        );
+    }
+    if let Some(coverage) = attack.coverage {
+        let _ = writeln!(
+            out,
+            "    coverage: {}   # off | shadow | enforce",
+            coverage.word()
         );
     }
     if !attack.attackers.is_empty() {

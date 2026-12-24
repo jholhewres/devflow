@@ -133,6 +133,23 @@ whole:
 devflow config set review.scale '{"enabled":false,"sinks":false}'
 ```
 
+## Coverage
+
+`review.coverage` and `stages.attack.coverage` count the risky spots of a
+change and which were looked at ([security](security.md#coverage)): `off`,
+`shadow` (the default: reported, holding nothing) or `enforce` (today the
+same as `shadow`). `security.actors` names the project's roles, at most 8,
+each asked of what only some may do; names only, never an account:
+
+```yaml
+review:
+  coverage: shadow
+stages:
+  attack: { run: sensitive, coverage: shadow }
+security:
+  actors: [anon, member, admin]
+```
+
 ## Decisions
 
 With a key kept (`devflow jev setup`) and `decisions: { use: true }`,

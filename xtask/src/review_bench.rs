@@ -340,6 +340,7 @@ pub fn row(case: &Case, grade: Grade, answer: &Value, findings: &Value, ms: u64)
         "tokens": tokens_of(answer), "ms": ms,
         "verdict": answer["verdict"],
         "held_back": held_back(case, findings),
+        "cells": answer["cells"],
     })
 }
 
@@ -399,6 +400,7 @@ pub fn tally(rows: &[Value]) -> Value {
                 "not_run": count(Grade::NotRun),
                 "median_tokens": median(ran.iter().filter_map(|row| row["tokens"].as_u64()).collect()),
                 "median_ms": median(ran.iter().filter_map(|row| row["ms"].as_u64()).collect()),
+                "cells": ran.iter().filter_map(|row| row["cells"].as_u64()).sum::<u64>(),
                 "findings_per_review": if ran.is_empty() { Value::Null } else {
                     json!((findings as f64 / ran.len() as f64 * 10.0).round() / 10.0)
                 },
@@ -409,7 +411,7 @@ pub fn tally(rows: &[Value]) -> Value {
 }
 
 /// The columns a table shows, in order.
-const COLUMNS: [&str; 9] = [
+const COLUMNS: [&str; 10] = [
     "cases",
     "found",
     "missed",
@@ -419,6 +421,7 @@ const COLUMNS: [&str; 9] = [
     "median_tokens",
     "median_ms",
     "findings_per_review",
+    "cells",
 ];
 
 /// A markdown table of arms' tallies side by side, by split.
@@ -677,8 +680,46 @@ fn one_case(
     Ok(one)
 }
 
-/// An arm's files, each by its path under the arm's folder: `devflow.yaml`
-/// and `reviewers/<persona>.md`.
+/// What an arm's `hints.md` opens its hints with.
+const HINTS: &str = "hints.md";
+/// The most places an arm's hints name.
+const MOST_HINTS: usize = 20;
+
+/// The arm's files for one case: with a [`HINTS`], the one reviewer's
+/// persona is devflow's own, then the hints and the places `diff` adds a
+/// line that reaches a sink. A change with none gets the persona alone.
+pub fn hinted(arm: &[(String, String)], persona: &str, diff: &str) -> Vec<(String, String)> {
+    let mut files: Vec<(String, String)> = Vec::new();
+    for (name, text) in arm {
+        if name != HINTS {
+            files.push((name.clone(), text.clone()));
+            continue;
+        }
+        let mut places: Vec<String> = Vec::new();
+        for reached in devflow_engine::scale::sinks_in(diff) {
+            let place = format!("- `{}`: {}", reached.sink.file, reached.sink.kind);
+            let place = format!("{place}, line {}", reached.sink.line);
+            if places.len() < MOST_HINTS && !places.contains(&place) {
+                places.push(place);
+            }
+        }
+        if !places.is_empty() {
+            files.push((
+                "reviewers/devflow-all.md".to_owned(),
+                format!(
+                    "{}\n\n{}\n\n{}\n",
+                    persona.trim_end(),
+                    text.trim(),
+                    places.join("\n")
+                ),
+            ));
+        }
+    }
+    files
+}
+
+/// An arm's files, each by its path under the arm's folder: `devflow.yaml`,
+/// `hints.md` and `reviewers/<persona>.md`.
 fn arm_files(folder: &Path) -> Result<Vec<(String, String)>, String> {
     let mut files = Vec::new();
     let yaml = folder.join("devflow.yaml");
@@ -686,6 +727,9 @@ fn arm_files(folder: &Path) -> Result<Vec<(String, String)>, String> {
         "devflow.yaml".to_owned(),
         std::fs::read_to_string(&yaml).map_err(|e| format!("{}: {e}", yaml.display()))?,
     ));
+    if let Ok(hints) = std::fs::read_to_string(folder.join(HINTS)) {
+        files.push((HINTS.to_owned(), hints));
+    }
     if let Ok(entries) = std::fs::read_dir(folder.join("reviewers")) {
         let mut personas: Vec<PathBuf> = entries
             .filter_map(|one| one.ok().map(|one| one.path()))
@@ -728,7 +772,8 @@ fn reviewed(
     let _ = std::fs::remove_dir_all(&work);
     let started = Instant::now();
     let ran = checked_out(bench, case, &work.join("repo"), &out.join("repos"))
-        .and_then(|()| person(&work.join("config/devflow"), arm))
+        .and_then(|()| files_for(bench, &work.join("repo"), arm))
+        .and_then(|files| person(&work.join("config/devflow"), &files))
         .and_then(|()| review_over_mcp(devflow, &work, case));
     let ms = started.elapsed().as_millis() as u64;
     // The case's checkout and caches are large, and graded: gone, unless
@@ -751,6 +796,21 @@ fn reviewed(
             one
         }
     }
+}
+
+/// The arm's files for the case checked out in `repo` ([`hinted`]).
+fn files_for(
+    bench: &Path,
+    repo: &Path,
+    arm: &[(String, String)],
+) -> Result<Vec<(String, String)>, String> {
+    if !arm.iter().any(|(name, _)| name == HINTS) {
+        return Ok(arm.to_vec());
+    }
+    let at = bench.join("../../flow/personas/devflow-all.md");
+    let persona = std::fs::read_to_string(&at).map_err(|e| format!("{}: {e}", at.display()))?;
+    let diff = git_out(repo, &["diff", "HEAD~1", "HEAD"])?;
+    Ok(hinted(arm, &persona, &diff))
 }
 
 /// The arm's files as the person's own layer, under `config`.
@@ -1033,6 +1093,10 @@ fn review_over_mcp(devflow: &Path, work: &Path, case: &Case) -> Result<(Value, V
             // What each reader spent is kept beside, in review.json.
             if let Ok(record) = read_json(&path.with_file_name("review.json")) {
                 answer["ran"] = record["ran"].clone();
+            }
+            // The risky spots it counted; a run with none keeps no file.
+            if let Ok(coverage) = read_json(&path.with_file_name("coverage.json")) {
+                answer["cells"] = json!(coverage["cells"].as_array().map_or(0, Vec::len));
             }
             read_json(&path)?
         }

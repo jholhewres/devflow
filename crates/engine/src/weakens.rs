@@ -13,7 +13,7 @@ use std::path::Path;
 
 use serde_json::json;
 
-use crate::config::{AttackRun, Config, Severity, Verify};
+use crate::config::{AttackRun, Config, Coverage, Severity, Verify};
 use crate::scale::Scale;
 
 /// The most guarding files read on each side: past it, the rest are not
@@ -49,6 +49,8 @@ pub struct Guarding {
     pub feedback: bool,
     pub bypass: bool,
     pub control: bool,
+    /// How the review's coverage counts, then the attack's.
+    pub coverage: [Coverage; 2],
     pub texts: Texts,
 }
 
@@ -67,6 +69,7 @@ impl Guarding {
             feedback: config.stages.attack.feeds_back(),
             bypass: config.stages.attack.bypasses(),
             control: config.stages.attack.controls(),
+            coverage: [config.review.covers(), config.stages.attack.covers()],
             texts,
         }
     }
@@ -84,6 +87,7 @@ impl Guarding {
             "feedback": self.feedback,
             "bypass": self.bypass,
             "control": self.control,
+            "coverage": self.coverage,
             "overlays": self.texts.overlays,
             "rubrics": self.texts.rubrics,
             "threat_model": self.texts.threat_model,
@@ -261,6 +265,19 @@ pub fn weakens(base: &Guarding, head: &Guarding) -> Vec<String> {
     if base.control && !head.control {
         said.push("stages.attack.control was switched off".to_owned());
     }
+    let settings = ["review.coverage", "stages.attack.coverage"];
+    for (setting, (before, after)) in settings
+        .into_iter()
+        .zip(base.coverage.into_iter().zip(head.coverage))
+    {
+        if after < before {
+            said.push(format!(
+                "{setting} went from {} to {}",
+                before.word(),
+                after.word()
+            ));
+        }
+    }
     files_loosened(&base.texts.overlays, &head.texts.overlays, &mut said);
     files_loosened(&base.texts.rubrics, &head.texts.rubrics, &mut said);
     if let Some((path, before)) = &base.texts.threat_model {
@@ -289,6 +306,8 @@ pub fn held_to(head: &Config, base: &Config, base_texts: &Texts, head_texts: &Te
     config.stages.attack.feedback = base.stages.attack.feedback;
     config.stages.attack.bypass = base.stages.attack.bypass;
     config.stages.attack.control = base.stages.attack.control;
+    config.review.coverage = base.review.coverage;
+    config.stages.attack.coverage = base.stages.attack.coverage;
     let files = base_texts
         .overlays
         .iter()

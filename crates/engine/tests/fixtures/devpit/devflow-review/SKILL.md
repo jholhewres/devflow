@@ -153,6 +153,10 @@ line HEAD does not have goes to `dropped`. The verdict is
 files to the card and comments the verdict and the findings by axis, with
 each reviewer's time.
 
+`coverage`, when the answer has it, counts the risky spots of the change
+and which were looked at (`3 cells: 1 vulnerable, 2 open`). It holds
+nothing: an open one is a place to read, not a finding.
+
 The person can call a finding a false positive in the card's diff; it then
 holds nothing.
 

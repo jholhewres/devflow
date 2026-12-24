@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://devpit.app/schemas/devflow-coverage.schema.json",
+  "title": "Devflow coverage cells",
+  "description": "What of a change a run looked at, kept as coverage.json: one cell per surface, class of hole and role, seeded by devflow and closed only by something devflow checked.",
+  "type": "object",
+  "required": ["version", "cells", "left_out"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "left_out": { "type": "integer", "minimum": 0, "description": "The cells past the caps, not kept." },
+    "cells": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/cell" } }
+  },
+  "$defs": {
+    "cell": {
+      "type": "object",
+      "required": ["id", "surface", "files", "class", "source", "mandatory", "state", "rounds"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[0-9a-f]{12}$", "description": "The hash of the surface, the class and the role." },
+        "surface": { "type": "string", "minLength": 1, "description": "path@hunk-start, a path, or `item` for the change as a whole." },
+        "files": { "type": "array", "items": { "type": "string" } },
+        "lines": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "minItems": 2, "maxItems": 2, "description": "The hunk's first and last line at HEAD." },
+        "class": { "type": "string", "minLength": 1 },
+        "actor": { "type": "string", "minLength": 1, "description": "A role of security.actors." },
+        "source": { "enum": ["diff", "abuse", "threat_model", "impact", "pivot"] },
+        "mandatory": { "type": "boolean", "description": "Whether its class can reach a severity in review.block_on." },
+        "state": { "enum": ["open", "clean", "vulnerable", "not_applicable", "waived", "stalled"] },
+        "evidence": { "type": "string", "description": "The run and hypothesis, or the file and line, that closed it." },
+        "reason": { "type": "string" },
+        "by": { "enum": ["review", "attack", "person"] },
+        "rounds": { "type": "integer", "minimum": 0, "description": "How many attacks left it open." }
+      }
+    }
+  }
+}

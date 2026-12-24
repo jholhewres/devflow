@@ -159,6 +159,8 @@ stands. A change loosens its review when it:
 - moves `stages.attack.run` down `per-item` → `sensitive` → `release` →
   `off` (`release` sits below `sensitive` because only a person's call
   starts it), or switches `stages.attack.feedback`, `bypass` or `control` off;
+- lowers `review.coverage` or `stages.attack.coverage` (`enforce` → `shadow`
+  → `off`);
 - takes a line out of a reviewer's overlay (`reviewers/*.overlay.md`) or a
   rubric (`rubrics/*.json`), or removes the file;
 - takes a line out of the threat model's `Wanted` or `Validation` section,
@@ -186,6 +188,52 @@ or an attack without an item (a range, a pull request, a worktree, a
 surface) reads the person's own checkout, which the change it reads cannot
 edit, and is never held. At most 64 guarding files of 64 KB are compared on
 each side; the confirmation says how many were left out.
+
+## Coverage
+
+devflow counts the risky spots of a change and says which were looked at.
+Each is a **cell**: a surface, a class of hole and, for `authz`, `authn` and
+`mass-assignment`, one of the project's roles. Code seeds them, never a
+model:
+
+- each changed hunk with an added line that reaches a sink, asked for the
+  sink's class (a query for `sqli`, a command for `command-injection`, a path
+  for `traversal`, a URL for `ssrf`, a deserializer for `deserialization`,
+  markup for `xss` or `ssti`, a cipher or a credential for `crypto` or
+  `secrets`);
+- a work item that names an abuse case or lists a sensitive file, asked for
+  `authz` and `authn`;
+- each changed file the threat model names, by a `paths:` glob under
+  `Surfaces` or by its path under a heading that says boundary, asked for the
+  same two.
+
+The criteria and the repository's rules are not cells: the gate already
+proves each criterion.
+
+A cell is **mandatory** when its class can reach a severity in
+`review.block_on`. It closes only on something devflow checked:
+
+| State | What closes it |
+|---|---|
+| `vulnerable` | a confirmed hypothesis, or a finding that blocks and whose quote is at HEAD, on that surface and class |
+| `clean` | an exploit that ran green and names a control file at HEAD. A reader's citation never cleans an attack's cell whose class can reach `high` |
+| `not_applicable` | a reason of at least 20 characters |
+| `waived` | the person |
+| `open` | anything else |
+
+A cell asked of a role closes only on a hole or a control that names that
+role. A change with no such spot has no cell and says nothing.
+
+The cells are kept in the run's `coverage.json`
+(`flow/schemas/devflow-coverage.schema.json`), at most 60 mandatory and 200
+in all; the line says how many more there were. The review's comment and
+answer and the attack's report carry one line, `12 cells: 9 clean, 1
+vulnerable, 2 open`, and the attack's report names the mandatory ones still
+open. A later attack on the item counts how many attacks left each open.
+
+`review.coverage` and `stages.attack.coverage` are `shadow` unless set:
+reported, holding nothing, no model asked. `off` counts none. `enforce` is
+read and, for now, holds nothing more than `shadow` does.
 
 ## The attack stage
 

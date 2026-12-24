@@ -143,6 +143,9 @@ fn a_range_review_checks_quotes_confidence_and_cause_with_no_devflow_yaml() {
     assert_eq!(by_title("not in the file")["quote"]["result"], "not_found");
     assert_eq!(by_title("a guess")["confidence"], "low");
     assert_eq!(by_title("old")["change"], "pre_existing");
+    // A change that reaches no sink has nothing to cover, and says nothing.
+    assert!(done.get("coverage").is_none(), "{done}");
+    assert!(!Path::new(path).with_file_name("coverage.json").exists());
     assert!(!root.join(".devflow").exists(), "no devflow folder");
     assert_eq!(git(&root, &["status", "--porcelain"]), "");
 }

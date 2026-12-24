@@ -316,6 +316,37 @@ const COMMENTS: &[&str] = &["//", "#", "*", "/*", "--", "<!--"];
 /// looks like a `+++` header is a line, not a file. Removed and context
 /// lines, comment lines and lines of a prose file reach none.
 pub fn sink_in(diff: &str) -> Option<Sink> {
+    let mut first = None;
+    each_sink(diff, &mut |reached| {
+        first = Some(reached.sink);
+        false
+    });
+    first
+}
+
+/// One added line that reaches a sink, with its code and its hunk's lines
+/// on the new side.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reached {
+    pub sink: Sink,
+    pub code: String,
+    pub hunk: (u64, u64),
+}
+
+/// Every line the diff adds that reaches a sink, read as [`sink_in`] reads
+/// the first.
+pub fn sinks_in(diff: &str) -> Vec<Reached> {
+    let mut all = Vec::new();
+    each_sink(diff, &mut |reached| {
+        all.push(reached);
+        true
+    });
+    all
+}
+
+/// Each added line that reaches a sink handed to `take`, until it says to
+/// stop.
+fn each_sink(diff: &str, take: &mut dyn FnMut(Reached) -> bool) {
     let mut file: Option<String> = None;
     // Whether the file's lines shown so far bring in `process::Command`.
     let mut commands = false;
@@ -323,6 +354,7 @@ pub fn sink_in(diff: &str) -> Option<Sink> {
     let mut after_old = false;
     // The next new-side line, and what the open hunk has left of each side.
     let (mut at, mut old, mut new) = (0u64, 0u64, 0u64);
+    let mut hunk = (0u64, 0u64);
     for line in diff.lines() {
         if old > 0 || new > 0 {
             match line.chars().next() {
@@ -333,11 +365,18 @@ pub fn sink_in(diff: &str) -> Option<Sink> {
                             .or_else(|| (commands && runs_command(&line[1..])).then_some(COMMAND))
                     });
                     if let (Some(kind), Some(file)) = (kind, &file) {
-                        return Some(Sink {
-                            kind,
-                            file: file.clone(),
-                            line: at,
-                        });
+                        let reached = Reached {
+                            sink: Sink {
+                                kind,
+                                file: file.clone(),
+                                line: at,
+                            },
+                            code: line[1..].to_owned(),
+                            hunk,
+                        };
+                        if !take(reached) {
+                            return;
+                        }
                     }
                     (at, new) = (at + 1, new.saturating_sub(1));
                     continue;
@@ -361,10 +400,10 @@ pub fn sink_in(diff: &str) -> Option<Sink> {
             file = new_path(path);
         } else if let Some((start, from, to)) = crate::findings::new_side(line) {
             (at, old, new) = (start, from, to);
+            hunk = (start, start + to.saturating_sub(1));
         }
         after_old = line.starts_with("--- ");
     }
-    None
 }
 
 /// Whether a line's code brings in a process's `Command`

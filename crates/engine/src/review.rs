@@ -1287,6 +1287,8 @@ pub struct Done {
     pub retro: bool,
     /// The personas of the axes it is held to; all when empty.
     pub axes: Vec<String>,
+    /// The change's cells summed up ([`crate::coverage::summary`]).
+    pub coverage: Option<Value>,
 }
 
 impl Done {
@@ -2190,6 +2192,32 @@ fn with_carried(
     }
 }
 
+/// The change's cells as the merged findings leave them, kept in the run:
+/// seeded with its first answer, read back after. `None` when it has none,
+/// or with `coverage: off`.
+fn covered(given: &Given, path: &Path, merged: &[Value]) -> Result<Option<Value>, String> {
+    if given.config.review.covers() == crate::config::Coverage::Off {
+        return Ok(None);
+    }
+    let cells = match (crate::coverage::read(path), given.git) {
+        (Some(cells), _) => Some(cells),
+        (None, Some(git)) => Some(crate::coverage::of_change(
+            given.root,
+            given.config,
+            given.card.body,
+            git,
+        )?),
+        (None, None) => None,
+    };
+    let Some(mut cells) = cells.filter(|one| !one.cells.is_empty()) else {
+        return Ok(None);
+    };
+    let review = &given.config.review;
+    crate::coverage::reviewed(&mut cells, merged, &review.block_on, review.verify);
+    crate::coverage::write(path, &cells)?;
+    Ok(Some(crate::coverage::summary(&cells)))
+}
+
 /// Reviews the card, or adds the session's answers to its review, and
 /// keeps what came of it in the run's folder.
 pub fn reviewed(given: &Given) -> Result<Done, String> {
@@ -2290,6 +2318,7 @@ pub fn reviewed(given: &Given) -> Result<Done, String> {
         }
         write(&path, FINDINGS, &pretty(findings_json))?;
     }
+    let coverage = covered(given, &path, &merged)?;
     let done = Done {
         dialect: given.personas.dialect,
         card: given.card.id.to_owned(),
@@ -2311,6 +2340,7 @@ pub fn reviewed(given: &Given) -> Result<Done, String> {
         verify: given.config.review.verify,
         retro: record.retro,
         axes: record.axes,
+        coverage,
     };
     write(&path, RECORD, &pretty(&recorded(&done)))?;
     Ok(done)
@@ -2353,6 +2383,7 @@ fn verified(given: &Given, stamp: String, path: &Path, record: Record) -> Result
         ));
     }
     write(path, FINDINGS, &pretty(&kept))?;
+    let coverage = covered(given, path, &list)?;
     let said = &kept["consolidation"];
     let consolidate = |key: &str| {
         said[key]
@@ -2398,6 +2429,7 @@ fn verified(given: &Given, stamp: String, path: &Path, record: Record) -> Result
         verify: given.config.review.verify,
         retro: record.retro,
         axes: record.axes,
+        coverage,
     })
 }
 
@@ -2447,6 +2479,9 @@ pub fn recorded(done: &Done) -> Value {
     }
     if !done.axes.is_empty() {
         recorded["axes"] = json!(done.axes);
+    }
+    if let Some(coverage) = &done.coverage {
+        recorded["coverage"] = coverage.clone();
     }
     recorded
 }
@@ -2511,6 +2546,13 @@ pub fn comment(done: &Done, links: &[(String, String)]) -> String {
     }
     if let Some(scale) = &done.scale {
         text.push_str(&format!("\nScale: {}\n", scale.why));
+    }
+    if let Some(line) = done
+        .coverage
+        .as_ref()
+        .and_then(|coverage| coverage["line"].as_str())
+    {
+        text.push_str(&format!("\nCoverage: {line}\n"));
     }
     let consolidated = &done.consolidated;
     if consolidated.from > 0 {
@@ -2693,6 +2735,9 @@ pub fn summary(done: &Done) -> Value {
     }
     if let Some(scale) = &done.scale {
         answer["scale"] = json!(scale.why);
+    }
+    if let Some(coverage) = &done.coverage {
+        answer["coverage"] = coverage["line"].clone();
     }
     if let Some(repeats) = findings.and_then(|findings| findings.get("repeats")) {
         answer["repeats"] = repeats.clone();

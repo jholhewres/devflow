@@ -313,3 +313,21 @@ fn a_side_overlays_paths_from_another_commit_and_removes_paths() {
     );
     assert_eq!(side.commits(), [side.commit.as_str(), fix.as_str()]);
 }
+
+#[test]
+fn the_hints_arm_names_the_places_a_diff_reaches_and_only_then() {
+    let arm = vec![
+        ("devflow.yaml".to_owned(), "version: 1\n".to_owned()),
+        ("hints.md".to_owned(), "## Places\n".to_owned()),
+    ];
+    let diff = "--- a/src/db.py\n+++ b/src/db.py\n@@ -1,1 +1,2 @@\n def find(id):\n+    return cursor.execute(\"SELECT * FROM t WHERE id = \" + id)\n";
+    let files = super::hinted(&arm, "You review.\n", diff);
+    assert_eq!(files[0], arm[0]);
+    assert_eq!(files[1].0, "reviewers/devflow-all.md");
+    assert_eq!(
+        files[1].1,
+        "You review.\n\n## Places\n\n- `src/db.py`: query, line 2\n"
+    );
+    let plain = "--- a/a.py\n+++ b/a.py\n@@ -1,1 +1,2 @@\n a = 1\n+b = 2\n";
+    assert_eq!(super::hinted(&arm, "You review.\n", plain), arm[..1]);
+}

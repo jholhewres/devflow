@@ -1533,6 +1533,7 @@ pub fn json_of(report: &Value, known: &Known) -> Value {
         "run_again_capped": report["run_again_capped"].as_u64(),
         "feedback": feedback_shown(&report["feedback"]),
         "carried": carried(report, known),
+        "coverage": report["coverage"],
         "chains": chains(&shown),
         "no_record": no_record(&shown),
         "hypotheses": shown,
@@ -2095,6 +2096,13 @@ pub fn markdown(report: &Value, known: &Known) -> String {
         out.push_str(&format!(
             "**{said} {what}** (`env_error` at `block_on`, or a hole an earlier run confirmed): an attack that could not run is no evidence the hole is not there. Run them again with the command fixed, or in the session with `verified`. Below `block_on`, one is a warning to follow up.\n"
         ));
+    }
+    if let Some(line) = report["coverage"]["line"].as_str() {
+        out.push_str(&format!("Coverage: {line}.\n"));
+        let open = crate::coverage::open_said(&report["coverage"]);
+        if !open.is_empty() {
+            out.push_str(&format!("Not covered yet: {}.\n", open.join("; ")));
+        }
     }
     if let Some(path) = threat_path(report) {
         out.push_str(&format!(

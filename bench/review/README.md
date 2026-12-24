@@ -27,7 +27,9 @@ An **arm** is a way to run the review: `variants/<arm>/devflow.yaml`, and
 optional personas in `variants/<arm>/reviewers/<persona>.md`, as the
 person's own layer. The case's repository has no devflow.yaml: the review
 runs on its own, as a range, through `devflow mcp`. `--devflow` picks the
-binary, so `baseline` is the same arm run by devflow 0.8.0.
+binary, so `baseline` is the same arm run by devflow 0.8.0. An arm with a
+`hints.md` gives the one reviewer, after devflow's own persona, that text and
+the places the case's diff reaches a sink.
 
 ```sh
 cargo xtask review-bench --list                       # every case

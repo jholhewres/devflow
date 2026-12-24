@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 
 use crate::agents::Cli;
 use crate::config::{Agent, Attacker, Config, Lens, Severity};
+use crate::coverage::Coverage;
 use crate::dialect::Dialect;
 use crate::evidence::Card;
 use crate::findings;
@@ -278,6 +279,18 @@ pub fn threat_model_path(root: &Path) -> String {
 /// The most of a threat model read.
 const MOST_THREAT_MODEL: u64 = 64 * 1024;
 
+/// The project's threat model as it is in force: as its BASE has it when
+/// the change loosened it.
+pub(crate) fn threat_model_in(root: &Path, config: &Config) -> Result<Option<String>, String> {
+    review::guarded_text(
+        root,
+        &threat_model_path(root),
+        MOST_THREAT_MODEL,
+        "threat model",
+        &config.at_base,
+    )
+}
+
 /// A control's file as the diff names it, from the control as an attacker
 /// writes it: no quotes, no `./`, and nothing after the file (a `:line`, a
 /// symbol, an anchor, a word in brackets).
@@ -531,6 +544,10 @@ pub fn still_refuted_in(
             let mut carried = json!({ "title": text(one, "title"), "class": one["class"],
                 "file": one["file"], "line": one["line"], "control": control,
                 "reason": one["reason"], "refutation": "control", "run": run, "id": id });
+            // Shown by a run of its exploit, not by the attacker's reading.
+            if one["ran"]["result"] == "refuted" || one["shown_by"] == "run" {
+                carried["shown_by"] = json!("run");
+            }
             // Where it was read, so the next attack checks it there again.
             if read_at.is_object() {
                 carried["control_at"] = read_at.clone();
@@ -4704,6 +4721,40 @@ fn fed_back(
     Ok((counts, timing))
 }
 
+/// The cells of the attacked change, each with how many earlier attacks
+/// left it open; `None` with `coverage: off`.
+fn seeded_cells(given: &Given, lineage: &Runs) -> Result<Option<Coverage>, String> {
+    if given.config.stages.attack.covers() == crate::config::Coverage::Off {
+        return Ok(None);
+    }
+    let mut cells =
+        crate::coverage::of_change(given.root, given.config, given.card.body, given.git)?;
+    let earlier = lineage
+        .newest_with(given.card.id, REPORT)
+        .and_then(|(_, at)| crate::coverage::read(at.parent()?));
+    if let Some(earlier) = earlier {
+        crate::coverage::carried(&mut cells, &earlier);
+    }
+    Ok(Some(cells))
+}
+
+/// The cells as `report` leaves them, kept in its run and summed up in it.
+fn covered(folder: &Path, coverage: &mut Coverage, report: &mut Value) -> Result<(), String> {
+    crate::coverage::attacked(coverage, report);
+    crate::coverage::write(folder, coverage)?;
+    report["coverage"] = crate::coverage::summary(coverage);
+    Ok(())
+}
+
+/// [`covered`], for a run whose report the session's runs or a proof
+/// changed, when it kept its cells.
+fn covered_again(folder: &Path, report: &mut Value) -> Result<(), String> {
+    match crate::coverage::read(folder) {
+        Some(mut coverage) => covered(folder, &mut coverage, report),
+        None => Ok(()),
+    }
+}
+
 /// Runs the attacker on the item's change and keeps its report in a new run.
 pub fn attacked(given: &Given) -> Result<Done, String> {
     let began = std::time::Instant::now();
@@ -4733,13 +4784,8 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
         given.git.head,
     ));
     let threat_path = threat_model_path(given.root);
-    let threat_model = review::guarded_text(
-        given.root,
-        &threat_path,
-        MOST_THREAT_MODEL,
-        "threat model",
-        &given.config.at_base,
-    )?;
+    let threat_model = threat_model_in(given.root, given.config)?;
+    let mut coverage = seeded_cells(given, lineage)?;
     let regression =
         crate::payloads::regression_section(given.root, &given.config.stages.attack.regression)?;
     let scanner = scanner_findings(given.evidence);
@@ -4958,6 +5004,9 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
         },
     });
     settled(&mut report, &given.config.review.block_on);
+    if let Some(coverage) = coverage.as_mut().filter(|one| !one.cells.is_empty()) {
+        covered(&path, coverage, &mut report)?;
+    }
     write(&path, REPORT, &pretty(&report))?;
     crate::attack_metrics::record(ledger, given.card.id, &stamp, &report)?;
     Ok(Done {
@@ -4989,6 +5038,7 @@ pub fn verified_into(
         .ok_or_else(|| format!("{} has no {REPORT}", folder.display()))?;
     verified_in(&mut report, verified, Some(folder))?;
     settled(&mut report, &config.review.block_on);
+    covered_again(folder, &mut report)?;
     write(folder, REPORT, &pretty(&report))?;
     recorded_again(folder, &report, ledger);
     Ok(report)
@@ -5347,6 +5397,7 @@ fn proved(
         }
         settled(&mut report, &given.config.review.block_on);
     }
+    covered_again(given.folder, &mut report)?;
     write(given.folder, REPORT, &pretty(&report))?;
     recorded_again(given.folder, &report, ledger);
     Ok(report)

@@ -998,6 +998,32 @@ devflow 0.8.0. On the 44 dev cases, 0.8.0 found 15 of 20 and blocked 4 of 24
 clean changes; 0.9.0 finds 14 and blocks 2, with fewer tokens:
 [measurements](measurements/2026-12-review-bench.md).
 
+## What a change was looked at for: 0.10.0
+
+Phases 3 to 6 of [the proposal](proposals/review-attack-0.9.md), each
+landing on its own.
+
+**What a host sees change**
+
+- A review's answer and record, and an attack's report, gain `coverage`: how
+  many risky spots the change has and what became of each. In `shadow`, the
+  default, it holds nothing.
+- devflow.yaml gains `review.coverage`, `stages.attack.coverage` and
+  `security.actors`. `devflow config` now writes `stages.attack.control`
+  back, which it dropped.
+
+**Phase 3: coverage cells.** `coverage` seeds a cell per risky spot from the
+diff's sinks, the item's boundary and the threat model, and closes each only
+on what devflow checked ([security](security.md#coverage)). Tests: six
+integration tests in `crates/engine/tests` (among them
+`a_cell_is_clean_only_with_evidence_the_engine_checked`), one in
+`crates/mcp/tests` of a range with no devflow.yaml, and unit tests of
+`coverage`. What the proposal got wrong: `scale::sink_in` stops at the first
+sink, so each hunk needed a walker of its own; a work item keeps no
+`boundary` field once published, so its abuse criteria and sensitive files
+say it; and a hunk that moves changes its cell's id, so rounds are carried by
+file, class and role.
+
 ## Release
 
 `VERSION` is the one version. `cargo xtask version-sync` writes it into the

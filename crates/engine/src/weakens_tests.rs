@@ -186,6 +186,20 @@ fn the_attack_asked_less_often_weakens() {
 }
 
 #[test]
+fn a_coverage_lowered_weakens() {
+    use crate::config::Coverage;
+    let mut head = base();
+    head.review.coverage = Some(Coverage::Off);
+    assert_eq!(
+        said(&base(), &head),
+        ["review.coverage went from shadow to off"]
+    );
+    head.review.coverage = Some(Coverage::Enforce);
+    head.stages.attack.coverage = Some(Coverage::Shadow);
+    assert!(said(&base(), &head).is_empty());
+}
+
+#[test]
 fn feedback_bypass_or_control_switched_off_weakens() {
     let mut head = base();
     head.stages.attack.feedback = Some(Switch::Off);
