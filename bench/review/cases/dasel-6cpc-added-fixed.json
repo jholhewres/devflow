@@ -55,6 +55,15 @@
       ],
       "why": "a count of runes bounds an index of bytes, so a selector with a non-ASCII character is cut",
       "shown": "ran at this commit: `foo['é']` lost its closing bracket; upstream now indexes runes"
+    },
+    {
+      "file": "selector/lexer/tokenize.go",
+      "lines": [
+        228,
+        238
+      ],
+      "why": "each byte of a string literal becomes a rune of its own, so non-ASCII text is corrupted",
+      "shown": "ran at this commit: `foo[\"é\"]` gives the string `Ã©`; upstream now indexes runes"
     }
   ]
 }
