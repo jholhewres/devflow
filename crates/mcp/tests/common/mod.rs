@@ -29,6 +29,8 @@ impl Mcp {
     /// [`Mcp::start_with`], with variables of its own set.
     pub fn start_env(repo: &Path, home: &Path, bin: Option<&Path>, env: &[(&str, &str)]) -> Mcp {
         let mut command = Command::new(env!("CARGO_BIN_EXE_devflow"));
+        // The person's own Claude Code config is never read.
+        command.env_remove("CLAUDE_CONFIG_DIR");
         command.envs(env.iter().copied());
         if let Some(bin) = bin {
             let path = std::env::var_os("PATH").unwrap_or_default();
