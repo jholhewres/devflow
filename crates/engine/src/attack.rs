@@ -2026,6 +2026,9 @@ const LONGEST_CONTROL: usize = 300;
 /// Why a red exploit with no control confirms nothing.
 pub const NO_CONTROL: &str = "it names no control (`exploit.control.test`, a test in the same file that passes at HEAD), so red may be any failure: it confirms nothing while stages.attack.control is required";
 
+/// Why a control whose run skipped every test shows nothing.
+const NO_SUCH_CONTROL: &str = "no test in the exploit's file has the control's name";
+
 /// How a red exploit ends once its control ran beside it: confirmed only
 /// when the control, run after it, passed. A red control, or one that ran no
 /// test, leaves the hypothesis `tried`, `unproven: control`, and so does none
@@ -2310,15 +2313,19 @@ impl Exploits<'_> {
                     .as_str()
                     .map(str::to_owned);
                 let ended = control.as_deref().map(|control| {
+                    let (command, name) = crate::alone::of(self.command, control);
                     let ran = sandbox::run_saying(
                         sandbox,
                         &tree,
-                        self.command,
-                        (&exploit_at, control),
+                        &command,
+                        (&exploit_at, &name),
                         None,
                         self.limits,
                     );
-                    let ended = ended(&ran);
+                    let ended = match crate::alone::skipped_all(&command, &ran) {
+                        true => ("tried", "not_run", NO_SUCH_CONTROL.to_owned()),
+                        false => ended(&ran),
+                    };
                     control_ran = Some(json!({
                         "test": control, "result": ended.1, "reason": (given.redact)(&ended.2),
                         "exit": ran.exit, "duration_ms": ran.duration_ms,

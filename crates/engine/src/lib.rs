@@ -12,6 +12,7 @@
 pub mod adhoc;
 #[doc(hidden)]
 pub mod agents;
+mod alone;
 #[doc(hidden)]
 pub mod attack;
 #[doc(hidden)]

@@ -219,7 +219,10 @@ Each check is code, run on every review and attack; none asks a model.
 A red exploit run in the sandbox confirms only when, beside it in the same
 tree, its **control** passes: a test in the same file (`exploit.control.test`)
 on the same path with a benign input, or its rightful owner. The control runs
-only after a red exploit that failed as it said. A red control means the
+only after a red exploit that failed as it said, and by its name alone: under
+Jest, Vitest, pytest, PHPUnit or Pest, a `stages.attack.test` that takes the
+whole file is given the runner's own name filter for it. A command devflow has
+no filter for should pick `$DEVFLOW_EXPLOIT_TEST` itself. A red control means the
 exploit fails for any input: the hypothesis stays `tried`, `unproven:
 control`, and holds nothing. So does an exploit that names no control, but for a
 hole an earlier attack confirmed, which still stands until its fix shuts it.
