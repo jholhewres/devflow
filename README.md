@@ -166,9 +166,9 @@ cache, outside the repository; the command prints where. `devflow status
 `--range` and `--surface` also write `devflow-attack.sarif` and
 `devflow-attack.junit.xml` in the current folder. They exit 1 on a confirmed
 exploit in `block_on`, or on one that severe whose environment or build
-failed, and 2 when the attack itself could not run. With no working sandbox or test command, these commands do not run the
-exploits: that is a warning, not a failure.
-[GitHub Actions and Jenkins examples](docs/security.md#in-ci).
+failed, and 2 when the attack itself could not run. With no working sandbox
+or test command, these commands do not run the exploits: that is a warning,
+not a failure. [GitHub Actions and Jenkins examples](docs/security.md#in-ci).
 
 ### What it never does, and its limits
 
