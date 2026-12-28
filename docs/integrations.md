@@ -11,7 +11,7 @@ rewritten: you are told what to add instead.
 |---|---|---|
 | Claude Code | `claude plugin marketplace add jholhewres/devflow`, `claude plugin install devflow@devflow`, `claude mcp add --scope user devflow -- devflow mcp` | the MCP server, in every session ([below](#claude-code-and-another-plugin-named-devflow)); a skill per stage (`/devflow:briefing` … `/devflow:completion`, `/devflow:setup`); the commands `/devflow:status`, `/devflow:items`, `/devflow:next`, `/devflow:gate`, `/devflow:pr`; the reviewer personas as subagents; the Stop, SubagentStop and SessionStart hooks |
 | Codex | `codex mcp add devflow -- devflow mcp`, `tool_timeout_sec = 3600` under `[mcp_servers.devflow]` in `~/.codex/config.toml`, the Stop hook in `~/.codex/hooks.json`; in a project devflow is set up in, devflow's section of its `AGENTS.md` | the MCP server, its calls given an hour; the gate at a turn's end, once you trust the hook in Codex's `/hooks` ([below](#codex)); `AGENTS.md` |
-| Gemini CLI | `gemini extensions install https://github.com/jholhewres/devflow` | the MCP server and `GEMINI.md` |
+| Gemini CLI | `gemini extensions install https://github.com/jholhewres/devflow` | the MCP server, a skill per stage and `GEMINI.md` |
 | Cursor | `~/.cursor/mcp.json`, `mcpServers.devflow`; the stop hook in `~/.cursor/hooks.json`; in a project devflow is set up in, `.cursor/rules/devflow.mdc` | the MCP server; the gate at a turn's end ([below](#cursor)); the rule |
 | OpenCode | `~/.config/opencode/opencode.json`, `mcp.devflow` | the MCP server |
 | VS Code (Copilot) | the user's `mcp.json`, `servers.devflow` | the MCP server |

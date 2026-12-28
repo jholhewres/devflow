@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 448" width="880" height="448" role="img" aria-labelledby="t d">
+  <title id="t">Review Attack, on its own</title>
+  <desc id="d">The code goes in: an item's change, a range of commits or files as they are. The attacker only reads: it writes hypotheses, each with an exploit test and a control, a harmless test on the same path. The tests run in a sandbox with no network. The attacker sees the results and gets one second turn. Two ways out. Confirmed: the exploit test fails as it said and its control passes; in a work item, one severe enough holds the work until the fix is proven, the exploit red before it and green after it, and the attacker then gets a turn to get past the fix: if it does, back to the fix; if the fix holds, the item is released. Not confirmed: it is reported, with why, to read or follow up.</desc>
+  <style>
+    :root { --bg: #faf7f2; --ink: #1f1f1f; --muted: #625d56; --box: #ffffff; --soft: #ece7df; --edge: #1f1f1f; --hot: #f26f31; --hot-text: #b5430c; --tint: #fdeadf; --on: #1f1f1f; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #161b22; --ink: #f0f0f0; --muted: #a9afb7; --box: #1f262f; --soft: #2b333d; --edge: #c9ced6; --hot: #f26f31; --hot-text: #ff9a68; --tint: #3a2419; --on: #1f1f1f; } }
+    text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--ink); }
+    .n { font-size: 13px; font-weight: 700; fill: var(--hot-text); letter-spacing: .06em; } .h { font-size: 18px; font-weight: 700; }
+    .t { font-size: 15px; fill: var(--muted); } .y { font-size: 14px; font-weight: 700; fill: var(--hot-text); } .b { font-size: 15px; font-weight: 600; } .on { fill: var(--on); }
+    .bg { fill: var(--bg); } .box { fill: var(--box); stroke: var(--edge); stroke-width: 2.5; } .hot { fill: var(--tint); stroke: var(--hot); stroke-width: 3; }
+    .soft { fill: var(--soft); stroke: var(--edge); stroke-width: 2.5; } .fill { fill: var(--hot); stroke: var(--edge); stroke-width: 2.5; stroke-linejoin: round; }
+    .l { fill: none; stroke: var(--edge); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; } .o { fill: none; stroke: var(--hot); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+    .ah { fill: var(--edge); } .oh { fill: var(--hot); } .dash { stroke-dasharray: 2 7; } .onl { stroke: var(--on); } .c { text-anchor: middle; }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 10 5 0 10z" class="ah"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 10 5 0 10z" class="oh"/></marker>
+  </defs>
+  <rect class="bg" x="0" y="0" width="880" height="448" rx="18"/>
+  <text class="n" x="24" y="40">1</text>
+  <text class="h" x="40" y="41">code</text>
+  <rect class="box" x="48" y="78" width="62" height="78" rx="7"/>
+  <path class="l" d="M61 96h36"/>
+  <path class="l" d="M61 110h28"/>
+  <path class="l" d="M61 124h36"/>
+  <path class="l" d="M61 138h22"/>
+  <rect class="box" x="38" y="88" width="62" height="78" rx="7"/>
+  <path class="l" d="M51 106h36"/>
+  <path class="l" d="M51 120h28"/>
+  <path class="l" d="M51 134h36"/>
+  <path class="l" d="M51 148h22"/>
+  <rect class="box" x="28" y="98" width="62" height="78" rx="7"/>
+  <path class="l" d="M41 116h36"/>
+  <path class="l" d="M41 130h28"/>
+  <path class="l" d="M41 144h36"/>
+  <path class="l" d="M41 158h22"/>
+  <text class="t" x="24" y="214">a work item,</text>
+  <text class="t" x="24" y="234">a range or</text>
+  <text class="t" x="24" y="254">files as they are</text>
+  <path class="l" d="M124 140h26" marker-end="url(#a)"/>
+  <rect class="box" x="160" y="62" width="196" height="200" rx="12"/>
+  <text class="n" x="178" y="92">2</text>
+  <text class="h" x="194" y="93">attacker</text>
+  <text class="t" x="178" y="116">reads, runs nothing</text>
+  <text class="b" x="178" y="150">hypotheses</text>
+  <text class="t" x="178" y="172">each one with</text>
+  <text class="b" x="178" y="202">an exploit test</text>
+  <text class="t" x="178" y="224">and a control, a</text>
+  <text class="t" x="178" y="244">harmless twin test</text>
+  <path class="l" d="M362 176h26" marker-end="url(#a)"/>
+  <text class="n" x="494" y="46">3</text>
+  <text class="h" x="510" y="47">sandbox</text>
+  <g transform="translate(394 62) scale(1.0)">
+  <path class="soft" d="M14 150V72A60 60 0 0 1 74 12h52a60 60 0 0 1 60 60v78z"/>
+  <path class="l" d="M30 66a42 42 0 0 1 30-36"/>
+  <rect class="fill" x="32" y="132" width="46" height="18" rx="5"/>
+  <rect class="fill" x="48" y="88" width="14" height="44" rx="3"/>
+  <rect class="fill" x="40" y="74" width="32" height="30" rx="5"/>
+  <path class="l" d="M72 89 112 68M72 89h40M72 89l40 21"/>
+  <rect class="box" x="112" y="50" width="62" height="78" rx="7"/>
+  <path class="l" d="M125 68h36"/>
+  <path class="l" d="M125 82h28"/>
+  <path class="l" d="M125 96h36"/>
+  <path class="l" d="M125 110h22"/>
+  <circle class="fill" cx="112" cy="68" r="5"/>
+  <circle class="fill" cx="112" cy="89" r="5"/>
+  <circle class="fill" cx="112" cy="110" r="5"/>
+  <path class="l" d="M143 128v22"/>
+  <rect class="soft" x="2" y="150" width="196" height="18" rx="7"/>
+  </g>
+  <g transform="translate(400 244) scale(0.8)">
+  <path class="l" d="M0 13h16M28 7h9M28 19h9M76 13h16"/>
+  <path class="soft" d="M28 1v24h-4a12 12 0 0 1 0-24z"/>
+  <path class="soft" d="M60 1h4a12 12 0 0 1 0 24h-4z"/>
+  </g>
+  <text class="b" x="484" y="259">no network</text>
+  <path class="l" d="M470 60V30a10 10 0 0 0-10-10H268a10 10 0 0 0-10 10v24" marker-end="url(#a)"/>
+  <text class="y" x="288" y="44">one second turn</text>
+  <path class="o" d="M598 160h14a10 10 0 0 0 10-10v-36a10 10 0 0 1 10-10h8" marker-end="url(#b)"/>
+  <path class="l" d="M598 160h14a10 10 0 0 1 10 10v56a10 10 0 0 0 10 10h8" marker-end="url(#a)"/>
+  <rect class="hot" x="648" y="40" width="208" height="132" rx="12"/>
+  <text class="n" x="664" y="68">4</text>
+  <text class="h" x="680" y="69">confirmed</text>
+  <text class="t" x="664" y="94">exploit red, control</text>
+  <text class="t" x="664" y="114">green. If severe, it</text>
+  <text class="b" x="664" y="138">holds the work item</text>
+  <text class="t" x="664" y="158">until its fix is proven</text>
+  <rect class="box" x="648" y="192" width="208" height="88" rx="12"/>
+  <text class="h" x="664" y="220">not confirmed</text>
+  <text class="t" x="664" y="244">reported, with why,</text>
+  <text class="t" x="664" y="264">to read or follow up</text>
+  <path class="o" d="M856 106h4a10 10 0 0 1 10 10v216a10 10 0 0 1-10 10h-28" marker-end="url(#b)"/>
+  <rect class="box" x="648" y="304" width="178" height="76" rx="12"/>
+  <text class="n" x="664" y="332">5</text>
+  <text class="h" x="680" y="333">fix</text>
+  <text class="t" x="664" y="360">you or your agent</text>
+  <path class="o" d="M642 342h-24" marker-end="url(#b)"/>
+  <rect class="box" x="386" y="304" width="226" height="76" rx="12"/>
+  <text class="n" x="402" y="332">6</text>
+  <text class="h" x="418" y="333">prove</text>
+  <text class="t" x="402" y="360">red before, green after</text>
+  <path class="o" d="M380 342h-24" marker-end="url(#b)"/>
+  <rect class="hot" x="160" y="304" width="190" height="76" rx="12"/>
+  <text class="n" x="176" y="332">7</text>
+  <text class="h" x="192" y="333">attack the fix</text>
+  <text class="t" x="176" y="360">a turn to get past it</text>
+  <path class="l" d="M154 342h-14" marker-end="url(#a)"/>
+  <rect class="box" x="24" y="304" width="110" height="76" rx="12"/>
+  <text class="h" x="40" y="333">released</text>
+  <text class="t" x="40" y="360">fix held</text>
+  <path class="o" d="M255 386v30a10 10 0 0 0 10 10H727a10 10 0 0 0 10-10v-26" marker-end="url(#b)"/>
+  <text class="y" x="400" y="416">got past the fix: back to 5</text>
+</svg>

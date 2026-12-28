@@ -125,7 +125,7 @@ Worth knowing before you run it, and worth keeping in mind when reviewing:
 - It **keeps exploits out of the repository**: an attack's exploit code
   stays in its run, beside the item's runs, and a range's in a vault in
   devflow's cache, refused when it would resolve inside the checkout.
-  `devflow attack promote` copies one in only when the person asks.
+  `devflow attack --promote` copies one in only when the person asks.
 
 ## Scope
 
