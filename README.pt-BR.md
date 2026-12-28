@@ -91,7 +91,7 @@ O ataque vem depois da revisão. `stages.attack.run` decide quando:
 
 | `run` | Ataca |
 |---|---|
-| `sensitive` | uma mudança grande, que toca um caminho sensível ou chega a uma chamada de risco (um comando, uma query, um caminho de arquivo). É o que o setup escreve num projeto novo |
+| `sensitive` | uma mudança que é grande, que toca um caminho sensível ou que chega a uma chamada de risco (um comando, uma query, um caminho de arquivo). É o que o setup escreve num projeto novo |
 | `per-item` | todo item, e de novo a cada mudança |
 | `release` | só quando você pede |
 | `off` | nunca |
@@ -170,13 +170,15 @@ devflow ligado.
 `devflow-attack.junit.xml` na pasta atual. Saem com 1 se há um exploit
 confirmado em `block_on`, ou um dessa gravidade cujo ambiente ou build
 falhou, e com 2 se o próprio ataque não conseguiu rodar. Sem um sandbox ou
-comando de teste que funcione, os exploits não rodam: isso é um aviso, não
-uma falha. [Exemplos para GitHub Actions e Jenkins](docs/security.md#in-ci).
+comando de teste que funcione, esses comandos não rodam os exploits: isso é
+um aviso, não uma falha. [Exemplos para GitHub Actions e Jenkins](docs/security.md#in-ci).
 
 ### O que ele nunca faz, e os limites
 
 - Não ataca hosts de terceiros, não publica o que achou e não contorna a
   recusa de um modelo.
+- Num repositório público, tome cuidado: o arquivo do work item lista o que o
+  ataque achou, e o log do CI mostra onde está cada brecha grave confirmada.
 - Não acha tudo. Nenhum achado não quer dizer nenhuma brecha.
 - O atacante é um modelo que você escolhe: o código que ele lê vai para o
   provedor desse modelo.

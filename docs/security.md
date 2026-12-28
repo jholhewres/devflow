@@ -1119,9 +1119,9 @@ pipeline runs it, with the stage's settings:
   the project's vault, outside the checkout.
 - It exits 0 when nothing confirmed is in `review.block_on`, 1 when a
   confirmed exploit is, or one that severe could not run for its environment
-  or build, and 2 when the attack could not run: devflow off in
-  the project, its attack stage off (as in a devflow.yaml that names none),
-  no attacker answering.
+  or build, and 2 when the attack could not run: a devflow.yaml that does
+  not read, devflow on with its attack stage off (as in a devflow.yaml that
+  names none), or no attacker answering.
 - A hypothesis no sandbox ran proves nothing either way. Each is warned of
   on stderr (and as a `::warning` on GitHub Actions), with why and the step
   that fits it, and is a skipped case
