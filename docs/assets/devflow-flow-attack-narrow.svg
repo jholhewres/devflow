@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 1052" width="420" height="1052" role="img" aria-labelledby="t d">
+  <title id="t">The devflow flow</title>
+  <desc id="d">Seven stages. Briefing writes the brief, and you approve it; context gathers the glossary, the decisions and what exists; plan makes work items with acceptance criteria, and you approve them; execution builds them test first and runs the checks as evidence; review has headless reviewers report findings by severity; attack, when it is due, tries to exploit the change with tests run in a sandbox with no network; completion is the gate. Done only when checks are green after the last change, every criterion is proven, nothing blocks in review and no confirmed exploit is open.</desc>
+  <style>
+    :root { --bg: #faf7f2; --ink: #1f1f1f; --muted: #625d56; --box: #ffffff; --soft: #ece7df; --edge: #1f1f1f; --hot: #f26f31; --hot-text: #b5430c; --tint: #fdeadf; --on: #1f1f1f; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #161b22; --ink: #f0f0f0; --muted: #a9afb7; --box: #1f262f; --soft: #2b333d; --edge: #c9ced6; --hot: #f26f31; --hot-text: #ff9a68; --tint: #3a2419; --on: #1f1f1f; } }
+    text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--ink); }
+    .n { font-size: 13px; font-weight: 700; fill: var(--hot-text); letter-spacing: .06em; } .h { font-size: 18px; font-weight: 700; }
+    .t { font-size: 15px; fill: var(--muted); } .y { font-size: 14px; font-weight: 700; fill: var(--hot-text); } .b { font-size: 15px; font-weight: 600; } .on { fill: var(--on); }
+    .bg { fill: var(--bg); } .box { fill: var(--box); stroke: var(--edge); stroke-width: 2.5; } .hot { fill: var(--tint); stroke: var(--hot); stroke-width: 3; }
+    .soft { fill: var(--soft); stroke: var(--edge); stroke-width: 2.5; } .fill { fill: var(--hot); stroke: var(--edge); stroke-width: 2.5; stroke-linejoin: round; }
+    .l { fill: none; stroke: var(--edge); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; } .o { fill: none; stroke: var(--hot); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+    .ah { fill: var(--edge); } .oh { fill: var(--hot); } .dash { stroke-dasharray: 2 7; } .onl { stroke: var(--on); } .c { text-anchor: middle; }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 10 5 0 10z" class="ah"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 10 5 0 10z" class="oh"/></marker>
+  </defs>
+  <rect class="bg" x="0" y="0" width="420" height="1052" rx="18"/>
+  <rect class="box" x="20" y="20" width="380" height="66" rx="12"/>
+  <text class="n" x="38" y="48">01</text>
+  <text class="h" x="68" y="49">briefing</text>
+  <text class="t" x="38" y="71">the brief: goal, success, scope</text>
+  <path class="o" d="M210 90v20" marker-end="url(#b)"/>
+  <text class="y" x="226" y="106">your yes</text>
+  <rect class="box" x="20" y="116" width="380" height="66" rx="12"/>
+  <text class="n" x="38" y="144">02</text>
+  <text class="h" x="68" y="145">context</text>
+  <text class="t" x="38" y="167">glossary, ADRs, what exists</text>
+  <path class="l" d="M210 186v20" marker-end="url(#a)"/>
+  <rect class="box" x="20" y="212" width="380" height="66" rx="12"/>
+  <text class="n" x="38" y="240">03</text>
+  <text class="h" x="68" y="241">plan</text>
+  <text class="t" x="38" y="263">work items with acceptance criteria</text>
+  <path class="o" d="M210 282v20" marker-end="url(#b)"/>
+  <text class="y" x="226" y="298">your yes</text>
+  <rect class="box" x="20" y="308" width="380" height="66" rx="12"/>
+  <text class="n" x="38" y="336">04</text>
+  <text class="h" x="68" y="337">execution</text>
+  <text class="t" x="38" y="359">tests first; checks run as evidence</text>
+  <path class="l" d="M210 378v20" marker-end="url(#a)"/>
+  <rect class="box" x="20" y="404" width="380" height="66" rx="12"/>
+  <text class="n" x="38" y="432">05</text>
+  <text class="h" x="68" y="433">review</text>
+  <text class="t" x="38" y="455">headless reviewers, findings by severity</text>
+  <path class="l" d="M210 474v20" marker-end="url(#a)"/>
+  <rect class="hot" x="20" y="500" width="380" height="176" rx="12"/>
+  <text class="n" x="38" y="530">06</text>
+  <text class="h" x="68" y="531">attack</text>
+  <text class="y" x="132" y="531">when due</text>
+  <text class="t" x="38" y="566">tries to exploit</text>
+  <text class="t" x="38" y="588">the change with</text>
+  <text class="t" x="38" y="610">tests in a sandbox,</text>
+  <text class="t" x="38" y="632">no network</text>
+  <g transform="translate(204 516) scale(0.9)">
+  <path class="soft" d="M14 150V72A60 60 0 0 1 74 12h52a60 60 0 0 1 60 60v78z"/>
+  <path class="l" d="M30 66a42 42 0 0 1 30-36"/>
+  <rect class="fill" x="32" y="132" width="46" height="18" rx="5"/>
+  <rect class="fill" x="48" y="88" width="14" height="44" rx="3"/>
+  <rect class="fill" x="40" y="74" width="32" height="30" rx="5"/>
+  <path class="l" d="M72 89 112 68M72 89h40M72 89l40 21"/>
+  <rect class="box" x="112" y="50" width="62" height="78" rx="7"/>
+  <path class="l" d="M125 68h36"/>
+  <path class="l" d="M125 82h28"/>
+  <path class="l" d="M125 96h36"/>
+  <path class="l" d="M125 110h22"/>
+  <circle class="fill" cx="112" cy="68" r="5"/>
+  <circle class="fill" cx="112" cy="89" r="5"/>
+  <circle class="fill" cx="112" cy="110" r="5"/>
+  <path class="l" d="M143 128v22"/>
+  <rect class="soft" x="2" y="150" width="196" height="18" rx="7"/>
+  </g>
+  <path class="l" d="M210 680v20" marker-end="url(#a)"/>
+  <rect class="box" x="20" y="706" width="380" height="66" rx="12"/>
+  <text class="n" x="38" y="734">07</text>
+  <text class="h" x="68" y="735">completion</text>
+  <text class="t" x="38" y="757">the gate reads the evidence</text>
+  <path class="o" d="M210 776v20" marker-end="url(#b)"/>
+  <rect class="box" x="20" y="802" width="380" height="230" rx="16"/>
+  <g transform="translate(50 836) scale(1)">
+  <circle r="11" class="o"/>
+  <path class="o" d="M-5 0l3.5 4L5-4"/>
+  </g>
+  <text class="b" x="74" y="841">checks green after the last change</text>
+  <g transform="translate(50 870) scale(1)">
+  <circle r="11" class="o"/>
+  <path class="o" d="M-5 0l3.5 4L5-4"/>
+  </g>
+  <text class="b" x="74" y="875">every criterion proven</text>
+  <g transform="translate(50 904) scale(1)">
+  <circle r="11" class="o"/>
+  <path class="o" d="M-5 0l3.5 4L5-4"/>
+  </g>
+  <text class="b" x="74" y="909">nothing blocking in review</text>
+  <g transform="translate(50 938) scale(1)">
+  <circle r="11" class="o"/>
+  <path class="o" d="M-5 0l3.5 4L5-4"/>
+  </g>
+  <text class="b" x="74" y="943">no confirmed exploit open</text>
+  <rect class="fill" x="139" y="966" width="142" height="48" rx="24"/>
+  <path class="l onl" d="M171 990l7 8 13-15"/>
+  <text class="h on" x="203" y="996">done</text>
+</svg>
