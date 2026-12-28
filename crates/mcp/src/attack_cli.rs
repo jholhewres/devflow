@@ -262,6 +262,7 @@ pub fn attacking(
     base: Option<&str>,
     prove: Option<&str>,
     flow: Option<&str>,
+    whole: bool,
 ) -> ExitCode {
     let server = server::Server::new(root);
     let mut asked = serde_json::json!({ "item": item });
@@ -270,6 +271,9 @@ pub fn attacking(
     }
     if let Some(base) = base {
         asked["base"] = serde_json::json!(base);
+    }
+    if whole {
+        asked["whole"] = serde_json::json!(true);
     }
     if let Some(run) = prove {
         asked["run"] = serde_json::json!(run);

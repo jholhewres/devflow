@@ -129,6 +129,11 @@ fn kept(item: &Item) -> Vec<Kept> {
 
 /// The newest attack of the item, where it is kept.
 pub fn newest(runs: &Runs, lineage: Option<&Runs>, card: &str) -> Option<(String, Value)> {
+    all(runs, lineage, card).pop()
+}
+
+/// The item's attacks, where each is kept, oldest first.
+pub fn all(runs: &Runs, lineage: Option<&Runs>, card: &str) -> Vec<(String, Value)> {
     let item = Item {
         root: &runs.checkout,
         runs,
@@ -137,7 +142,10 @@ pub fn newest(runs: &Runs, lineage: Option<&Runs>, card: &str) -> Option<(String
         base: "",
         head: "",
     };
-    kept(&item).pop().map(|one| (one.run, one.report))
+    kept(&item)
+        .into_iter()
+        .map(|one| (one.run, one.report))
+        .collect()
 }
 
 /// The attacks that reach back to where the item began, oldest first.

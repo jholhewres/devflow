@@ -124,6 +124,7 @@ fn attacked(root: &std::path::Path) -> (attack::Done, Config) {
         stack: None,
         ledger: None,
         lineage: None,
+        narrow: None,
     })
     .expect("attacked");
     (done, config)

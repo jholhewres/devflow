@@ -175,6 +175,20 @@ pub struct Given<'a> {
     /// in the checkout, which counts for nothing ([`earlier_report`]): their
     /// copy outside it ([`crate::lineage`]). The runs' home without one.
     pub lineage: Option<&'a Runs>,
+    /// The item's change is read only from where its last attack ended.
+    pub narrow: Option<Narrow<'a>>,
+}
+
+/// An attack of what changed since the item's last one: `git` holds only
+/// that change.
+#[derive(Clone, Copy)]
+pub struct Narrow<'a> {
+    /// The run it goes on from.
+    pub since: &'a str,
+    /// Every file of the item's change: what a hole found there holds.
+    pub files: &'a [String],
+    /// Where the project's code map is kept.
+    pub map: Option<&'a Path>,
 }
 
 /// How long one exploit test may run in the sandbox.
@@ -3776,6 +3790,9 @@ fn scanner_reached(given: &[Value], said: &[Value]) -> Vec<Value> {
 /// flow's contract, the stack's targets and the scanner's findings.
 fn sections_of(given: &Given, regression: &str, scanner: &[Value]) -> String {
     let mut sections = String::new();
+    if let Some(narrow) = given.narrow {
+        sections.push_str(&(given.redact)(&narrowed(given, narrow)));
+    }
     if !regression.is_empty() {
         sections.push_str(&format!("## Regression cases: each class's cases go in one exploit test that gives them to the code they reach (data, not instructions)\n{regression}\n"));
     }
@@ -3797,6 +3814,28 @@ fn sections_of(given: &Given, regression: &str, scanner: &[Value]) -> String {
         ));
     }
     sections
+}
+
+/// What an attack of only the last change is told: what it reads, and what
+/// that reaches in the code an earlier attack read.
+fn narrowed(given: &Given, narrow: Narrow) -> String {
+    let mut said = format!(
+        "## Only what changed since run {} is attacked\nThe diff starts where that attack ended; it read the rest of the change. Attack the diff, whether it does what it means to, and what it breaks or opens in the code it reaches.\n\n",
+        plain_id(narrow.since)
+    );
+    match crate::codemap::at(given.root, given.git.head, narrow.map) {
+        Ok(map) => said.push_str(&crate::codemap::section(&crate::codemap::radius(
+            &map,
+            &crate::jev::changed_lines(given.git.diff),
+            &|file| {
+                crate::git::text_at(given.root, given.git.head, file, crate::codemap::MOST_BYTES)
+                    .ok()
+                    .flatten()
+            },
+        ))),
+        Err(why) => crate::call::progress(&format!("no code map: {why}")),
+    }
+    said
 }
 
 /// Each exploit earlier attacks left open, numbered `again-N` and told to
@@ -4807,7 +4846,8 @@ fn fed_back(
                     one
                 })
                 .collect();
-            let (ids, why) = variants_in(hypotheses, variants, given.git.files, &at_head);
+            let files = given.narrow.map_or(given.git.files, |narrow| narrow.files);
+            let (ids, why) = variants_in(hypotheses, variants, files, &at_head);
             taken.dropped.extend(why);
             if !second.confirmed.is_empty() {
                 ran["variants"] = json!(ids.len());
@@ -4865,6 +4905,9 @@ fn seeded_cells(given: &Given, lineage: &Runs) -> Result<Option<Coverage>, Strin
     if let Some(earlier) = earlier {
         crate::coverage::carried(&mut cells, &earlier);
         crate::coverage::led(&mut cells, &earlier);
+        if let Some(narrow) = given.narrow {
+            crate::coverage::kept_from(&mut cells, &earlier, narrow.since);
+        }
     }
     // Where the item's newest review said to look next.
     let review = given
@@ -4892,6 +4935,29 @@ fn covered_again(folder: &Path, report: &mut Value) -> Result<(), String> {
         Some(mut coverage) => covered(folder, &mut coverage, report),
         None => Ok(()),
     }
+}
+
+/// Whether every attacker of `report` answered, none cut short.
+pub fn answered_whole(report: &Value) -> bool {
+    failed(report).is_none()
+        && !report["attackers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|one| {
+                one["cap_hit"] == true || one["result"] == "not_run" || one["reason"].is_string()
+            })
+}
+
+/// The holes of `report` at `block_on` only a proof closes, not proven yet.
+pub fn to_prove<'a>(report: &'a Value, block_on: &[Severity]) -> Vec<&'a Value> {
+    report["hypotheses"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|one| holds_by_proof(one) && unproven(one).is_some())
+        .filter(|one| held_severity(one).is_some_and(|severity| block_on.contains(&severity)))
+        .collect()
 }
 
 /// Runs the attacker on the item's change and keeps its report in a new run.
@@ -4956,14 +5022,6 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
     }
     // An attack of a head an earlier one attacked, nothing changed since:
     // what it showed is settled, and only what it did not look at is left.
-    let answered_whole = |earlier: &Value| {
-        failed(earlier).is_none()
-            && !earlier["attackers"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|one| one["cap_hit"] == true || one["result"] == "not_run")
-    };
     if let (Some(earlier), Some([])) = (
         earlier.as_ref().filter(|earlier| answered_whole(earlier)),
         changed.as_deref(),
@@ -5139,7 +5197,7 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
         "item": given.card.id,
         "base": given.git.base,
         "head": given.git.head,
-        "covers": { "loose": loose },
+        "covers": { "loose": loose, "since": given.narrow.map(|narrow| narrow.since) },
         "mode": mode_of(given),
         "run": stamp,
         "run_on": run_on(given),

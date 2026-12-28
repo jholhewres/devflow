@@ -183,6 +183,7 @@ impl World {
             stack: None,
             ledger: None,
             lineage: None,
+            narrow: None,
         })
         .expect("attacked");
         done.report

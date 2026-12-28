@@ -119,6 +119,7 @@ pub fn answered(answer: Value, yaml: &str) -> Value {
         stack: None,
         ledger: None,
         lineage: None,
+        narrow: None,
     })
     .expect("attacked")
     .report

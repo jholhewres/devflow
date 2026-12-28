@@ -2619,6 +2619,7 @@ fn fed_back_with(hypotheses: &mut Vec<Value>, second: Option<&str>, yaml: &str) 
         stack: None,
         ledger: None,
         lineage: None,
+        narrow: None,
     };
     let declared = attackers_of(&config);
     let who = who_of(&declared[0]);
@@ -4252,6 +4253,7 @@ fn hypotheses_with(
         stack: None,
         ledger: None,
         lineage: None,
+        narrow: None,
     };
     hypotheses_of(&given, found, refuted, &[], again)
 }
@@ -4780,6 +4782,7 @@ fn a_run_that_could_not_start_keeps_dockers_line_redacted_and_plain() {
         stack: None,
         ledger: None,
         lineage: None,
+        narrow: None,
     };
     let found = sandbox::Sandbox {
         kind: sandbox::Kind::Docker,

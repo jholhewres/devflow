@@ -235,6 +235,7 @@ fn attacked(turns: &[Turn], yaml: &str) -> Attacked {
         stack: None,
         ledger: None,
         lineage: None,
+        narrow: None,
     })
     .expect("attacked");
     let calls: Vec<String> = std::fs::read_to_string(bin.join("calls"))

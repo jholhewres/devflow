@@ -216,6 +216,7 @@ impl Project {
             stack: None,
             ledger: None,
             lineage: None,
+            narrow: None,
         })
         .expect("attacked");
         let prompt = std::fs::read_to_string(bin.join("prompt.txt")).expect("prompt");

@@ -158,6 +158,10 @@ enum Command {
         /// Where the diff starts, when not where the item started.
         #[arg(long)]
         base: Option<String>,
+        /// Attack all of the item's change again, not only what changed since
+        /// its last attack.
+        #[arg(long, conflicts_with_all = ["base", "prove", "report", "promote", "range", "surface"])]
+        whole: bool,
         /// Prove the confirmed exploits of this attack run: red at the
         /// commit each was confirmed on, green at HEAD.
         #[arg(long, value_name = "RUN")]
@@ -380,6 +384,7 @@ fn main() -> ExitCode {
             base,
             prove,
             flow,
+            whole,
             ..
         } => attack_cli::attacking(
             &root,
@@ -387,6 +392,7 @@ fn main() -> ExitCode {
             base.as_deref(),
             prove.as_deref(),
             flow.as_deref(),
+            whole,
         ),
         Command::Setup(how) => setup_cli::run(&root, &how),
         Command::Doctor { attack } => doctor::run(&root, attack),

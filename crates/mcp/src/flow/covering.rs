@@ -22,14 +22,9 @@ pub struct Standing {
 }
 
 impl Standing {
-    pub fn covered(&self) -> &Covered {
-        &self.left.covered
-    }
-
-    /// Whether every file is as an attack read it.
-    pub fn read_whole(&self) -> bool {
-        let covered = self.covered();
-        covered.last.is_some() && covered.files.is_empty()
+    /// The diff of what no attack read.
+    pub fn diff(&self, root: &Path) -> Result<String, String> {
+        diff(root, &self.base, &self.head, &self.left.covered)
     }
 }
 
@@ -74,7 +69,7 @@ pub fn standing(
 }
 
 /// The diff of what `covered` left unread.
-pub fn diff(root: &Path, base: &str, head: &str, covered: &Covered) -> Result<String, String> {
+fn diff(root: &Path, base: &str, head: &str, covered: &Covered) -> Result<String, String> {
     let from = covered.last.as_ref().map_or(base, |last| &last.head);
     git::diff_of(root, (from, head), &covered.files, &covered.loose).map_err(|err| err.to_string())
 }
