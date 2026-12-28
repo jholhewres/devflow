@@ -332,6 +332,7 @@ fn gate_missing(report: &Value) -> Vec<String> {
         stages: &stages,
         unreviewed: None,
         no_code: true,
+        left: None,
     })
     .missing
 }

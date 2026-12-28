@@ -38,6 +38,8 @@ pub mod config;
 pub mod coverage;
 #[doc(hidden)]
 pub mod covered;
+#[doc(hidden)]
+pub mod covers;
 pub mod criteria;
 #[doc(hidden)]
 pub mod defense;

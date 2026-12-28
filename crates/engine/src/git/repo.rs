@@ -305,6 +305,110 @@ pub fn files_changed_between(root: &Path, from: &str, to: &str) -> Result<Vec<St
     Ok(names(&raw))
 }
 
+/// What devflow and its host write of the work itself, which is never code:
+/// the items, their runs and the project agent's memory. Everything else in
+/// their folders (devflow.yaml, scripts, e2e specs) is.
+const RECORDS: [&str; 5] = [
+    ".devflow/work",
+    ".devflow/runs",
+    ".devpit/devflow/work",
+    ".devpit/devflow/runs",
+    ".devpit/project-agent",
+];
+
+/// Whether `file` is one of devflow's own records.
+pub fn is_record(file: &str) -> bool {
+    RECORDS.iter().any(|folder| {
+        file.strip_prefix(folder)
+            .is_some_and(|rest| rest.starts_with('/'))
+    })
+}
+
+/// The tracked files that differ from `from` to `to`, or to the checkout
+/// with none, but devflow's own records; a renamed file by both its paths.
+pub fn code_since(root: &Path, from: &str, to: Option<&str>) -> Result<Vec<String>, GitError> {
+    for revision in [Some(from), to].into_iter().flatten() {
+        if !super::plain_revision(revision) {
+            return Err(GitError::Refused(format!("`{revision}` is not a commit")));
+        }
+    }
+    let mut args = vec![
+        "diff",
+        "--name-only",
+        "--no-renames",
+        "--no-ext-diff",
+        "--ignore-submodules=none",
+        "-z",
+        from,
+    ];
+    args.extend(to);
+    args.push("--");
+    Ok(run(root, &args)?
+        .split('\0')
+        .filter(|file| !file.is_empty() && !is_record(file))
+        .map(str::to_owned)
+        .collect())
+}
+
+/// The commit of the default branch the newest merge in `from..to` brought
+/// in: origin's, or `main` or `master` where origin names none.
+pub fn merged_from_default(root: &Path, from: &str, to: &str) -> Option<String> {
+    let default = ["refs/remotes/origin/HEAD", "main", "master"]
+        .iter()
+        .find_map(|name| commit_of(root, name).ok())?;
+    let range = format!("{from}..{to}");
+    let raw = run(
+        root,
+        &[
+            "rev-list",
+            "--merges",
+            "--first-parent",
+            "--parents",
+            &range,
+        ],
+    )
+    .ok()?;
+    raw.lines()
+        .filter_map(|line| line.split_whitespace().nth(2))
+        .find(|parent| is_ancestor(root, parent, &default))
+        .map(str::to_owned)
+}
+
+/// The most paths one `git diff` is given.
+const MOST_PATHS: usize = 500;
+
+/// The diff of `files` from `from` to `head`, then of `loose` from HEAD to
+/// the checkout, as [`review_diff`] writes a whole one.
+pub fn diff_of(
+    root: &Path,
+    (from, head): (&str, &str),
+    files: &[String],
+    loose: &[String],
+) -> Result<String, GitError> {
+    for revision in [from, head] {
+        if !super::plain_revision(revision) {
+            return Err(GitError::Refused(format!("`{revision}` is not a commit")));
+        }
+    }
+    let part = |ends: &[&str], files: &[String]| -> Result<String, GitError> {
+        let mut diff = String::new();
+        for some in files.chunks(MOST_PATHS) {
+            let mut args = vec!["--literal-pathspecs", "diff", "--submodule=log"];
+            args.extend(ends);
+            args.push("--");
+            args.extend(some.iter().map(String::as_str));
+            diff.push_str(&run(root, &args)?);
+        }
+        Ok(diff)
+    };
+    let mut diff = part(&[from, head], files)?;
+    let uncommitted = part(&["HEAD"], loose)?;
+    if !uncommitted.trim().is_empty() {
+        diff.push_str(&format!("\n{UNCOMMITTED}\n\n{uncommitted}"));
+    }
+    Ok(diff)
+}
+
 /// The plain files `commit` holds under `paths`, by their path in the
 /// repository: a link or a submodule is not one. Each path is taken as
 /// written, never as a pattern or a pathspec's magic.

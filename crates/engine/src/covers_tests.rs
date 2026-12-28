@@ -1,0 +1,267 @@
+use std::path::PathBuf;
+
+use serde_json::json;
+
+use super::*;
+use crate::git::fixture::repo as made;
+
+/// A repository, the item's runs in its devflow folder and their copies
+/// outside it.
+struct Place {
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+    runs: Runs,
+    copies: Runs,
+}
+
+fn git(root: &Path, args: &[&str]) -> String {
+    let done = std::process::Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .output()
+        .expect("git");
+    assert!(done.status.success(), "git {args:?}: {done:?}");
+    String::from_utf8_lossy(&done.stdout).trim().to_owned()
+}
+
+fn place() -> Place {
+    let dir = tempfile::tempdir().expect("dir");
+    let root = dir.path().join("repo");
+    std::fs::create_dir_all(&root).expect("repo");
+    let root = root.canonicalize().expect("real");
+    made(&root);
+    let of = |home: PathBuf| Runs {
+        home,
+        checkout: root.clone(),
+        dialect: &crate::Dialect::DEVFLOW,
+    };
+    Place {
+        runs: of(root.join(".devflow/runs")),
+        copies: of(dir.path().join("copies")),
+        root,
+        _dir: dir,
+    }
+}
+
+impl Place {
+    fn write(&self, file: &str, text: &str) {
+        let at = self.root.join(file);
+        std::fs::create_dir_all(at.parent().expect("parent")).expect("folder");
+        std::fs::write(at, text).expect("write");
+    }
+
+    /// `files` committed; the commit.
+    fn commit(&self, files: &[(&str, &str)]) -> String {
+        for (file, text) in files {
+            self.write(file, text);
+        }
+        git(&self.root, &["add", "-A", "--", ":!.devflow/runs"]);
+        git(
+            &self.root,
+            &["commit", "-q", "--allow-empty", "-m", "change"],
+        );
+        self.head()
+    }
+
+    fn head(&self) -> String {
+        git(&self.root, &["rev-parse", "HEAD"])
+    }
+
+    /// Run `at` (a digit of its second) attacked `base..head`.
+    fn attacked(&self, at: u8, base: &str, head: &str, more: Value) {
+        self.kept(at, base, head, more.clone(), &self.runs);
+        self.kept(at, base, head, more, &self.copies);
+    }
+
+    fn kept(&self, at: u8, base: &str, head: &str, more: Value, runs: &Runs) {
+        let mut report = json!({ "base": base, "head": head, "mode": "item",
+            "attackers": [{ "agent": "claude" }], "hypotheses": [], "covers": { "loose": "" } });
+        for (key, value) in more.as_object().expect("fields") {
+            report[key] = value.clone();
+        }
+        let folder = runs.home.join(format!("1/20990101T00000{at}Z"));
+        std::fs::create_dir_all(&folder).expect("run");
+        std::fs::write(folder.join(REPORT), report.to_string()).expect("report");
+    }
+
+    fn read(&self, base: &str) -> Covered {
+        let head = self.head();
+        read(
+            &Item {
+                root: &self.root,
+                runs: &self.runs,
+                lineage: Some(&self.copies),
+                card: "1",
+                base,
+                head: &head,
+            },
+            &[],
+        )
+        .expect("git answers")
+    }
+}
+
+/// An attack of the whole change covers it; a commit after it leaves only
+/// that commit's files, until an attack that starts where it ended.
+#[test]
+fn a_commit_after_the_attack_leaves_only_what_it_changed() {
+    let at = place();
+    let base = at.commit(&[("a.rs", "a\n"), ("b.rs", "b\n")]);
+    let first = at.commit(&[("a.rs", "a1\n")]);
+    assert_eq!(at.read(&base).files, ["a.rs"]);
+    assert_eq!(at.read(&base).last, None);
+    at.attacked(1, &base, &first, json!({}));
+    assert_eq!(at.read(&base).files, Vec::<String>::new());
+
+    let fix = at.commit(&[("b.rs", "b1\n")]);
+    let left = at.read(&base);
+    assert_eq!(left.files, ["b.rs"]);
+    assert_eq!(left.last.expect("covered").head, first);
+    at.attacked(2, &first, &fix, json!({}));
+    assert!(at.read(&base).files.is_empty());
+}
+
+/// An attack asked from a later commit covers nothing before it, and a
+/// failed one covers nothing at all.
+#[test]
+fn an_attack_with_a_gap_before_it_covers_nothing() {
+    let at = place();
+    let base = at.commit(&[("a.rs", "a\n")]);
+    let unread = at.commit(&[("a.rs", "hole\n")]);
+    let last = at.commit(&[("b.rs", "b\n")]);
+    at.attacked(1, &unread, &last, json!({}));
+    let left = at.read(&base);
+    assert_eq!(left.last, None);
+    assert_eq!(left.files, ["a.rs", "b.rs"]);
+    let failed = json!({ "attackers": [{ "agent": "claude", "reason": "no login" }] });
+    at.attacked(2, &base, &last, failed);
+    assert_eq!(at.read(&base).last, None);
+}
+
+/// A narrower attack counts only as its copy outside the checkout has it.
+#[test]
+fn a_narrower_attack_edited_in_the_checkout_covers_nothing() {
+    let at = place();
+    let base = at.commit(&[("a.rs", "a\n")]);
+    let first = at.commit(&[("a.rs", "a1\n")]);
+    at.attacked(1, &base, &first, json!({}));
+    let fix = at.commit(&[("a.rs", "hole\n")]);
+    at.kept(2, &first, &fix, json!({}), &at.runs);
+    assert_eq!(at.read(&base).files, ["a.rs"], "no copy of it");
+    at.kept(2, &first, &fix, json!({ "verdict": "other" }), &at.copies);
+    assert_eq!(at.read(&base).files, ["a.rs"], "its copy says otherwise");
+    at.kept(2, &first, &fix, json!({}), &at.copies);
+    assert!(at.read(&base).files.is_empty());
+    // The checks' own runs push an attack's out: its copy still counts.
+    std::fs::remove_dir_all(at.runs.home.join("1")).expect("gone");
+    assert!(at.read(&base).files.is_empty());
+}
+
+/// Content is compared, never history: an amended message leaves nothing,
+/// an amended or rebased change what differs, and an attacked commit git no
+/// longer has the whole change.
+#[test]
+fn an_amended_or_rebased_change_leaves_what_differs() {
+    let at = place();
+    let base = at.commit(&[("a.rs", "a\n")]);
+    let first = at.commit(&[("a.rs", "a1\n"), ("b.rs", "b\n")]);
+    at.attacked(1, &base, &first, json!({}));
+    git(&at.root, &["commit", "-q", "--amend", "-m", "said better"]);
+    assert_ne!(at.head(), first);
+    assert!(at.read(&base).files.is_empty());
+    at.write("b.rs", "b1\n");
+    git(&at.root, &["commit", "-q", "--amend", "-am", "and more"]);
+    assert_eq!(at.read(&base).files, ["b.rs"]);
+    git(&at.root, &["reflog", "expire", "--expire=now", "--all"]);
+    git(&at.root, &["gc", "-q", "--prune=now"]);
+    let left = at.read(&base);
+    assert_eq!(left.last, None);
+    assert_eq!(left.files, ["a.rs", "b.rs"]);
+}
+
+/// Work in no commit is covered only as the attack read it.
+#[test]
+fn uncommitted_code_is_covered_only_as_it_was_attacked() {
+    let at = place();
+    let base = at.commit(&[("a.rs", "a\n"), ("b.rs", "b\n")]);
+    let first = at.commit(&[("a.rs", "a1\n")]);
+    at.write("b.rs", "loose\n");
+    let print = print_of(&at.root, &loose(&at.root).expect("loose"));
+    at.attacked(1, &base, &first, json!({ "covers": { "loose": print } }));
+    assert!(at.read(&base).files.is_empty());
+    at.write("b.rs", "other\n");
+    let left = at.read(&base);
+    assert_eq!(
+        (left.files, left.loose),
+        (vec!["b.rs".to_owned()], vec!["b.rs".to_owned()])
+    );
+}
+
+/// Code in devflow's folders is code; only its records of the work are not.
+#[test]
+fn code_hidden_in_devflows_folder_is_left_to_attack() {
+    let at = place();
+    let base = at.commit(&[("a.rs", "a\n")]);
+    let first = at.commit(&[("a.rs", "a1\n")]);
+    at.attacked(1, &base, &first, json!({}));
+    at.commit(&[
+        (".devflow/work/1.md", "item\n"),
+        (".devflow/hidden.rs", "hole\n"),
+        (".devpit/devflow/scripts/check.sh", "true\n"),
+    ]);
+    assert_eq!(
+        at.read(&base).files,
+        [".devflow/hidden.rs", ".devpit/devflow/scripts/check.sh"]
+    );
+}
+
+/// What a merge brings from the default branch is no change of an item
+/// whose base moved with it; a file the item had changed still is, though
+/// it ends as the base has it.
+#[test]
+fn a_merge_leaves_what_the_item_had_changed() {
+    let at = place();
+    let base = at.commit(&[
+        ("check.rs", "open\n"),
+        ("a.rs", "a\n"),
+        ("theirs.rs", "t\n"),
+    ]);
+    git(&at.root, &["branch", "default"]);
+    let first = at.commit(&[("check.rs", "closed\n"), ("a.rs", "a1\n")]);
+    at.attacked(1, &base, &first, json!({}));
+    git(&at.root, &["switch", "-q", "default"]);
+    let theirs = at.commit(&[("theirs.rs", "t1\n")]);
+    git(&at.root, &["switch", "-q", "-"]);
+    git(&at.root, &["merge", "-q", "--no-edit", "default"]);
+    assert!(at.read(&theirs).files.is_empty());
+    assert_eq!(
+        at.read(&base).files,
+        ["theirs.rs"],
+        "a base that did not move"
+    );
+    at.commit(&[("check.rs", "open\n")]);
+    assert_eq!(at.read(&theirs).files, ["check.rs"]);
+}
+
+/// A proof speaks for the code it ran at. A hole the newest attack left out
+/// for its proof at that very HEAD is open again once the code changed.
+#[test]
+fn a_proof_left_behind_by_the_code_is_said() {
+    let at = place();
+    let base = at.commit(&[("a.rs", "a\n")]);
+    let first = at.commit(&[("a.rs", "a1\n")]);
+    let hole = |commit: &str| {
+        json!({ "hypotheses": [{ "title": "forged", "status": "confirmed", "severity": "high",
+            "verified": { "by": "sandbox" },
+            "proof": { "head": { "commit": commit, "result": "green" } } }] })
+    };
+    let fix = at.commit(&[("a.rs", "a2\n")]);
+    at.attacked(1, &base, &first, hole(&fix));
+    assert!(at.read(&base).stale.is_empty());
+    at.attacked(2, &first, &fix, json!({}));
+    assert!(at.read(&base).reopened.is_empty());
+    let moved = at.commit(&[("a.rs", "a3\n")]);
+    assert_eq!(at.read(&base).reopened, ["forged"]);
+    at.attacked(3, &fix, &moved, hole(&fix));
+    assert_eq!(at.read(&base).stale, [fix]);
+}

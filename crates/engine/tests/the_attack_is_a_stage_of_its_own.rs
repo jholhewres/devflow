@@ -323,6 +323,7 @@ fn looked_with<'a>(
         stages,
         unreviewed: None,
         no_code: true,
+        left: None,
     }
 }
 

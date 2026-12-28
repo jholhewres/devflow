@@ -15,6 +15,7 @@ use crate::project::Project;
 
 pub mod attack;
 pub mod brief;
+pub mod covering;
 pub mod evidence;
 pub mod gate;
 pub mod items;

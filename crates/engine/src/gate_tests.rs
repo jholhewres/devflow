@@ -59,6 +59,7 @@ fn look(config: &Config, run: Option<&Value>, changed: Option<&str>) -> Checked 
         stages: &[],
         unreviewed: None,
         no_code: false,
+        left: None,
     })
 }
 
@@ -177,6 +178,7 @@ fn reviewed_with(config: &Config, findings: &Value, at: &str, changed: Option<&s
         stages: &[],
         unreviewed: None,
         no_code: false,
+        left: None,
     })
 }
 
@@ -204,6 +206,7 @@ fn a_review_of_a_commit_the_code_moved_on_from_holds_the_card() {
             stages: &[],
             unreviewed,
             no_code: false,
+            left: None,
         })
     };
     assert!(looked(None).missing.is_empty());
@@ -489,6 +492,7 @@ fn look_no_code(config: &Config, run: &Value, no_code: bool) -> Checked {
         stages: &[],
         unreviewed: None,
         no_code,
+        left: None,
     })
 }
 
@@ -565,6 +569,7 @@ fn a_card_with_its_checkboxes_under_another_heading_does_not_pass() {
         stages: &[],
         unreviewed: None,
         no_code: false,
+        left: None,
     });
     assert_eq!(found.missing.len(), 1, "{found:?}");
     assert!(
@@ -597,6 +602,7 @@ fn an_empty_criteria_heading_asks_for_the_checkboxes_under_it_not_a_rename() {
         stages: &[],
         unreviewed: None,
         no_code: false,
+        left: None,
     });
     assert_eq!(
         found.missing,

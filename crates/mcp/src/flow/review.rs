@@ -194,12 +194,11 @@ pub fn on_item(
         &review::comment(&done, &links(project, &run, &done.files())),
     );
     let mut answer = review::summary(&done);
-    // An attack that ran and answered counts; one that failed is due again.
-    let attacked = super::gate::newest(&runs, &item.id, devflow_engine::attack::REPORT)
-        .is_some_and(|(_, report)| devflow_engine::attack::failed(&report).is_none());
-    let due = pinned.as_ref().is_some_and(|(_, _, files, diff, _)| {
-        devflow_engine::models::attack_next(config, files, diff, attacked)
-    });
+    // Due on what no attack of the item read yet.
+    let due = pinned.is_some()
+        && devflow_engine::models::attack_reads_the_diff(config)
+        && super::covering::standing(project, config, &item.id, None)
+            .is_some_and(|standing| standing.left.due);
     if due
         && answer["next"]
             .as_str()

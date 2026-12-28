@@ -231,6 +231,16 @@ pub struct Looked<'a> {
     /// An evidence or doc card whose branch changed no code: there is no
     /// diff to review, so it closes on its proofs.
     pub no_code: bool,
+    /// What the item's attacks left unread; `None` when it cannot be told,
+    /// and then a per-item attack is held to the clock.
+    pub left: Option<&'a Left>,
+}
+
+/// What the item's attacks left unread, and whether an attack is due on it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Left {
+    pub covered: crate::covers::Covered,
+    pub due: bool,
 }
 
 /// One criterion and the evidence it has.
@@ -625,14 +635,84 @@ fn attacked(looked: &Looked, missing: &mut Vec<String>) {
                 return;
             }
             let per_item = looked.config.stages.attack.run == crate::config::AttackRun::PerItem;
-            if let Some(changed) = looked.changed.filter(|changed| per_item && after(changed, run)) {
-                missing.push(format!(
-                    "the attack is older than the last change ({changed}) and runs per-item: run the attack stage again (devflow-attack)"
-                ));
+            match looked.left {
+                Some(left) => unread_by_attacks(left, per_item, missing),
+                None => {
+                    if let Some(changed) =
+                        looked.changed.filter(|changed| per_item && after(changed, run))
+                    {
+                        missing.push(format!(
+                            "the attack is older than the last change ({changed}) and runs per-item: run the attack stage again (devflow-attack)"
+                        ));
+                    }
+                }
             }
             proofs(looked, report, missing);
+            past_cap(looked, report, missing);
             could_not_run(looked, report, missing);
         }
+    }
+}
+
+/// The first few of `files`, and how many more.
+fn some_of(files: &[String]) -> String {
+    let mut said = files
+        .iter()
+        .take(NAMED)
+        .map(|file| format!("`{file}`"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if files.len() > NAMED {
+        said.push_str(&format!(" and {} more", files.len() - NAMED));
+    }
+    said
+}
+
+/// The item's code no attack read as it stands, and the holes whose proof
+/// that code left behind.
+fn unread_by_attacks(left: &Left, per_item: bool, missing: &mut Vec<String>) {
+    let covered = &left.covered;
+    if left.due {
+        let files = some_of(&covered.files);
+        missing.push(match &covered.last {
+            Some(last) => format!(
+                "the attack in {} read {}, and {files} changed since: run the attack stage again (devflow-attack), which reads only that change",
+                last.run,
+                last.head.get(..12).unwrap_or(&last.head)
+            ),
+            None => format!(
+                "no attack read the whole change ({files}): run the attack stage (devflow-attack) with no `base`"
+            ),
+        });
+    }
+    if per_item && !covered.untracked.is_empty() {
+        missing.push(format!(
+            "{} came after the attack and is in no commit: commit or remove it, and run the attack stage again (devflow-attack)",
+            some_of(&covered.untracked)
+        ));
+    }
+    if !covered.reopened.is_empty() {
+        let titles: Vec<String> = covered.reopened.iter().take(NAMED).cloned().collect();
+        missing.push(format!(
+            "the code changed since these holes were proven shut: {}: run the attack stage again (devflow-attack), which runs their exploits again",
+            titles.join("; ")
+        ));
+    }
+}
+
+/// The confirmed holes at `block_on` past the most one attack runs again:
+/// open, though the newest attack did not run them.
+fn past_cap(looked: &Looked, report: &Value, missing: &mut Vec<String>) {
+    let block_on = &looked.config.review.block_on;
+    let held = crate::attack::past_cap(report)
+        .filter(|one| {
+            crate::attack::held_severity(one).is_some_and(|severity| block_on.contains(&severity))
+        })
+        .count();
+    if held > 0 {
+        missing.push(format!(
+            "{held} confirmed hypotheses were past the most one attack runs again, so they are still open: fix them and run the attack stage again (devflow-attack)"
+        ));
     }
 }
 
@@ -667,11 +747,7 @@ fn proofs(looked: &Looked, report: &Value, missing: &mut Vec<String>) {
     // Every one is checked; the messages name the first few.
     let open: Vec<String> = list(report, "hypotheses")
         .iter()
-        .filter(|one| {
-            (word(one, "status") == "confirmed" && crate::attack::by_sandbox(one))
-                || crate::attack::fixed(one)
-        })
-        .filter(|one| !crate::attack::outside_diff(one))
+        .filter(|one| crate::attack::holds_by_proof(one))
         .filter(|one| {
             crate::attack::held_severity(one).is_some_and(|severity| block_on.contains(&severity))
         })
@@ -691,6 +767,16 @@ fn proofs(looked: &Looked, report: &Value, missing: &mut Vec<String>) {
                 return Some(format!("{named}: {why} (devflow-attack)"));
             }
             let proven = word(&one["proof"], "ran_at");
+            let at = word(&one["proof"]["head"], "commit");
+            if looked
+                .left
+                .is_some_and(|left| left.covered.stale.iter().any(|stale| stale == at))
+            {
+                return Some(format!(
+                    "{named}: its proof ({proven}) ran at {}, and the code changed since: prove it again (devflow-attack)",
+                    at.get(..12).unwrap_or(at)
+                ));
+            }
             looked.changed.filter(|changed| after(changed, proven)).map(|changed| {
                 format!(
                     "{named}: its proof ({proven}) is older than the last change ({changed}): prove it again (devflow-attack)"

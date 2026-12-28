@@ -176,15 +176,14 @@ fn only_per_item_and_sensitive_read_a_diff_for_the_attack() {
     assert!(!attack_reads_the_diff(&unnamed), "no attack stage is off");
 }
 
-/// A review sends its item on to the attack while it is due and has not run
-/// on the item; with `per-item`, after every change. One attack is enough
-/// with `sensitive`: the fix is proven by its exploit test, not by another.
+/// What the item's attacks left unread asks for another by the measure of
+/// the first: any of it with `per-item`, what is not small with `sensitive`.
 #[test]
-fn a_review_sends_its_item_to_the_attack_once_unless_per_item() {
-    let files = ["src/auth.rs".to_owned()];
-    let diff = "+x\n".repeat(500);
-    for (run, before, after) in [
-        ("sensitive", true, false),
+fn what_is_left_unread_is_attacked_by_the_measure_of_the_first_attack() {
+    let plain = ["src/label.rs".to_owned()];
+    let sensitive = ["src/auth.rs".to_owned()];
+    for (run, small, touched) in [
+        ("sensitive", false, true),
         ("per-item", true, true),
         ("release", false, false),
         ("off", false, false),
@@ -193,8 +192,9 @@ fn a_review_sends_its_item_to_the_attack_once_unless_per_item() {
             "version: 1\nstages:\n  attack: {{ run: {run} }}\n"
         ))
         .expect("config");
-        assert_eq!(attack_next(&config, &files, &diff, false), before, "{run}");
-        assert_eq!(attack_next(&config, &files, &diff, true), after, "{run}");
+        assert_eq!(attack_left(&config, &plain, "+x\n"), small, "{run}");
+        assert_eq!(attack_left(&config, &sensitive, "+x\n"), touched, "{run}");
+        assert!(!attack_left(&config, &[], ""), "{run}");
     }
 }
 

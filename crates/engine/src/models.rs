@@ -114,12 +114,11 @@ pub fn attack_on(config: &Config, files: &[String], diff: &str) -> bool {
     }
 }
 
-/// Whether a review sends its item on to the attack: it is due on this diff
-/// and, unless it runs per-item, has not run on the item yet. With
-/// `sensitive` one attack is enough: a fix is proven by its exploit test
-/// turning green, not by attacking again.
-pub fn attack_next(config: &Config, files: &[String], diff: &str, attacked: bool) -> bool {
-    attack_on(config, files, diff) && (!attacked || attack_run(config) == AttackRun::PerItem)
+/// Whether an attack is due on what the item's attacks left unread, `files`
+/// and their `diff`: `per-item` on any of it, `sensitive` by the measure of
+/// its first attack ([`attack_on`]).
+pub fn attack_left(config: &Config, files: &[String], diff: &str) -> bool {
+    !files.is_empty() && attack_on(config, files, diff)
 }
 
 /// The configuration a review asked for the attack by name runs with: a

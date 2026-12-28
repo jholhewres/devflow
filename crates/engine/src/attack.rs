@@ -2823,9 +2823,28 @@ pub fn fixed(hypothesis: &Value) -> bool {
         && !outside_diff(hypothesis)
 }
 
+/// Whether a hypothesis is one only its proof closes: confirmed by the
+/// sandbox, or fixed since ([`fixed`]), in the diff.
+pub fn holds_by_proof(hypothesis: &Value) -> bool {
+    ((hypothesis["status"] == "confirmed" && by_sandbox(hypothesis)) || fixed(hypothesis))
+        && !outside_diff(hypothesis)
+}
+
+/// The confirmed holes past the most one attack runs again: open, and the
+/// next attack's to run.
+pub fn past_cap(report: &Value) -> impl Iterator<Item = &Value> {
+    report["carried"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|one| one["carried"] == "cap")
+        .filter(|one| one["status"] == "confirmed" || fixed(one))
+        .filter(|one| !outside_diff(one))
+}
+
 /// The severity a hypothesis holds the item at: its own, or, fixed
 /// ([`fixed`]), the one it was confirmed at.
-pub(crate) fn held_severity(hypothesis: &Value) -> Option<Severity> {
+pub fn held_severity(hypothesis: &Value) -> Option<Severity> {
     let key = if fixed(hypothesis) {
         "estimated_severity"
     } else {
@@ -4878,6 +4897,10 @@ fn covered_again(folder: &Path, report: &mut Value) -> Result<(), String> {
 /// Runs the attacker on the item's change and keeps its report in a new run.
 pub fn attacked(given: &Given) -> Result<Done, String> {
     let began = std::time::Instant::now();
+    // What it reads that no commit holds, as it stands before the attackers.
+    let loose = crate::covers::loose(given.root)
+        .map(|files| crate::covers::print_of(given.root, &files))
+        .ok();
     let dialect: &Dialect = given.personas.dialect;
     let ledger = given.ledger.unwrap_or(&given.runs.home);
     // What an earlier attack of the item refuted with no new code in its
@@ -5116,6 +5139,7 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
         "item": given.card.id,
         "base": given.git.base,
         "head": given.git.head,
+        "covers": { "loose": loose },
         "mode": mode_of(given),
         "run": stamp,
         "run_on": run_on(given),
