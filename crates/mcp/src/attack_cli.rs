@@ -106,7 +106,8 @@ fn range_ends(range: &str) -> Option<(&str, &str)> {
 /// `devflow attack --range A..B`: the range attacked headless, as CI runs
 /// it. Its report's SARIF and JUnit are written to `sarif` and `junit`;
 /// the exit code is 1 when a confirmed exploit is in review.block_on, 2
-/// when the attack could not run (no attacker answered),
+/// when the attack could not run (no attacker answered, or none tried a
+/// hypothesis),
 /// and each hypothesis no sandbox ran is warned of, never passed quietly.
 pub fn ranging(
     root: &std::path::Path,
@@ -243,7 +244,14 @@ fn headless(
             println!("::error title=devflow attack::{said}");
         }
     }
-    ExitCode::from(ci_exit(&report, &block_on))
+    let exit = ci_exit(&report, &block_on);
+    if exit == 0 && attack::unanswered(&report) {
+        return could_not(
+            "the attack shows nothing: no attacker's answer read, or no hypothesis tried"
+                .to_owned(),
+        );
+    }
+    ExitCode::from(exit)
 }
 
 /// A CI run's exit code: 1 when a confirmed exploit is in `block_on`, or

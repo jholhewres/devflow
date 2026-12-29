@@ -540,7 +540,7 @@ fn ran(one: &Value) -> bool {
 pub fn attacked(coverage: &mut Coverage, report: &Value) {
     let list =
         |key: &str| -> Vec<&Value> { report[key].as_array().into_iter().flatten().collect() };
-    let answered = crate::attack::failed(report).is_none();
+    let answered = !crate::attack::unanswered(report);
     let (own, before) = (list("hypotheses"), list("refuted_before"));
     let said = std::mem::take(&mut coverage.said);
     for cell in &mut coverage.cells {

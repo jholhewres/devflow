@@ -1,7 +1,7 @@
 //! `devflow hook <event>`: what an agent CLI's hook runs. A Stop is
 //! answered by the gate on the session's work item, a session's start with
 //! that item's context, each as the CLI reads a hook's reply on stdout.
-//! Nothing is said where devflow is off, and a payload that does not read
+//! Nothing is said to a reader devflow started, nor where devflow is off, and a payload that does not read
 //! lets the turn end as it would have.
 
 use std::io::Read;
@@ -26,6 +26,11 @@ pub enum Event {
 pub fn run(event: Event, agent: &str, root: &Path) -> ExitCode {
     let mut raw = String::new();
     let _ = std::io::stdin().take(MOST_PAYLOAD).read_to_string(&mut raw);
+    // The gate is the working session's: a reader sent back for it answers in
+    // prose, and the JSON devflow asked it for is lost.
+    if devflow_engine::agents::in_a_reader() {
+        return ExitCode::SUCCESS;
+    }
     let payload: Value = serde_json::from_str(&raw).unwrap_or_else(|_| json!({}));
     // The CLI says where the session stands (Cursor, its workspace's
     // roots); else where the hook runs.

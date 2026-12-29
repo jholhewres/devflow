@@ -217,7 +217,9 @@ fn a_release_range_is_attacked_whatever_an_older_budget_and_the_ledger_say() {
     let (repo, home) = project(1.0);
     let root = repo.path().canonicalize().unwrap();
     let bin = home.path().join("bin");
-    fake_claude(&bin, &json!({ "version": 1, "hypotheses": [] }));
+    let tried = json!({ "id": "h1", "title": "a way in", "file": "README.md", "line": 1,
+        "severity": "low", "status": "refuted", "reason": "a control stops it" });
+    fake_claude(&bin, &json!({ "version": 1, "hypotheses": [tried] }));
     let run = devflow_engine::runs::stamp(std::time::SystemTime::now());
     let runs = root.join(".devflow/runs");
     std::fs::create_dir_all(&runs).unwrap();

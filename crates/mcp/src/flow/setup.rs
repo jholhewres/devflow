@@ -141,6 +141,10 @@ pub fn status_of(project: &Project, server: &Server) -> Value {
                     devflow_engine::models::attack_run(config),
                 );
             }
+            let unattacked = unattacked(project, config, &ledger);
+            if !unattacked.is_empty() {
+                said["attack"]["did_not_run"] = json!(unattacked);
+            }
             let waiting = (!switched_on).then(|| {
                 format!(
                     "devflow is set up here but not switched on. devflow.yaml's `enabled` is the \
@@ -150,7 +154,7 @@ pub fn status_of(project: &Project, server: &Server) -> Value {
                      in a terminal. No tool argument does it for them."
                 )
             });
-            [waiting, unread_note(&unread)]
+            [waiting, unattacked_note(&unattacked), unread_note(&unread)]
                 .into_iter()
                 .flatten()
                 .reduce(|one, other| format!("{one} {other}"))
@@ -158,6 +162,42 @@ pub fn status_of(project: &Project, server: &Server) -> Value {
     };
     said["note"] = json!(note);
     said
+}
+
+/// The open work items whose newest attack shows nothing and whose gate asks
+/// for one, by the ledger's items: read from the report, whatever verdict an older devflow gave it.
+fn unattacked(project: &Project, config: &Config, ledger: &[Value]) -> Vec<String> {
+    let items: std::collections::BTreeSet<&str> = ledger
+        .iter()
+        .filter_map(|one| one["item"].as_str())
+        .collect();
+    use devflow_engine::work::{State, WorkItems};
+    let (runs, lineage) = (project.runs(), project.lineage().ok());
+    items
+        .into_iter()
+        .filter(|item| devflow_engine::work::plain_id(item))
+        .filter(|item| {
+            matches!(project.items().get(item), Ok(Some(found))
+                if found.closed.is_none() && found.state != State::Done)
+        })
+        .filter(|item| {
+            devflow_engine::covers::newest(&runs, lineage.as_ref(), item)
+                .is_some_and(|(_, report)| devflow_engine::attack::unanswered(&report))
+        })
+        .filter(|item| super::gate::asks_for_attack(project, item, config))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// What the person is told of the items [`unattacked`].
+fn unattacked_note(items: &[String]) -> Option<String> {
+    (!items.is_empty()).then(|| {
+        format!(
+            "The attack did not run on {}: no attacker's answer was read, or it tried nothing, so \
+             it approves nothing. Run it again.",
+            items.join(", ")
+        )
+    })
 }
 
 /// The fields left out rather than refused: one an older devflow read, each

@@ -37,6 +37,12 @@ pub fn yaml(review: &str) -> String {
     )
 }
 
+/// What an attack that found no hole says it tried.
+pub fn refuted() -> Value {
+    json!({ "id": "h1", "title": "a title that runs as markup", "class": "xss", "file": "README.md",
+        "line": 1, "severity": "low", "status": "refuted", "reason": "nothing renders it" })
+}
+
 pub struct Started {
     pub repo: tempfile::TempDir,
     pub home: tempfile::TempDir,
@@ -116,7 +122,7 @@ impl Started {
         let mut report = json!({
             "version": 1, "item": ITEM, "run": run, "mode": "item", "base": base,
             "head": git(&self.root, &["rev-parse", "HEAD"]), "covers": { "loose": "" },
-            "attackers": [{ "agent": "claude" }], "hypotheses": [], "verdict": "approve",
+            "attackers": [{ "agent": "claude" }], "hypotheses": [refuted()], "verdict": "approve",
         });
         for (key, value) in found.as_object().unwrap() {
             report[key] = value.clone();

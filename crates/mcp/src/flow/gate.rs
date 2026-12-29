@@ -205,6 +205,11 @@ fn attack_due(project: &Project, item: &str, config: &Config, here: &Here) -> bo
         .is_ok_and(|read| devflow_engine::models::attack_on(config, &read.files, &read.diff))
 }
 
+/// [`attack_due`] on the checkout as it stands.
+pub(super) fn asks_for_attack(project: &Project, item: &str, config: &Config) -> bool {
+    attack_due(project, item, config, &Here::of(&project.root))
+}
+
 /// The commit a review read, when the code changed between it and `HEAD`.
 fn unreviewed_since(here: &Here, findings: &Value) -> Option<String> {
     let read = findings["head"]

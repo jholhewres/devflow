@@ -165,6 +165,11 @@ proposes for a class stays in its report until the person keeps it with
 `devflow payloads add <item> <case>` on a terminal; never write a project's
 `payloads/` folder yourself.
 
+An attack no attacker answered, or that holds no hypothesis, is
+`inconclusive`: it approves nothing, and the gate asks for it again. Call
+`attack` again; the same twice in a row, tell the person why, as
+`attackers` in attack.json says it.
+
 Done when the answer names the run and its counts.
 
 **Stop when the rounds are over.** An attack that leaves a hole open at

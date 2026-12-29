@@ -840,8 +840,8 @@ fn confirmed_then_fixed() -> (
 }
 
 /// An attack of `card_1` at the checkout's HEAD in the sandbox `yaml`
-/// names, its change from `base`, made at `at`, its attacker answering no
-/// hypothesis.
+/// names, its change from `base`, made at `at`, its attacker saying only
+/// what it refuted.
 #[cfg(unix)]
 fn attacked_in_sandbox(
     checkout: &std::path::Path,
@@ -854,7 +854,12 @@ fn attacked_in_sandbox(
     let root = checkout.parent().expect("root");
     let bin = root.join(format!("bin-{at}"));
     std::fs::create_dir_all(&bin).expect("bin");
-    let claude = answering(&bin, &json!([]));
+    let claude = answering(
+        &bin,
+        &json!([{ "id": "h1", "title": "a stale cookie is accepted", "class": "authn",
+            "file": SENSITIVE, "line": 1, "severity": "low", "status": "refuted",
+            "reason": "its date is checked" }]),
+    );
     let reach =
         move |_: config::Agent| -> Result<String, String> { Ok(claude.display().to_string()) };
     let redact = |text: &str| text.to_owned();

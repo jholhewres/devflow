@@ -1171,6 +1171,13 @@ fn settled(
     let run = &covered.last.as_ref()?.run;
     let reports =
         devflow_engine::covers::all(&project.runs(), project.lineage().ok().as_ref(), item);
+    // The newest shows nothing, and holds the gate: it is run again.
+    if reports
+        .last()
+        .is_some_and(|(_, newest)| attack::unanswered(newest))
+    {
+        return None;
+    }
     let (_, report) = reports.iter().find(|(name, _)| name == run)?;
     let block_on = &config.review.block_on;
     // An attack cut short, or with holes it did not run, is not over.

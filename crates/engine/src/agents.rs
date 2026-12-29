@@ -113,6 +113,16 @@ impl ReviewAgent for Cli {
     }
 }
 
+/// Set on every reader devflow starts: a reviewer, an attacker, a checker.
+/// devflow's own hooks say nothing to a session that has it, whose last
+/// message is the answer devflow reads.
+pub const READER_ENV: &str = "DEVFLOW_READER";
+
+/// Whether this process was started by a reader's session.
+pub fn in_a_reader() -> bool {
+    std::env::var_os(READER_ENV).is_some_and(|set| set == "1")
+}
+
 /// What one review is run with.
 pub struct Review<'a> {
     pub agent: &'a dyn ReviewAgent,
@@ -504,6 +514,7 @@ pub fn review(asked: &Review<'_>) -> Result<Reviewed, Unreviewed> {
         .args(agent.argv(asked.model, asked.prompt))
         .current_dir(asked.cwd)
         .envs(asked.env.iter().map(|(key, value)| (key, value)))
+        .env(READER_ENV, "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

@@ -684,6 +684,11 @@ fn attacked(looked: &Looked, missing: &mut Vec<String>) {
                 missing.push(stopped_said(rounds));
                 return;
             }
+            if crate::attack::unanswered(report) {
+                missing.push(format!(
+                    "the attack in {run} shows nothing (no attacker's answer read, or no hypothesis tried): run the attack stage again (devflow-attack)"
+                ));
+            }
             let per_item = looked.config.stages.attack.run == crate::config::AttackRun::PerItem;
             match looked.left {
                 Some(left) => unread_by_attacks(left, per_item, missing),
