@@ -236,6 +236,11 @@ impl Started {
     /// `devflow <args>`, said as a shell reads them, on a terminal of its
     /// own, the person answering `answer`; `None` as above.
     pub fn on_a_terminal(&self, args: &str, answer: &str) -> Option<String> {
+        // Git Bash's `script` gives a terminal of its own, not a console of
+        // Windows: the answer typed never arrives.
+        if cfg!(windows) {
+            return None;
+        }
         let found = Command::new("script").arg("--version").output();
         if !found.is_ok_and(|found| found.status.success()) {
             return None;
