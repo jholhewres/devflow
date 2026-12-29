@@ -63,6 +63,25 @@ struct Kept {
     report: Value,
     /// Read from outside the checkout, or the same as its copy there.
     trusted: bool,
+    /// The rounds it counts: the most its report or its copy says.
+    rounds: usize,
+}
+
+/// The round a person decided to go on from: the run, and the rounds it
+/// counted then.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Decided {
+    pub run: String,
+    pub rounds: usize,
+}
+
+/// The item's rounds in a row that ended with a hole open at `block_on`,
+/// since a clean attack or the person's decision, and what a decision now
+/// would be kept as.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Rounds {
+    pub count: usize,
+    pub now: Option<Decided>,
 }
 
 struct Link {
@@ -116,12 +135,22 @@ fn kept(item: &Item) -> Vec<Kept> {
             let copy = item
                 .lineage
                 .and_then(|copies| text_in(copies, item.card, &run));
-            let trusted = outside || own.is_none() || own == copy;
-            let report = serde_json::from_str(&own.or(copy)?).ok()?;
+            let same = own == copy;
+            let read = |text: Option<String>| -> Option<Value> {
+                serde_json::from_str(&text?).ok().filter(Value::is_object)
+            };
+            let (own, copy) = (read(own), read(copy));
+            let counted = |report: &Option<Value>| {
+                report
+                    .as_ref()
+                    .and_then(|report| report["round"]["blocked_at"].as_array())
+                    .map_or(0, Vec::len)
+            };
             Some(Kept {
+                rounds: counted(&own).max(counted(&copy)),
+                trusted: outside || own.is_none() || same,
                 run,
-                report,
-                trusted,
+                report: own.or(copy)?,
             })
         })
         .collect()
@@ -182,6 +211,48 @@ fn links(item: &Item, kept: &[Kept]) -> Vec<Link> {
         }
     }
     links
+}
+
+/// The item's rounds in a row ([`Rounds`]). What the checkout says can only
+/// add to them: a clean attack ends them only as its copy outside has it.
+pub fn rounds(item: &Item, decided: Option<&Decided>) -> Rounds {
+    let kept = kept(item);
+    let reached: Vec<String> = links(item, &kept)
+        .into_iter()
+        .map(|link| link.run)
+        .collect();
+    let mut count = 0;
+    for one in kept.iter().rev() {
+        if let Some(decided) = decided {
+            if one.run == decided.run {
+                count += one.rounds.saturating_sub(decided.rounds);
+                break;
+            }
+            if runs::order_of(&one.run) < runs::order_of(&decided.run) {
+                break;
+            }
+        }
+        count += one.rounds;
+        let clean = one.rounds == 0
+            && one.trusted
+            && one.report["verdict"] == "approve"
+            && crate::attack::answered_whole(&one.report)
+            && reached.contains(&one.run);
+        if clean {
+            break;
+        }
+    }
+    Rounds {
+        count,
+        now: kept
+            .iter()
+            .rev()
+            .find(|one| one.rounds > 0)
+            .map(|one| Decided {
+                run: one.run.clone(),
+                rounds: one.rounds,
+            }),
+    }
 }
 
 /// The tracked files with changes in no commit, devflow's own records aside.

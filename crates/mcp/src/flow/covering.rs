@@ -37,6 +37,33 @@ pub fn base_of(project: &Project, item: &str) -> Option<String> {
         .or_else(|| git::review_base(root, None).ok())
 }
 
+/// The item's rounds in a row that left a hole open at `block_on`, once
+/// they reach what `stages.attack.rounds` allows since the person's last
+/// decision, with what a decision now is kept as.
+pub fn stopped(
+    project: &Project,
+    config: &Config,
+    consent: &crate::consent::Consent,
+    item: &str,
+) -> Option<(usize, covers::Decided)> {
+    if models::attack_run(config) == AttackRun::Off {
+        return None;
+    }
+    let (runs, lineage) = (project.runs(), project.lineage().ok());
+    let base = base_of(project, item).unwrap_or_default();
+    let asked = covers::Item {
+        root: project.root.as_path(),
+        runs: &runs,
+        lineage: lineage.as_ref(),
+        card: item,
+        base: &base,
+        head: "HEAD",
+    };
+    let rounds = covers::rounds(&asked, consent.went_on(&project.root, item).as_ref());
+    let most = usize::from(config.stages.attack.most_rounds());
+    (rounds.count >= most).then_some((rounds.count, rounds.now?))
+}
+
 /// How `item` stands; `None` where git cannot say.
 pub fn standing(
     project: &Project,
@@ -64,7 +91,11 @@ pub fn standing(
     Some(Standing {
         base,
         head,
-        left: Left { covered, due },
+        left: Left {
+            covered,
+            due,
+            stopped: None,
+        },
     })
 }
 

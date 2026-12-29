@@ -241,6 +241,9 @@ pub struct Looked<'a> {
 pub struct Left {
     pub covered: crate::covers::Covered,
     pub due: bool,
+    /// The rounds in a row that left a hole open, once they reach the most
+    /// `stages.attack.rounds` allows: the person decides.
+    pub stopped: Option<usize>,
 }
 
 /// One criterion and the evidence it has.
@@ -268,6 +271,8 @@ pub struct Checked {
     pub no_code: bool,
     /// What `coverage: enforce` would hold; in `shadow` it holds nothing.
     pub would_hold: Vec<String>,
+    /// What was found below `block_on` and is still open: it holds nothing.
+    pub pending: Vec<String>,
 }
 
 impl Checked {
@@ -386,7 +391,36 @@ pub fn checked(looked: &Looked) -> Checked {
         missing,
         no_code: looked.no_code,
         would_hold: Vec::new(),
+        pending: pending(looked),
     }
+}
+
+/// The review's findings and the attack's holes still open below `block_on`.
+fn pending(looked: &Looked) -> Vec<String> {
+    let review = &looked.config.review;
+    let findings = looked
+        .review
+        .as_ref()
+        .map_or(&[][..], |seen| list(seen.findings, "findings"));
+    let found = findings
+        .iter()
+        .filter(|one| crate::findings::open_below(one, &review.block_on, review.verify));
+    let holes = attack_report(looked)
+        .flatten()
+        .map(|(_, report)| crate::attack::pending(report, &review.block_on))
+        .unwrap_or_default();
+    found
+        .chain(holes)
+        .map(|one| {
+            format!(
+                "`{}:{}` {} ({})",
+                word(one, "file"),
+                one["line"].as_u64().unwrap_or_default(),
+                word(one, "title"),
+                crate::attack::held_severity(one).map_or("unsaid", |severity| severity.word())
+            )
+        })
+        .collect()
 }
 
 /// A card whose checkboxes sit under another heading has no criteria the
@@ -634,6 +668,10 @@ fn attacked(looked: &Looked, missing: &mut Vec<String>) {
                 ));
                 return;
             }
+            if let Some(rounds) = looked.left.and_then(|left| left.stopped) {
+                missing.push(stopped_said(rounds));
+                return;
+            }
             let per_item = looked.config.stages.attack.run == crate::config::AttackRun::PerItem;
             match looked.left {
                 Some(left) => unread_by_attacks(left, per_item, missing),
@@ -652,6 +690,13 @@ fn attacked(looked: &Looked, missing: &mut Vec<String>) {
             could_not_run(looked, report, missing);
         }
     }
+}
+
+/// What an agent is told once the rounds are over.
+pub fn stopped_said(rounds: usize) -> String {
+    format!(
+        "{rounds} rounds of the attack in a row left a hole open at block_on, the most this project allows: stop here. Attack and fix nothing more, tell the person what is still open and wait: only they decide how this goes on"
+    )
 }
 
 /// The first few of `files`, and how many more.
@@ -809,6 +854,27 @@ fn exploits_green(looked: &Looked, missing: &mut Vec<String>) {
     if let Some(Some((_, report))) = attack_report(looked) {
         wanted = crate::findings::with_exploits(&wanted, &crate::attack::exploits(report));
     }
+    // One below `block_on` is pending: its hole asks for no fix now.
+    let review = &looked.config.review;
+    let mut below = looked.review.as_ref().map_or(Vec::new(), |seen| {
+        let findings = list(seen.findings, "findings");
+        crate::findings::exploits_below(findings, &review.block_on, review.verify)
+    });
+    let mut held = Vec::new();
+    if let Some(Some((_, report))) = attack_report(looked) {
+        let test = |one: &Value| word(&one["exploit"], "test").trim().to_owned();
+        let pending = crate::attack::pending(report, &review.block_on);
+        below.extend(pending.iter().map(|one| test(one)));
+        held = list(report, "hypotheses")
+            .iter()
+            .filter(|one| word(one, "status") == "confirmed" && !pending.contains(one))
+            .map(test)
+            .collect();
+    }
+    wanted.retain(|exploit| {
+        let test = word(exploit, "test").trim().to_owned();
+        !below.contains(&test) || held.contains(&test)
+    });
     let passed = |test: &str| {
         list(run.evidence, "red")
             .iter()
@@ -962,6 +1028,7 @@ pub fn recorded(gate: &Gate) -> Value {
         "review": checked.review,
         "missing": checked.missing,
         "would_hold": checked.would_hold,
+        "pending": checked.pending,
         "no_code": checked.no_code,
         "decisions": decisions_json(gate),
     })
@@ -993,6 +1060,9 @@ pub fn answer(gate: &Gate, file: Option<&str>) -> Value {
     if !gate.checked.would_hold.is_empty() {
         answer["would_hold"] = json!(gate.checked.would_hold);
     }
+    if !gate.checked.pending.is_empty() {
+        answer["pending"] = json!(gate.checked.pending);
+    }
     answer
 }
 
@@ -1000,6 +1070,9 @@ pub fn answer(gate: &Gate, file: Option<&str>) -> Value {
 fn cell(text: &str) -> String {
     text.replace('|', "\\|").replace('\n', " ")
 }
+
+/// The most pending findings the comment lists.
+const MOST_PENDING: usize = 10;
 
 /// The comment devpit signs on the card, in the completion skill's table.
 pub fn comment(gate: &Gate) -> String {
@@ -1058,6 +1131,18 @@ pub fn comment(gate: &Gate) -> String {
         text.push_str("\nHolds nothing, but would with `coverage: enforce`:\n");
         for item in &checked.would_hold {
             text.push_str(&format!("- {item}\n"));
+        }
+    }
+    if !checked.pending.is_empty() {
+        text.push_str("\nPending, below `block_on`: holds nothing and asks for no other round:\n");
+        for item in checked.pending.iter().take(MOST_PENDING) {
+            text.push_str(&format!("- {}\n", item.replace('\n', " ")));
+        }
+        if checked.pending.len() > MOST_PENDING {
+            text.push_str(&format!(
+                "- and {} more, in gate.json\n",
+                checked.pending.len() - MOST_PENDING
+            ));
         }
     }
     text

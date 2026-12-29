@@ -46,6 +46,8 @@ pub struct Guarding {
     pub scale: Option<Scale>,
     pub verify: Verify,
     pub run: AttackRun,
+    /// The rounds before the person decides.
+    pub rounds: u8,
     pub feedback: bool,
     pub bypass: bool,
     pub control: bool,
@@ -72,6 +74,7 @@ impl Guarding {
             scale: config.review.scale.clone(),
             verify: config.review.verify,
             run: config.stages.attack.run,
+            rounds: config.stages.attack.most_rounds(),
             feedback: config.stages.attack.feeds_back(),
             bypass: config.stages.attack.bypasses(),
             control: config.stages.attack.controls(),
@@ -87,7 +90,7 @@ impl Guarding {
     /// setting or file changes it.
     pub fn digest(&self) -> String {
         use sha2::{Digest, Sha256};
-        let said = json!({
+        let mut said = json!({
             "block_on": self.block_on,
             "readers": self.readers,
             "scale": self.scale,
@@ -104,6 +107,11 @@ impl Guarding {
             "rubrics": self.texts.rubrics,
             "threat_model": self.texts.threat_model,
         });
+        // Said only when it is not the default: a confirmation given before
+        // there was one still stands.
+        if self.rounds != crate::config::ROUNDS {
+            said["rounds"] = json!(self.rounds);
+        }
         format!("sha256:{:x}", Sha256::digest(said.to_string().as_bytes()))
     }
 }
@@ -382,6 +390,12 @@ pub fn weakens(base: &Guarding, head: &Guarding) -> Vec<String> {
             head.run.word()
         ));
     }
+    if head.rounds > base.rounds {
+        said.push(format!(
+            "stages.attack.rounds went from {} to {}",
+            base.rounds, head.rounds
+        ));
+    }
     if base.feedback && !head.feedback {
         said.push("stages.attack.feedback was switched off".to_owned());
     }
@@ -450,6 +464,7 @@ pub fn held_to(head: &Config, base: &Config, base_texts: &Texts, head_texts: &Te
     config.review.scale_kept = base.review.scale_kept.clone();
     config.review.verify = base.review.verify;
     config.stages.attack.run = base.stages.attack.run;
+    config.stages.attack.rounds = base.stages.attack.rounds;
     config.stages.attack.feedback = base.stages.attack.feedback;
     config.stages.attack.bypass = base.stages.attack.bypass;
     config.stages.attack.control = base.stages.attack.control;

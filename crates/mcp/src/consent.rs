@@ -11,6 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use devflow_engine::covers::Decided;
 use devflow_engine::security::{Pins, MOST_PINNED};
 use devflow_engine::Ask;
 use serde::{Deserialize, Serialize};
@@ -89,6 +90,10 @@ struct Kept {
     /// person lets the item be done without.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     waived: BTreeMap<String, BTreeMap<String, BTreeMap<String, Waiver>>>,
+    /// By project, then by work item: the round of its attacks the person
+    /// decided to go on from.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    rounds: BTreeMap<String, BTreeMap<String, Decided>>,
 }
 
 /// A waived cell: its files' digest then, and why.
@@ -316,6 +321,33 @@ impl Consent {
         while items.len() > MOST_COMMANDS {
             items.pop_first();
         }
+        self.keep(&kept)
+    }
+
+    /// The round of `item`'s attacks the person last decided to go on from.
+    pub fn went_on(&self, root: &Path, item: &str) -> Option<Decided> {
+        self.kept().rounds.get(&key_of(root))?.get(item).cloned()
+    }
+
+    /// Keeps the person's decision that `item` goes on from `decided`: the
+    /// newest [`MOST_COMMANDS`] items of a project are kept.
+    pub fn go_on(
+        &self,
+        root: &Path,
+        item: &str,
+        decided: Decided,
+        how: How,
+        at: std::time::SystemTime,
+    ) -> Result<(), String> {
+        let mut kept = self.kept();
+        let key = key_of(root);
+        let items = kept.rounds.entry(key.clone()).or_default();
+        items.insert(item.to_owned(), decided);
+        while items.len() > MOST_COMMANDS {
+            items.pop_first();
+        }
+        let what = format!("{item} goes on after its rounds of attack");
+        kept.recorded(&key, &what, how, "attack", at);
         self.keep(&kept)
     }
 

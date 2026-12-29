@@ -26,7 +26,7 @@ fn yaml(run: &str, more: &str) -> String {
         format!("    image: '{image}'\n")
     };
     format!(
-        "version: 2\nenabled: true\nstages:\n  - uses: builtin/execution\n    checks:\n      - {{ name: unit, run: sh check.sh, report: junit }}\n  - uses: builtin/review\n    enabled: false\n  - uses: builtin/attack\n    run: {run}\n    test: 'sh \"$DEVFLOW_EXPLOIT\"'\n    feedback: off\n    control: off\n{image}{more}  - uses: builtin/completion\n"
+        "version: 2\nenabled: true\nstages:\n  - uses: builtin/plan\n  - uses: builtin/execution\n    checks:\n      - {{ name: unit, run: sh check.sh, report: junit }}\n  - uses: builtin/review\n    enabled: false\n  - uses: builtin/attack\n    run: {run}\n    test: 'sh \"$DEVFLOW_EXPLOIT\"'\n    feedback: off\n    control: off\n{image}{more}  - uses: builtin/completion\n"
     )
 }
 

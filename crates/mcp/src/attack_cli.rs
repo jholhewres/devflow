@@ -255,6 +255,22 @@ fn ci_exit(report: &serde_json::Value, block_on: &[devflow_engine::config::Sever
     )
 }
 
+/// `devflow attack <item> --continue`, the person's on a terminal.
+pub fn going_on(root: &std::path::Path, item: &str) -> ExitCode {
+    let server = server::Server::new(root);
+    let project = project::Project::at(root);
+    match flow::attack::continued(&server, &project, item) {
+        Ok(said) => {
+            println!("{said}");
+            ExitCode::SUCCESS
+        }
+        Err(why) => {
+            eprintln!("devflow attack: {why}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// `devflow attack`: the attack tool's answer, printed as JSON.
 pub fn attacking(
     root: &std::path::Path,

@@ -24,7 +24,12 @@ pub fn approve_each(config: &Config) -> bool {
 
 /// Where an item stands: done, finished (its gate passed, waiting to be
 /// checked), at work, or waiting.
-fn standing(project: &Project, item: &WorkItem) -> Standing {
+fn standing(server: &Server, project: &Project, config: &Config, item: &WorkItem) -> Standing {
+    let stopped = || {
+        // As the gate reads it: a change does not raise its own limit.
+        let (config, _) = crate::guard::in_force(project, &server.consent, config, &item.id);
+        super::covering::stopped(project, &config, &server.consent, &item.id)
+    };
     match item.state {
         State::Done => Standing::Done,
         State::Doing
@@ -33,7 +38,10 @@ fn standing(project: &Project, item: &WorkItem) -> Standing {
         {
             Standing::Finished
         }
-        State::Doing => Standing::Working,
+        State::Doing => match stopped() {
+            Some((rounds, _)) => Standing::Stuck(devflow_engine::gate::stopped_said(rounds)),
+            None => Standing::Working,
+        },
         State::Open => Standing::Waiting,
     }
 }
@@ -61,7 +69,7 @@ pub fn next(server: &Server, params: Value) -> Result<Value, String> {
                 .iter()
                 .map(|by| (by.clone(), done(by)))
                 .collect(),
-            standing: standing(&project, item),
+            standing: standing(server, &project, config, item),
         })
         .collect();
     if planned.is_empty() {

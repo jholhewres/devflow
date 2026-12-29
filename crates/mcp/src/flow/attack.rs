@@ -722,6 +722,124 @@ fn proved(
     Ok((answer, done.report))
 }
 
+/// What of the item is open, as the person is shown it to decide.
+fn open_holes(project: &Project, config: &Config, item: &str) -> Vec<String> {
+    let newest =
+        devflow_engine::covers::newest(&project.runs(), project.lineage().ok().as_ref(), item);
+    let Some((run, report)) = newest else {
+        return Vec::new();
+    };
+    let held = report["hypotheses"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|one| {
+            (one["status"] == "confirmed" || attack::fixed(one))
+                && !attack::outside_diff(one)
+                && attack::unproven(one).is_some()
+        })
+        .chain(attack::past_cap(&report))
+        .filter(|one| {
+            attack::held_severity(one)
+                .is_some_and(|severity| config.review.block_on.contains(&severity))
+        });
+    held.map(|one| {
+        let said = format!(
+            "{} {} at {}:{} (run {run})",
+            one["severity"].as_str().unwrap_or("?"),
+            one["title"].as_str().unwrap_or_default(),
+            one["file"].as_str().unwrap_or_default(),
+            one["line"]
+        );
+        said.chars()
+            .filter(|ch| !ch.is_control())
+            .take(300)
+            .collect()
+    })
+    .collect()
+}
+
+/// Nothing, while the item's rounds are not over. Once they are, only the
+/// person's yes lets the attack go on: asked through the client, else the
+/// agent is told to stop and call them.
+fn going_on(server: &Server, project: &Project, config: &Config, item: &str) -> Result<(), String> {
+    use crate::person::Answer;
+    let Some((rounds, decided)) = super::covering::stopped(project, config, &server.consent, item)
+    else {
+        return Ok(());
+    };
+    let stop = devflow_engine::gate::stopped_said(rounds);
+    if server.person.no_stands().is_some() {
+        return Err(format!("The person said no a moment ago. {stop}."));
+    }
+    let open = open_holes(project, config, item);
+    let listed = if open.is_empty() {
+        "Its last fixes are proven or wait for a proof.".to_owned()
+    } else {
+        format!("Still open:\n- {}", open.join("\n- "))
+    };
+    let more = config.stages.attack.most_rounds();
+    let answer = server.ask(
+        &format!(
+            "{rounds} rounds of devflow's attack in a row left a hole open in work item {item}. {listed}\nLet the agent go on for {more} more rounds? Yes accepts no hole: each still holds the item until its fix is proven. No stops the agent here."
+        ),
+        json!({ "type": "object", "properties": {} }),
+    );
+    match answer {
+        Answer::Accepted(_) => server.consent.go_on(
+            &project.root,
+            item,
+            decided,
+            crate::consent::How::Elicitation,
+            SystemTime::now(),
+        ),
+        Answer::Declined | Answer::Cancelled => {
+            server.person.heard_no();
+            Err(format!(
+                "The person did not say yes to more rounds. {stop}."
+            ))
+        }
+        Answer::Unasked(_) => Err(format!("{stop}.")),
+    }
+}
+
+/// `devflow attack <item> --continue`: the person, on a terminal, lets the
+/// item go on after its rounds are over.
+pub fn continued(server: &Server, project: &Project, id: &str) -> Result<String, String> {
+    let item = item_here(project, id)?;
+    let state = project.read();
+    let config = super::config_for(project, &state, &server.consent, "attack")?;
+    let (config, _) = crate::guard::in_force(project, &server.consent, config, &item.id);
+    let Some((rounds, decided)) =
+        super::covering::stopped(project, &config, &server.consent, &item.id)
+    else {
+        return Ok(format!(
+            "`{}` is not stopped at its rounds of attack: nothing to decide.",
+            item.id
+        ));
+    };
+    println!(
+        "{rounds} rounds of the attack in a row left a hole open in `{}`:\n",
+        item.id
+    );
+    for one in open_holes(project, &config, &item.id) {
+        println!("  - {one}");
+    }
+    let more = config.stages.attack.most_rounds();
+    println!("\nGoing on accepts none of them: each holds the item until its fix is proven.");
+    if !crate::cli::confirmed(&format!("Let the agent go on for {more} more rounds?"))? {
+        return Err("nothing changed: the item stays stopped".to_owned());
+    }
+    server.consent.go_on(
+        &project.root,
+        &item.id,
+        decided,
+        crate::consent::How::Terminal,
+        SystemTime::now(),
+    )?;
+    Ok(format!("`{}` goes on for {more} more rounds.", item.id))
+}
+
 /// Whether the call asks for the whole of the item's change again.
 fn whole_of(params: &Value) -> Result<bool, String> {
     match params.get("whole") {
@@ -816,6 +934,10 @@ pub fn on_item(
     let lineage = project.lineage();
     let verified = verified_of(params)?;
     let proving = proving_of(params)?;
+    // What the session's runs showed is always taken: it asks no attacker.
+    if verified.is_empty() {
+        going_on(server, project, config, &item.id)?;
+    }
     if proving {
         let run = super::text(params, "run").ok_or("`prove` goes with the attack's `run`")?;
         if !verified.is_empty() {

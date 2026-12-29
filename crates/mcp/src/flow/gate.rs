@@ -103,7 +103,7 @@ pub fn newest(runs: &Runs, item: &str, file: &str) -> Option<(String, Value)> {
     Some((name, json_at(&at)?))
 }
 
-fn read(project: &Project, item: &str, config: &Config) -> Read {
+fn read(server: &Server, project: &Project, item: &str, config: &Config) -> Read {
     let runs = &project.runs();
     let root = runs.checkout.as_path();
     let here = Here::of(root);
@@ -144,6 +144,10 @@ fn read(project: &Project, item: &str, config: &Config) -> Read {
         if seen.is_some() {
             let evidence = run.as_ref().map(|(_, evidence)| evidence);
             left = super::covering::standing(project, config, item, evidence).map(|one| one.left);
+            if let Some(left) = left.as_mut() {
+                left.stopped = super::covering::stopped(project, config, &server.consent, item)
+                    .map(|(rounds, _)| rounds);
+            }
         }
         stages.push((devflow_engine::config::ATTACK.to_owned(), seen));
     }
@@ -278,7 +282,7 @@ fn judged_for_agent(
     let (held, loosened) = crate::guard::in_force(project, &server.consent, config, &item.id);
     let config = &held;
     let hold = loosened.as_ref().and_then(|one| one.hold(&item.id));
-    let mut read = read(project, &item.id, config);
+    let mut read = read(server, project, &item.id, config);
     read.no_code = no_code(&item, kind, &read.here);
     let (gate, asked) = gated(server, project, config, &item, &read, (false, hold));
     let jev = asked.or_else(|| Jev::of(server, project, config, Some(&item.id), &[]));
@@ -405,7 +409,7 @@ fn stopped(
     let (held, loosened) = crate::guard::in_force(project, &server.consent, config, &item.id);
     let config = &held;
     let hold = loosened.as_ref().and_then(|one| one.hold(&item.id));
-    let mut read = read(project, &item.id, config);
+    let mut read = read(server, project, &item.id, config);
     read.no_code = no_code(&item, None, &read.here);
     if hook.event == Event::SubagentStop
         && !gate::subagent_changed(
@@ -546,7 +550,7 @@ fn gate_passed_on(
     let runs = project.runs();
     let (held, loosened) = crate::guard::in_force(project, &server.consent, config, &item.id);
     let config = &held;
-    let mut read = read(project, &item.id, config);
+    let mut read = read(server, project, &item.id, config);
     let criteria = criteria_of(&item.body, config);
     let last = read
         .run

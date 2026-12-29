@@ -1562,6 +1562,7 @@ pub fn json_of(report: &Value, known: &Known) -> Value {
         "run_again_cap": report["run_again_cap"].as_u64(),
         "run_again_capped": report["run_again_capped"].as_u64(),
         "feedback": feedback_shown(&report["feedback"]),
+        "pending": report["pending"],
         "carried": carried(report, known),
         "dropped": dropped(report, known),
         "coverage": report["coverage"],
@@ -2261,6 +2262,23 @@ pub fn markdown(report: &Value, known: &Known) -> String {
     if !unrecorded.is_empty() {
         out.push_str("\n## Leaves no record\n\nHoles confirmed, and attempts a control refused, that leave no record the project could see, or none devflow could place at HEAD: no log or audit line says who tried what, so the team could not have told they happened. Record each beside its fix.\n\n");
         out.push_str(&no_record_lines(&unrecorded));
+    }
+    let pending: Vec<&Value> = shown
+        .iter()
+        .filter(|one| crate::attack::is_pending(report, one))
+        .collect();
+    if !pending.is_empty() {
+        out.push_str("\n## Pending\n\nOpen below `block_on`: each holds nothing and asks for no other attack. Fix it with the next change of its code, or follow it up apart.\n\n");
+        for one in pending {
+            out.push_str(&format!(
+                "- {} {} {} at `{}:{}`\n",
+                cell(&one["id"]),
+                severity_cell(one),
+                cell(&one["class"]),
+                cell(&one["file"]),
+                one["line"]
+            ));
+        }
     }
     let carried = carried(report, known);
     if !carried.is_empty() {

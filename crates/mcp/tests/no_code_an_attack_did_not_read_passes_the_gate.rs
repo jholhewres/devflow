@@ -6,7 +6,6 @@ mod common;
 
 use common::item::{git, started, write, Started, ITEM};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 fn yaml(run: &str) -> String {
     format!(
@@ -28,40 +27,8 @@ fn commit(at: &Started, files: &[(&str, &str)]) -> String {
     git(&at.root, &["rev-parse", "HEAD"])
 }
 
-/// An attack of `base..HEAD` that found `found`, as devflow keeps it: in
-/// the item's run and in its copy outside the checkout.
 fn attacked(at: &Started, run: &str, base: &str, found: Value) {
-    let mut report = json!({
-        "version": 1, "item": ITEM, "run": run, "mode": "item", "base": base,
-        "head": git(&at.root, &["rev-parse", "HEAD"]), "covers": { "loose": "" },
-        "attackers": [{ "agent": "claude" }], "hypotheses": [],
-    });
-    for (key, value) in found.as_object().unwrap() {
-        report[key] = value.clone();
-    }
-    let text = report.to_string();
-    write(
-        &at.root,
-        &format!(".devflow/runs/{ITEM}/{run}/attack.json"),
-        &text,
-    );
-    // The project's folder in the cache, made here when nothing made it yet.
-    let hash = Sha256::digest(at.root.to_string_lossy().as_bytes());
-    let hash: String = hash
-        .iter()
-        .take(6)
-        .map(|one| format!("{one:02x}"))
-        .collect();
-    let name = at.root.file_name().unwrap().to_string_lossy();
-    let project = at
-        .home
-        .path()
-        .join(format!("cache/devflow/projects/{name}-{hash}"));
-    write(
-        &project,
-        &format!("attacks/{ITEM}/{run}/attack.json"),
-        &text,
-    );
+    at.kept_attack(run, base, found);
 }
 
 /// What the gate misses, its checks run first.

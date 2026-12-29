@@ -434,6 +434,12 @@ fn attack_fields(out: &mut String, attack: &Attack) {
     if let Some(at_once) = attack.concurrency {
         let _ = writeln!(out, "    concurrency: {at_once}");
     }
+    if let Some(rounds) = attack.rounds {
+        let _ = writeln!(
+            out,
+            "    rounds: {rounds}   # attacks in a row that leave a hole open before the person decides"
+        );
+    }
     if let Some(feedback) = attack.feedback {
         let _ = writeln!(
             out,

@@ -280,6 +280,9 @@ pub(crate) fn step_json(config: &Config, step: &Step) -> Json {
             if let Some(at_once) = stages.attack.concurrency {
                 item["concurrency"] = json!(at_once);
             }
+            if let Some(rounds) = stages.attack.rounds {
+                item["rounds"] = json!(rounds);
+            }
             if !stages.attack.regression.is_empty() {
                 item["regression"] = json!(stages.attack.regression);
             }
