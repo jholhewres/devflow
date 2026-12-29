@@ -125,7 +125,9 @@ fn a_long_call_answers_ping_says_its_progress_and_stops_when_cancelled() {
         "name": "evidence", "arguments": { "item": item, "checks": ["stuck"], "fresh": true } } }),
     );
     let began = Instant::now();
-    while !pid_at.exists() && began.elapsed() < Duration::from_secs(20) {
+    // The file is there before the number is in it.
+    let written = || std::fs::read_to_string(&pid_at).is_ok_and(|said| said.ends_with('\n'));
+    while !written() && began.elapsed() < Duration::from_secs(20) {
         std::thread::sleep(Duration::from_millis(50));
     }
     let pid = std::fs::read_to_string(&pid_at).expect("the check started");
