@@ -76,3 +76,11 @@ Check (-not (Test-Path $bin)) 'uninstalled while in use'
 $path = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment').GetValue('Path')
 Check ($path -notlike "*$(Split-Path $bin)*") 'its folder is off the PATH'
 foreach ($one in $running, $latest) { $one.StandardInput.Close(); $one.WaitForExit() }
+
+# A folder with a tool of the person's own stays on their PATH.
+$global:Sum = (Get-FileHash -Algorithm SHA256 (Join-Path $Here $Zip)).Hash.ToLower()
+& $Installer -NoRegister
+Set-Content (Join-Path (Split-Path $bin) 'deploy.cmd') '@echo off'
+& $Installer -Uninstall
+$path = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment').GetValue('Path')
+Check ($path -like "*$(Split-Path $bin)*") 'a folder with another tool stays on the PATH'

@@ -174,8 +174,8 @@ function Install-Devflow {
         Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue
         Say "removed $target"
         if (Test-Path -LiteralPath $old) { Say "still running: delete $old once your agent CLIs are closed" }
-        # Other programs may live in that folder too.
-        if (-not (Get-ChildItem -LiteralPath $dir -Filter '*.exe' | Where-Object { $_.Name -notlike '.devflow-new-*' })) {
+        # Anything else in that folder, a script too, keeps it on the PATH.
+        if (-not (Get-ChildItem -LiteralPath $dir -Force | Where-Object { $_.Name -notlike '.devflow-new-*' -and $_.Name -ne 'devflow.exe.prev' })) {
             Remove-FromPath $dir
         }
         return

@@ -247,7 +247,6 @@ fn made_their_own(root: &Path) -> String {
 }
 
 #[test]
-#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_project_set_up_but_off_is_switched_on_as_its_file_stands() {
     let dir = bare();
     let consent = Consent::at(&dir.path().join("home"));
@@ -261,12 +260,17 @@ fn a_project_set_up_but_off_is_switched_on_as_its_file_stands() {
         .unwrap()
         .for_wizard()
         .question(&project);
-    for said in [
-        "switches devflow on in this project on this machine",
-        "sets the exploit test to `npx jest \"$DEVFLOW_EXPLOIT\"`",
-        "declining leaves devflow off",
+    // The exploit test is for an attack, and none runs on Windows.
+    let attacks = !cfg!(windows);
+    for (said, here) in [
+        ("switches devflow on in this project on this machine", true),
+        (
+            "sets the exploit test to `npx jest \"$DEVFLOW_EXPLOIT\"`",
+            attacks,
+        ),
+        ("declining leaves devflow off", true),
     ] {
-        assert!(shown.contains(said), "{said}: {shown}");
+        assert_eq!(shown.contains(said), here, "{said}: {shown}");
     }
 
     let asked = set_up(dir.path(), &consent, &|_| true).unwrap();
@@ -277,7 +281,7 @@ fn a_project_set_up_but_off_is_switched_on_as_its_file_stands() {
     assert!(config.enabled && consent.made(&project.root, Ask::Enable));
     assert_eq!(
         config.stages.attack.test.as_deref(),
-        Some("npx jest \"$DEVFLOW_EXPLOIT\"")
+        attacks.then_some("npx jest \"$DEVFLOW_EXPLOIT\"")
     );
     assert_eq!(
         config.review.block_on.len(),
@@ -295,11 +299,12 @@ fn a_project_set_up_but_off_is_switched_on_as_its_file_stands() {
         .filter(|line| *line != "enabled: true" && !line.trim_start().starts_with("test: "))
         .collect();
     assert_eq!(now, kept, "{text}");
-    assert_eq!(asked_again(dir.path(), &consent), [""; 0]);
+    if attacks {
+        assert_eq!(asked_again(dir.path(), &consent), [""; 0]);
+    }
 }
 
 #[test]
-#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_no_to_the_switch_leaves_devflow_off_and_the_attack_unset() {
     let dir = bare();
     let consent = Consent::at(&dir.path().join("home"));
@@ -316,7 +321,9 @@ fn a_no_to_the_switch_leaves_devflow_off_and_the_attack_unset() {
         consent.answered(&project.root).is_empty(),
         "a no on a terminal answers no part: `devflow setup` asks again"
     );
-    assert_eq!(asked_again(dir.path(), &consent), ["Apply it?"]);
+    if !cfg!(windows) {
+        assert_eq!(asked_again(dir.path(), &consent), ["Apply it?"]);
+    }
 }
 
 #[test]

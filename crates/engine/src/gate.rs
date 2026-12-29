@@ -662,7 +662,9 @@ fn attacked(looked: &Looked, missing: &mut Vec<String>) {
         .iter()
         .any(|one| one.contains("devflow-attack"));
     if let (true, Err(why)) = (asked, crate::sandbox::attacks_here()) {
-        missing.push(format!("{why}, or the person changes stages.attack.run"));
+        // First: what follows asks for the attack.
+        let why = format!("{why}, or the person changes stages.attack.run");
+        missing.insert(before, why);
     }
 }
 

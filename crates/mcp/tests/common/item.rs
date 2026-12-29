@@ -239,6 +239,7 @@ impl Started {
         // Git Bash's `script` gives a terminal of its own, not a console of
         // Windows: the answer typed never arrives.
         if cfg!(windows) {
+            eprintln!("not run here: no terminal to answer `devflow {args}` on");
             return None;
         }
         let found = Command::new("script").arg("--version").output();
