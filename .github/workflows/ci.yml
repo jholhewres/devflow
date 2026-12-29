@@ -69,6 +69,10 @@ jobs:
   # The whole suite where paths, line ends and processes differ. No sandbox is
   # there: each test that needs one says why it did not run.
   windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [engine, cli, install]
     runs-on: windows-2025
     # A test that waits for ever ends here, with its log.
     timeout-minutes: 30
@@ -91,20 +95,30 @@ jobs:
           go-version: "1.23"
           cache: false
 
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test the engine
+        if: matrix.part == 'engine'
+        run: cargo test -p devflow-engine --locked --no-fail-fast
 
-      - run: cargo test --workspace --locked --no-fail-fast
+      - name: Test the CLI and the repository's own tools
+        if: matrix.part == 'cli'
+        run: cargo test --workspace --exclude devflow-engine --locked --no-fail-fast
 
-      - name: The tests that did not run, and why
+      - if: matrix.part == 'install'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: The tests that need a sandbox, and why they did not run
+        if: matrix.part == 'install'
         run: cargo xtask sandbox-check
 
       - name: Windows PowerShell installs, replaces and removes it
+        if: matrix.part == 'install'
         shell: powershell
         run: |
           cargo build --locked -p devflow-mcp
           ./.github/install-test.ps1 -Exe target/debug/devflow.exe
 
       - name: The binary works end to end
+        if: matrix.part == 'install'
         run: python .github/smoke.py target/debug/devflow.exe "$(cat VERSION)"
 
   manifests:
