@@ -91,7 +91,7 @@ The attack comes after the review. `stages.attack.run` decides when:
 | `run` | Attacks |
 |---|---|
 | `sensitive` | a change that is large, touches a sensitive path or reaches a risky call (a command, a query, a file path). What setup writes in a new project |
-| `per-item` | every item, and again after each change |
+| `per-item` | every item, and then each change made since |
 | `release` | only when you ask |
 | `off` | never |
 

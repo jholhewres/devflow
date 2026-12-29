@@ -92,7 +92,7 @@ O ataque vem depois da revisão. `stages.attack.run` decide quando:
 | `run` | Ataca |
 |---|---|
 | `sensitive` | uma mudança que é grande, que toca um caminho sensível ou que chega a uma chamada de risco (um comando, uma query, um caminho de arquivo). É o que o setup escreve num projeto novo |
-| `per-item` | todo item, e de novo a cada mudança |
+| `per-item` | todo item, e depois cada mudança feita desde então |
 | `release` | só quando você pede |
 | `off` | nunca |
 
