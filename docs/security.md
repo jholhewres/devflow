@@ -789,7 +789,7 @@ One synthetic `per-item` item, two holes and a first fix that shuts only one
 of them, driven to its gate as the skills of each version say
 (`the_same_item_takes_fewer_attacks_and_suites.rs`):
 
-| | 0.13.0 | Now |
+| | 0.13.0 | 0.14.0 |
 |---|---|---|
 | Attacks of the whole change | 3 | 1 |
 | Attacks of only what changed | none | 1 |

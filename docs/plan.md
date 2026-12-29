@@ -1131,6 +1131,13 @@ default has, and none earned it
 `shadow`. An exploit's control now runs by its name alone, so a runner that runs
 the whole file no longer leaves a real hole unproven.
 
+**0.14: fewer rounds.** Most of an item's time went to attacking all of it
+again after each fix. Now the fixes are proven first, together, and only what
+changed is attacked; a hole below `block_on` is pending; after
+`stages.attack.rounds` rounds the person decides ([security](security.md#rounds)).
+What an attack covered is read by content, never by date
+(`crates/engine/src/covers.rs`), from the copies kept outside the checkout.
+
 ## Release
 
 `VERSION` is the one version. `cargo xtask version-sync` writes it into the
