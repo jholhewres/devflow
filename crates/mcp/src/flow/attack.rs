@@ -1060,7 +1060,7 @@ pub fn on_item(
         }
         let last = standing.left.covered.last.as_ref()?;
         let diff = standing.diff(root).ok()?;
-        (!diff.trim().is_empty()).then(|| (last, diff))
+        (!diff.trim().is_empty()).then_some((last, diff))
     });
     let mut narrow = None;
     let base = match (since, &standing) {

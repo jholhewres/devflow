@@ -2,8 +2,8 @@
 //! home is in the checkout (devflow as its own host): a copy of each run's
 //! report and exploits in the project's cache. A report the repository
 //! carries never decides what is refuted ([`crate::attack::earlier_report`]),
-//! so only this copy is read back; the gate still reads the run beside the
-//! item.
+//! so only this copy is read back; the gate reads it with the run beside
+//! the item, and a hole open in either holds ([`crate::covers`]).
 
 use std::path::{Path, PathBuf};
 

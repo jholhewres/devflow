@@ -144,6 +144,23 @@ fn real(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
+/// The copy's word, with each hole confirmed only in the checkout: what
+/// either was changed to say lets no hole go.
+fn strictest(own: &Value, mut copy: Value) -> Value {
+    let confirmed = |one: &Value| one["status"] == "confirmed";
+    let own = own["hypotheses"].as_array().into_iter().flatten();
+    if let Some(kept) = copy["hypotheses"].as_array_mut() {
+        for hole in own.filter(|one| confirmed(one)) {
+            match kept.iter_mut().find(|one| one["id"] == hole["id"]) {
+                Some(one) if !confirmed(one) => *one = hole.clone(),
+                Some(_) => {}
+                None => kept.push(hole.clone()),
+            }
+        }
+    }
+    copy
+}
+
 /// The item's attacks, oldest first. Once one has its copy outside the
 /// checkout, a later run without one is no attack of devflow's.
 fn kept(item: &Item) -> Vec<Kept> {
@@ -177,8 +194,10 @@ fn kept(item: &Item) -> Vec<Kept> {
                 rounds: counted(&own).max(counted(&copy)),
                 trusted: outside || copy.is_some(),
                 run,
-                // What was changed in the checkout since is no attack's word.
-                report: copy.or(own)?,
+                report: match (own, copy) {
+                    (Some(own), Some(copy)) => strictest(&own, copy),
+                    (own, copy) => copy.or(own)?,
+                },
             })
         })
         .collect();

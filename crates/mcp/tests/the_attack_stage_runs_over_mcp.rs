@@ -256,7 +256,7 @@ fn lineage_of(home: &Path, item: &str) -> std::path::PathBuf {
 /// project's cache, and a second attack of the item reads that copy. It
 /// runs again the hole the first confirmed and keeps what it refuted behind
 /// a control, while an attack.json planted in the checkout's runs folder
-/// decides nothing and the gate reads the run beside the item.
+/// decides nothing and the gate holds what either the run or its copy shows.
 #[cfg(unix)]
 #[test]
 fn a_second_attack_of_an_item_runs_again_what_its_first_confirmed_and_keeps_what_it_refuted() {
@@ -327,7 +327,7 @@ fn a_second_attack_of_an_item_runs_again_what_its_first_confirmed_and_keeps_what
     );
     assert!(lineage.join(&run).join("exploits/h1").is_dir());
 
-    // The gate reads the run beside the item: the copy says nothing to it.
+    // The gate reads both: a copy changed lets go of no hole the run shows.
     let mut tampered = kept.clone();
     tampered["hypotheses"][0]["status"] = json!("refuted");
     std::fs::write(&copy, tampered.to_string()).unwrap();

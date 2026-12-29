@@ -1554,7 +1554,8 @@ repository carries never decides what is refuted. With devflow as its own
 host an item's runs are in the checkout (`.devflow/runs/`), so each
 attack's report and exploits are also kept in devflow's cache for the
 project, under `attacks/<item>/<run>/`, and the item's next attack reads
-only that copy; the gate still reads the run beside the item. The session's
+only that copy; the gate reads it with the run beside the item, and a hole open in either
+holds. The session's
 runs (`verified`) and each proof keep the run again, its report and the
 exploits of the hypotheses the call added (a bypass's), only when the copy
 holds that run as it stood before the call: a run found only in the

@@ -199,7 +199,8 @@ one with no `run`, and what `devflow setup` writes; `per-item`; `release`),
 `model`, `test` (the command that runs one exploit test), `sandbox` and
 `image`, `regression`, `attackers` (each an `agent`, a `model` and a `lens`:
 `access`, `injection`, `model`, `supply` or `logic`, where its turn starts)
-and `concurrency`, `feedback` and `bypass` (`on` unless `off`: each attacker's
+and `concurrency`, `rounds` (how many attacks in a row may leave a hole open
+before the person decides, 3 unless said), `feedback` and `bypass` (`on` unless `off`: each attacker's
 second turn on what the sandbox showed, and one more turn to get past a
 proven fix). `budget` is no longer read: devflow measures an attack by time,
 tokens and outcome, and its turn is held by its timeout alone; one an older
@@ -223,8 +224,7 @@ and worktrees, and the one holding it is given `$DEVPIT_LOCK_POSTGRES_TEST`.
 
 Show the before and after, ask for a yes (through the question tool when
 there is one), then call it again with `"apply": true`. `enabled` and `decisions.mode: enforce` go through the
-person's click, like activation: tell them where to click
-instead of setting them.
+person's click, like activation: tell them where to click instead of setting them.
 
 Done when the tool reported the change written, or the reply says which click
 the change waits for.
