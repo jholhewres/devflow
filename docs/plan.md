@@ -1137,6 +1137,8 @@ changed is attacked; a hole below `block_on` is pending; after
 `stages.attack.rounds` rounds the person decides ([security](security.md#rounds)).
 What an attack covered is read by content, never by date
 (`crates/engine/src/covers.rs`), from the copies kept outside the checkout.
+0.14.0 had no files published, since the release's checks failed on a test that
+needs a sandbox; 0.14.1 is the first version to install with these changes.
 
 ## Release
 
