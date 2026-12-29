@@ -46,7 +46,7 @@ fn plain(said: &str) -> Result<String, String> {
             "each path of a surface is one line of 1 to {MOST_PATH} bytes"
         ));
     }
-    if said.starts_with('/') {
+    if said.starts_with('/') || Path::new(said).is_absolute() {
         return Err(format!(
             "`{said}` is absolute: name it from the repository's top"
         ));

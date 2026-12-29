@@ -22,8 +22,15 @@ pub fn spawn_with(spawner: Spawner) -> Result<(), String> {
 /// `Command::new` for a program that runs on the person's behalf: git, a
 /// check's shell, an agent CLI. A bare name is looked up on `PATH` first, so
 /// the spawn gets a path; a host's [`Spawner`] decides instead when it set one.
+/// Its stdin is empty unless the caller gives one: `devflow mcp`'s own is
+/// always being read, and on Windows a child that inherits it waits for ever.
 pub fn command(program: impl AsRef<OsStr>) -> Command {
-    let program = program.as_ref();
+    let mut command = named(program.as_ref());
+    command.stdin(std::process::Stdio::null());
+    command
+}
+
+fn named(program: &OsStr) -> Command {
     if let Some(spawner) = SPAWNER.get() {
         return spawner(program);
     }

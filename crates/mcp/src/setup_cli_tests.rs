@@ -38,6 +38,7 @@ fn project() -> tempfile::TempDir {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn the_attack_is_set_up_after_one_yes_on_a_terminal() {
     let dir = project();
     let consent = Consent::at(&dir.path().join("home"));
@@ -75,6 +76,7 @@ fn the_attack_is_set_up_after_one_yes_on_a_terminal() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_no_on_the_terminal_writes_nothing() {
     let dir = project();
     let consent = Consent::at(&dir.path().join("home"));
@@ -139,6 +141,7 @@ fn asked_again(root: &Path, consent: &Consent) -> Vec<String> {
 const SWITCH: &str = "Switch devflow on in this project, on this machine?";
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn the_switchs_yes_readies_the_attack_too() {
     let dir = bare();
     let consent = Consent::at(&dir.path().join("home"));
@@ -244,6 +247,7 @@ fn made_their_own(root: &Path) -> String {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_project_set_up_but_off_is_switched_on_as_its_file_stands() {
     let dir = bare();
     let consent = Consent::at(&dir.path().join("home"));
@@ -295,6 +299,7 @@ fn a_project_set_up_but_off_is_switched_on_as_its_file_stands() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_no_to_the_switch_leaves_devflow_off_and_the_attack_unset() {
     let dir = bare();
     let consent = Consent::at(&dir.path().join("home"));
@@ -315,6 +320,7 @@ fn a_no_to_the_switch_leaves_devflow_off_and_the_attack_unset() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_runner_devflow_does_not_know_is_said_with_its_command_and_not_asked() {
     let dir = tempfile::tempdir().unwrap();
     let consent = Consent::at(&dir.path().join("home"));
@@ -347,6 +353,7 @@ fn a_runner_devflow_does_not_know_is_said_with_its_command_and_not_asked() {
 const TARGETS: &str = "Allow these targets, on this machine?";
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn the_targets_listed_are_asked_on_their_own_after_the_switch() {
     let dir = bare();
     let consent = Consent::at(&dir.path().join("home"));
@@ -389,6 +396,7 @@ fn the_targets_listed_are_asked_on_their_own_after_the_switch() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_project_already_on_is_asked_only_what_the_attack_lacks() {
     let dir = project();
     let consent = Consent::at(&dir.path().join("home"));
@@ -681,6 +689,7 @@ fn the_docs_name_no_flag_devflow_setup_does_not_have() {
 /// and nothing is written. The same value again asks nothing, and
 /// `--image` counts where docker is not here too.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_flag_for_a_field_already_set_is_asked_as_a_replacement_or_refused_with_its_command() {
     let dir = project();
     let consent = Consent::at(&dir.path().join("home"));

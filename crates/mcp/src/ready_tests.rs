@@ -94,6 +94,7 @@ fn config(project: &Project) -> devflow_engine::config::Config {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_project_devpit_switched_on_is_asked_once_and_keeps_devpits_words() {
     let (dir, project) = repo(&[
         (".devpit/devflow/devflow.yaml", &devpits()),
@@ -161,6 +162,7 @@ fn a_project_devpit_switched_on_is_asked_once_and_keeps_devpits_words() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn an_answer_that_does_not_read_writes_nothing() {
     // No runner found: the command is the one field.
     let (dir, project) = repo(&[(".devpit/devflow/devflow.yaml", &devpits())]);
@@ -192,6 +194,7 @@ fn an_answer_that_does_not_read_writes_nothing() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn the_command_is_asked_only_when_none_is_found() {
     let (dir, project) = repo(&[(".devpit/devflow/devflow.yaml", &devpits())]);
     let consent = Consent::at(&dir.path().join("home"));
@@ -272,6 +275,7 @@ fn the_image_is_said_when_found_and_asked_only_where_docker_runs_without_one() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_project_with_nothing_set_up_gets_the_recommended_setup_with_the_attack() {
     let (dir, project) = repo(&[("Cargo.toml", "[package]\nname = \"shop\"\n")]);
     let consent = Consent::at(&dir.path().join("home"));
@@ -301,6 +305,7 @@ fn a_project_with_nothing_set_up_gets_the_recommended_setup_with_the_attack() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn an_attack_stage_switched_off_is_switched_on_for_attacks_asked_by_name() {
     let off = devpits().replace("    run: sensitive\n", "    run: off\n");
     let (dir, project) = repo(&[(".devpit/devflow/devflow.yaml", &off)]);
@@ -324,6 +329,7 @@ fn an_attack_stage_switched_off_is_switched_on_for_attacks_asked_by_name() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_listed_target_is_asked_with_what_it_resolves_to_and_confirmed_only_when_ticked() {
     let yaml = format!(
         "{}security:\n  targets:\n    - http://127.0.0.1:8080\n    - http://no-such-service-here:8080\n",
@@ -410,6 +416,7 @@ fn a_field_that_was_not_asked_is_not_read() {
 /// What MCP lets a question ask: a flat form of strings, numbers and
 /// booleans, each with only the keywords the spec names.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn the_question_is_a_flat_form_of_what_elicitation_allows() {
     let yaml = format!(
         "{}security:\n  targets:\n    - http://127.0.0.1:8080\n",
@@ -470,6 +477,7 @@ fn devpits_older() -> String {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_yes_edits_devpits_older_file_in_place_and_keeps_its_words() {
     let older = devpits_older();
     let (dir, project) = repo(&[
@@ -587,6 +595,7 @@ fn the_setups_question_keeps_an_attack_stage_that_is_off() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn the_setups_question_reads_no_field_and_allows_no_target() {
     // No runner devflow knows, and a target listed: the attack asks both,
     // the setup neither.

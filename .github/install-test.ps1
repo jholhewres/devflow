@@ -8,7 +8,7 @@ param([Parameter(Mandatory)][string]$Exe)
 
 $ErrorActionPreference = 'Stop'
 $script:Installer = Join-Path $PSScriptRoot '..\install.ps1'
-$script:Here = Join-Path $env:RUNNER_TEMP 'an install with spaces'
+$global:Here = Join-Path $env:RUNNER_TEMP 'an install with spaces'
 New-Item -ItemType Directory -Force -Path $Here | Out-Null
 $env:USERPROFILE = Join-Path $Here 'home'
 New-Item -ItemType Directory -Force -Path $env:USERPROFILE | Out-Null
@@ -18,13 +18,14 @@ function Check([bool]$Holds, [string]$What) {
     Write-Host "ok  $What"
 }
 
-$name = 'devflow_0.15.0_windows_amd64.zip'
+# Global: `$script:` in a function is the script that calls it.
+$global:Zip = 'devflow_0.15.0_windows_amd64.zip'
 $staged = Join-Path $Here 'staged'
 New-Item -ItemType Directory -Force -Path $staged | Out-Null
 Copy-Item $Exe (Join-Path $staged 'devflow.exe')
-Compress-Archive -Path (Join-Path $staged 'devflow.exe') -DestinationPath (Join-Path $Here $name) -Force
-$script:Sum = (Get-FileHash -Algorithm SHA256 (Join-Path $Here $name)).Hash.ToLower()
-$script:Asked = @()
+Compress-Archive -Path (Join-Path $staged 'devflow.exe') -DestinationPath (Join-Path $Here $Zip) -Force
+$global:Sum = (Get-FileHash -Algorithm SHA256 (Join-Path $Here $Zip)).Hash.ToLower()
+$global:Asked = @()
 
 # The newest is a pre-release, the oldest has no Windows zip.
 function Invoke-RestMethod {
@@ -37,9 +38,9 @@ function Invoke-RestMethod {
 '@
 }
 function Invoke-WebRequest([switch]$UseBasicParsing, [string]$Uri, [string]$OutFile) {
-    $script:Asked += $Uri
-    if ($Uri -like '*.zip') { Copy-Item (Join-Path $script:Here $script:name) $OutFile; return }
-    if ($Uri -like '*/checksums.txt') { Set-Content $OutFile "$script:Sum  $script:name"; return }
+    $global:Asked += $Uri
+    if ($Uri -like '*.zip') { Copy-Item (Join-Path $global:Here $global:Zip) $OutFile; return }
+    if ($Uri -like '*/checksums.txt') { Set-Content $OutFile "$global:Sum  $global:Zip"; return }
     throw "404 $Uri"
 }
 
@@ -62,7 +63,7 @@ $running = [System.Diagnostics.Process]::Start($start)
 Check (-not $running.HasExited) 'the one that ran still runs'
 & $bin --version | Out-Null
 Check ($LASTEXITCODE -eq 0) 'installed again over one in use'
-$Sum = '0' * 64
+$global:Sum = '0' * 64
 $refused = ''
 try { & $Installer -NoRegister } catch { $refused = "$_" }
 Check ($refused -like '*does not match its checksum*') 'a zip that is not the one signed is refused'

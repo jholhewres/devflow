@@ -558,6 +558,12 @@ fn a_whole_review_answers_records_and_comments_as_devpit_does() {
             text
         }
     };
+    // JSON says `\\` twice, and `\"` is no path.
+    let masked_json = |text: &str| {
+        let top = root.display().to_string();
+        let text = text.replace(&top.replace('\\', "\\\\"), "<ROOT>");
+        text.replace("\\\\", if cfg!(windows) { "/" } else { "\\\\" })
+    };
     same(
         "review-first-next",
         &masked(b::review::summary(&done)["next"].as_str().expect("next")),
@@ -581,20 +587,24 @@ fn a_whole_review_answers_records_and_comments_as_devpit_does() {
     .expect("again");
     same(
         "review-again-summary",
-        &masked(&pretty(&b::review::summary(&again))),
+        &masked_json(&pretty(&b::review::summary(&again))),
     );
     for file in ["findings.json", "review.json"] {
         let kept = std::fs::read_to_string(Path::new(&again.folder).join(file)).expect(file);
         same(
             &format!("review-run-{}", file.replace('.', "_")),
-            &masked(&pretty_text(&kept)),
+            &masked_json(&pretty_text(&kept)),
         );
     }
     for file in ["review-context.md", "devflow-findings.schema.json"] {
         let kept = std::fs::read_to_string(Path::new(&again.folder).join(file)).expect(file);
         same(
             &format!("review-run-{}", file.replace('.', "_")),
-            &masked(&kept),
+            &if file.ends_with(".json") {
+                masked_json(&kept)
+            } else {
+                masked(&kept)
+            },
         );
     }
     same(

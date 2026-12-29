@@ -936,6 +936,7 @@ fn the_doctor_points_at_the_canary_that_proves_the_attacks_sandbox() {
 /// command and an image all the same. Nothing of it runs: the doctor says
 /// devflow is not on, and how the person switches it on.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn doctor_attack_runs_nothing_of_a_project_the_person_did_not_switch_on() {
     let (dir, root) = attacked(GO_IN_DOCKER);
     let ran = dir.path().join("ran");

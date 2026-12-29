@@ -75,7 +75,7 @@ jobs:
         part: [engine, cli, install]
     runs-on: windows-2025
     # A test that waits for ever ends here, with its log.
-    timeout-minutes: 30
+    timeout-minutes: 20
     defaults:
       run:
         shell: bash

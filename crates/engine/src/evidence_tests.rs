@@ -352,7 +352,8 @@ fn the_report_leads_to_a_short_summary_with_the_counts_the_failures_and_the_path
     assert_eq!(unit["last_lines"], json!(["the last words"]));
     let run = runs_of(&root.path().real().expect("real"))
         .home
-        .join("card_1/20261011T143005Z")
+        .join("card_1")
+        .join("20261011T143005Z")
         .display()
         .to_string();
     assert_eq!(said["run"], run);
