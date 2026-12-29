@@ -141,7 +141,16 @@ fn read(server: &Server, project: &Project, item: &str, config: &Config) -> Read
     if attack_due(project, item, config, &here) {
         // A run the checks' own runs pushed out is still in its copy.
         let seen = devflow_engine::covers::newest(runs, project.lineage().ok().as_ref(), item);
-        if seen.is_some() {
+        let uncopied = || {
+            let lineage = project.lineage().ok();
+            devflow_engine::covers::uncopied(runs, lineage.as_ref(), item)
+        };
+        if seen.is_none() {
+            left = uncopied().map(|run| gate::Left {
+                uncopied: Some(run),
+                ..gate::Left::default()
+            });
+        } else {
             let evidence = run.as_ref().map(|(_, evidence)| evidence);
             left = super::covering::standing(project, config, item, evidence).map(|one| one.left);
             if super::covering::base_of(project, item).is_none() {
@@ -150,10 +159,10 @@ fn read(server: &Server, project: &Project, item: &str, config: &Config) -> Read
                     ..gate::Left::default()
                 });
             }
-            if let Some(left) = left.as_mut() {
-                left.stopped = super::covering::stopped(project, config, &server.consent, item)
-                    .map(|(rounds, _)| rounds);
-            }
+        }
+        if let Some(left) = left.as_mut() {
+            left.stopped = super::covering::stopped(project, config, &server.consent, item)
+                .map(|(rounds, _)| rounds);
         }
         stages.push((devflow_engine::config::ATTACK.to_owned(), seen));
     }

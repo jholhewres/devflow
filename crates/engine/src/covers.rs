@@ -57,8 +57,7 @@ pub struct Covered {
     /// Holes an earlier attack proved shut, not proven for the code as it
     /// stands and not in the newest report.
     pub reopened: Vec<Reopened>,
-    /// No attack of only a change can count now: the copies outside the
-    /// checkout cannot be read, or the newest attack has none.
+    /// The copies outside the checkout cannot be read, so no attack counts.
     pub unkept: bool,
 }
 
@@ -161,9 +160,26 @@ fn strictest(own: &Value, mut copy: Value) -> Value {
     copy
 }
 
-/// The item's attacks, oldest first. Once one has its copy outside the
-/// checkout, a later run without one is no attack of devflow's.
+/// The item's attacks, oldest first. A run with no copy outside the checkout
+/// is not told from one written there by hand, so it is none.
 fn kept(item: &Item) -> Vec<Kept> {
+    let mut found = beside(item);
+    found.retain(|one| one.trusted);
+    found
+}
+
+/// The newest run beside the item that holds a report and has no copy
+/// outside the checkout.
+pub fn uncopied(runs: &Runs, lineage: Option<&Runs>, card: &str) -> Option<String> {
+    beside(&of(runs, lineage, card))
+        .into_iter()
+        .rev()
+        .find(|one| !one.trusted)
+        .map(|one| one.run)
+}
+
+/// Every report kept for the item, with a copy or not, oldest first.
+fn beside(item: &Item) -> Vec<Kept> {
     let outside = !real(&item.runs.home).starts_with(real(item.root));
     let mut all: Vec<String> = names(item.runs, item.card);
     all.extend(
@@ -173,8 +189,7 @@ fn kept(item: &Item) -> Vec<Kept> {
     );
     all.sort_by(|a, b| runs::order_of(a).cmp(&runs::order_of(b)));
     all.dedup();
-    let mut found: Vec<Kept> = all
-        .into_iter()
+    all.into_iter()
         .filter_map(|run| {
             let own = text_in(item.runs, item.card, &run);
             let copy = item
@@ -200,13 +215,7 @@ fn kept(item: &Item) -> Vec<Kept> {
                 },
             })
         })
-        .collect();
-    let mut copied = false;
-    found.retain(|one| {
-        copied |= one.trusted;
-        one.trusted || !copied
-    });
-    found
+        .collect()
 }
 
 /// The newest attack of the item, where it is kept.
@@ -216,18 +225,22 @@ pub fn newest(runs: &Runs, lineage: Option<&Runs>, card: &str) -> Option<(String
 
 /// The item's attacks, where each is kept, oldest first.
 pub fn all(runs: &Runs, lineage: Option<&Runs>, card: &str) -> Vec<(String, Value)> {
-    let item = Item {
+    kept(&of(runs, lineage, card))
+        .into_iter()
+        .map(|one| (one.run, one.report))
+        .collect()
+}
+
+/// The item, for what asks git nothing.
+fn of<'a>(runs: &'a Runs, lineage: Option<&'a Runs>, card: &'a str) -> Item<'a> {
+    Item {
         root: &runs.checkout,
         runs,
         lineage,
         card,
         base: "",
         head: "",
-    };
-    kept(&item)
-        .into_iter()
-        .map(|one| (one.run, one.report))
-        .collect()
+    }
 }
 
 /// The attacks that reach back to where the item began, oldest first.
@@ -238,6 +251,7 @@ fn links(item: &Item, kept: &[Kept]) -> Vec<Link> {
         let named = git::commit_of(item.root, base).is_ok_and(|at| at == base)
             && git::commit_of(item.root, head).is_ok_and(|at| at == head);
         if !named
+            || !one.trusted
             || crate::attack::unanswered(&one.report)
             || crate::attack::followed_up(&one.report)
         {
@@ -250,7 +264,6 @@ fn links(item: &Item, kept: &[Kept]) -> Vec<Link> {
             links
                 .iter()
                 .rev()
-                .filter(|_| one.trusted)
                 .find(|link| link.head == base)
                 .map(|link| link.began.clone())
         };
@@ -269,7 +282,7 @@ fn links(item: &Item, kept: &[Kept]) -> Vec<Link> {
 /// The item's rounds in a row ([`Rounds`]). What the checkout says can only
 /// add to them: a clean attack ends them only as its copy outside has it.
 pub fn rounds(item: &Item, decided: Option<&Decided>) -> Rounds {
-    let kept = kept(item);
+    let kept = beside(item);
     let reached: Vec<String> = links(item, &kept)
         .into_iter()
         .map(|link| link.run)
@@ -445,8 +458,7 @@ pub fn read(item: &Item, proofs: &[String]) -> Result<Covered, git::GitError> {
         }
     }
     let outside = !real(&item.runs.home).starts_with(real(item.root));
-    found.unkept =
-        !outside && (item.lineage.is_none() || kept.last().is_some_and(|one| !one.trusted));
+    found.unkept = !outside && item.lineage.is_none();
     proven(item, &kept, &mut found);
     Ok(found)
 }

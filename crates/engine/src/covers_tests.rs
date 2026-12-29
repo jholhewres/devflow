@@ -154,9 +154,10 @@ fn an_attack_is_read_as_its_copy_outside_the_checkout_has_it() {
     let fix = at.commit(&[("a.rs", "hole\n")]);
     at.kept(2, &first, &fix, json!({}), &at.runs);
     assert_eq!(at.read(&base).files, ["a.rs"], "no copy of it");
-    std::fs::rename(&at.copies.home, at.root.join("../aside")).expect("aside");
-    assert!(at.read(&base).unkept, "no copy at all");
-    std::fs::rename(at.root.join("../aside"), &at.copies.home).expect("back");
+    assert_eq!(
+        uncopied(&at.runs, Some(&at.copies), "1").as_deref(),
+        Some("20990101T000002Z")
+    );
     // Nor one planted where the checkout kept its runs before.
     let planted = Runs {
         home: at.root.join(runs::RUNS),

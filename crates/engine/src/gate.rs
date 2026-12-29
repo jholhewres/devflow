@@ -239,6 +239,9 @@ pub struct Looked<'a> {
 /// What the item's attacks left unread, and whether an attack is due on it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Left {
+    /// The newest attack found only in the checkout, when none has its copy
+    /// outside: it does not count.
+    pub uncopied: Option<String>,
     pub covered: crate::covers::Covered,
     pub due: bool,
     /// The rounds in a row that left a hole open, once they reach the most
@@ -657,7 +660,16 @@ fn attacked(looked: &Looked, missing: &mut Vec<String>) {
         return;
     };
     let item = looked.dialect.item;
+    let stopped = looked.left.and_then(|left| left.stopped);
     match seen {
+        None if stopped.is_some() => missing.extend(stopped.map(stopped_said)),
+        None if looked.left.is_some_and(|left| left.uncopied.is_some()) => {
+            let run = looked.left.and_then(|left| left.uncopied.as_deref());
+            missing.push(format!(
+                "the attack in {} has no copy outside the checkout, which devflow keeps of each one it runs, so it does not count (it ran on another machine, devflow's cache was cleared or cannot be written, or the report was not devflow's): run the attack stage again (devflow-attack)",
+                run.unwrap_or_default()
+            ));
+        }
         None => missing.push(format!(
             "the attack stage has not run on this {item}: run it (devflow-attack), which keeps attack.json"
         )),
@@ -668,7 +680,7 @@ fn attacked(looked: &Looked, missing: &mut Vec<String>) {
                 ));
                 return;
             }
-            if let Some(rounds) = looked.left.and_then(|left| left.stopped) {
+            if let Some(rounds) = stopped {
                 missing.push(stopped_said(rounds));
                 return;
             }

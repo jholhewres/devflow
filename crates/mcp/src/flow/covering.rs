@@ -105,7 +105,7 @@ pub fn standing(
         left: Left {
             covered,
             due,
-            stopped: None,
+            ..Left::default()
         },
     })
 }

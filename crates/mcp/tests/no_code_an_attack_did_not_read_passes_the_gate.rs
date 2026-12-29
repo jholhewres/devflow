@@ -117,6 +117,25 @@ fn what_is_changed_in_the_checkout_hides_no_code_and_no_hole() {
     holds(&mut at, "its runs deleted and started again");
 }
 
+/// An attack counts by its copy outside the checkout, the item's first too:
+/// one found only beside the item is said, and asked for once more.
+#[test]
+fn an_attack_with_no_copy_outside_the_checkout_is_asked_for_again() {
+    for run in ["per-item", "sensitive"] {
+        let mut at = at(run);
+        let base = git(&at.root, &["rev-parse", "HEAD"]);
+        commit(&at, &[("src/auth/a.txt", "a\n")]);
+        attacked(&at, "20260101T000001Z", &base, json!({}));
+        assert_eq!(missing(&mut at), "[]");
+        std::fs::remove_dir_all(at.copies()).unwrap();
+        let held = missing(&mut at);
+        assert!(held.contains("20260101T000001Z"), "{held}");
+        assert!(held.contains("no copy outside the checkout"), "{held}");
+        attacked(&at, "20260101T000002Z", &base, json!({}));
+        assert_eq!(missing(&mut at), "[]");
+    }
+}
+
 /// Work moved to a history of its own is not work nobody has to attack.
 #[test]
 fn a_history_that_left_where_the_item_started_is_held() {
