@@ -29,12 +29,14 @@ impl Standing {
 }
 
 /// Where `item`'s change begins: where it started, else where HEAD left the
-/// default branch, also when the commit it started at is gone.
+/// default branch, also when the commit it started at is gone. `None` when
+/// HEAD no longer shares history with the start.
 pub fn base_of(project: &Project, item: &str) -> Option<String> {
     let root = project.root.as_path();
-    devflow_engine::started::start_of(&project.runs(), item)
-        .and_then(|started| git::review_base(root, Some(&started)).ok())
-        .or_else(|| git::review_base(root, None).ok())
+    let started = project
+        .start_of(item)
+        .filter(|started| git::commit_of(root, started).is_ok());
+    git::review_base(root, started.as_deref()).ok()
 }
 
 /// The item's rounds in a row that left a hole open at `block_on`, once

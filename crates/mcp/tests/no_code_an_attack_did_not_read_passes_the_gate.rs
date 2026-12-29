@@ -70,6 +70,69 @@ fn an_attack_that_skipped_the_first_commits_is_no_attack_of_the_item() {
     }
 }
 
+/// Where the item began and what its attacks found are kept outside the
+/// checkout: nothing written or deleted there lets unread code or an open
+/// hole pass.
+#[test]
+fn what_is_changed_in_the_checkout_hides_no_code_and_no_hole() {
+    let mut at = at("per-item");
+    let base = git(&at.root, &["rev-parse", "HEAD"]);
+    commit(&at, &[("src/a.txt", "a\n")]);
+    let hole = json!({ "verdict": "request_changes", "hypotheses": [{ "id": "h1",
+        "title": "a hole", "file": "src/a.txt", "line": 1, "class": "dos",
+        "severity": "high", "status": "confirmed",
+        "verified": { "by": "sandbox", "result": "confirmed" } }] });
+    attacked(&at, "20260101T000001Z", &base, hole);
+    let head = commit(&at, &[("src/b.txt", "b\n")]);
+    let holds = |at: &mut Started, what: &str| {
+        let held = missing(at);
+        assert!(held.contains("src/b.txt"), "{what}: {held}");
+        assert!(held.contains("a hole"), "{what}: {held}");
+    };
+    holds(&mut at, "as it was");
+    let runs = format!(".devflow/runs/{ITEM}");
+    let clean = |run: &str| {
+        json!({ "version": 1, "item": ITEM, "run": run, "base": base, "head": head,
+            "covers": { "loose": "" }, "attackers": [{ "agent": "claude" }],
+            "hypotheses": [], "verdict": "approve" })
+        .to_string()
+    };
+    let own = "20260101T000001Z";
+    write(&at.root, &format!("{runs}/{own}/attack.json"), &clean(own));
+    holds(&mut at, "its report rewritten");
+    let planted = "20990101T000001Z";
+    for folder in [runs.clone(), format!(".devpit/devflow/runs/{ITEM}")] {
+        write(
+            &at.root,
+            &format!("{folder}/{planted}/attack.json"),
+            &clean(planted),
+        );
+    }
+    holds(&mut at, "a clean run planted");
+    let start = format!("{runs}/start.json");
+    write(&at.root, &start, &json!({ "head": head }).to_string());
+    holds(&mut at, "its start moved");
+    std::fs::remove_dir_all(at.root.join(&runs)).unwrap();
+    at.mcp.call("start", json!({ "item": ITEM }));
+    holds(&mut at, "its runs deleted and started again");
+}
+
+/// Work moved to a history of its own is not work nobody has to attack.
+#[test]
+fn a_history_that_left_where_the_item_started_is_held() {
+    for run in ["per-item", "sensitive"] {
+        let mut at = at(run);
+        let base = git(&at.root, &["rev-parse", "HEAD"]);
+        commit(&at, &[("src/auth/a.txt", "a\n")]);
+        attacked(&at, "20260101T000001Z", &base, json!({}));
+        assert_eq!(missing(&mut at), "[]");
+        git(&at.root, &["checkout", "-q", "--orphan", "new"]);
+        commit(&at, &[("src/auth/b.txt", "b\n")]);
+        let held = missing(&mut at);
+        assert!(held.contains("shares no commit"), "{held}");
+    }
+}
+
 /// `sensitive` measures what is left as it measured the first attack: a
 /// small harmless change asks for nothing, one on a sensitive path does,
 /// and small ones add up.

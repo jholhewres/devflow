@@ -717,7 +717,12 @@ fn some_of(files: &[String]) -> String {
 /// that code left behind.
 fn unread_by_attacks(left: &Left, per_item: bool, missing: &mut Vec<String>) {
     let covered = &left.covered;
-    if left.due {
+    if left.due && covered.files.is_empty() && covered.last.is_none() {
+        missing.push(
+            "HEAD shares no commit with where the work started, so nobody can say what changed: put the work back on the branch it came from (devflow-execution)"
+                .to_owned(),
+        );
+    } else if left.due {
         let files = some_of(&covered.files);
         missing.push(match &covered.last {
             Some(last) => format!(

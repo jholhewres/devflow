@@ -82,7 +82,7 @@ fn short(commit: &str) -> &str {
 /// left the default branch. Never a base a tool was given.
 pub fn base_of(project: &Project, item: &str) -> Option<String> {
     let root = project.root.as_path();
-    let started = devflow_engine::started::start_of(&project.runs(), item);
+    let started = project.start_of(item);
     started
         .and_then(|commit| git::commit_of(root, &commit).ok())
         .or_else(|| git::review_base(root, None).ok())

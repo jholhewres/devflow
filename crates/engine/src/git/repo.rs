@@ -5,14 +5,22 @@ use std::path::Path;
 use super::GitError;
 
 /// git in `root`, strict: a non-zero exit is an error. `core.quotepath=false`
-/// so a path with bytes past 0x7f comes back as written.
+/// so a path with bytes past 0x7f comes back as written. History is read as
+/// it was committed (no replaced object, no graft) and a diff as git writes
+/// it, never through a program the repository's settings name.
 pub(crate) fn run(root: &Path, args: &[&str]) -> Result<String, GitError> {
+    let mut args = args.to_vec();
+    if let Some(at) = args.iter().take(2).position(|arg| *arg == "diff") {
+        args.splice(at + 1..at + 1, ["--no-ext-diff", "--no-textconv"]);
+    }
     let output = crate::env::command("git")
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
+        .env("GIT_GRAFT_FILE", "/dev/null")
         .arg("-c")
         .arg("core.quotepath=false")
         .arg("-C")
         .arg(root)
-        .args(args)
+        .args(&args)
         .output()
         .map_err(|err| match err.kind() {
             std::io::ErrorKind::NotFound => GitError::Missing,

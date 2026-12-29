@@ -144,6 +144,12 @@ fn read(server: &Server, project: &Project, item: &str, config: &Config) -> Read
         if seen.is_some() {
             let evidence = run.as_ref().map(|(_, evidence)| evidence);
             left = super::covering::standing(project, config, item, evidence).map(|one| one.left);
+            if super::covering::base_of(project, item).is_none() {
+                left = Some(gate::Left {
+                    due: true,
+                    ..gate::Left::default()
+                });
+            }
             if let Some(left) = left.as_mut() {
                 left.stopped = super::covering::stopped(project, config, &server.consent, item)
                     .map(|(rounds, _)| rounds);
@@ -172,15 +178,19 @@ fn read(server: &Server, project: &Project, item: &str, config: &Config) -> Read
 }
 
 /// Whether the attack stage is due on the item's diff, from where it started
-/// to HEAD; an item git cannot diff is not held for it. Off or kept for a
-/// release, it never is, and no git is asked.
+/// to HEAD; an item git cannot diff is not held for it, but one that left
+/// the history it started in is. Off or kept for a release, it never is,
+/// and no git is asked.
 fn attack_due(project: &Project, item: &str, config: &Config, here: &Here) -> bool {
     if !devflow_engine::models::attack_reads_the_diff(config) {
         return false;
     }
     let root = project.root.as_path();
-    let (Some(base), Some(head)) = (super::covering::base_of(project, item), here.head()) else {
+    let Some(head) = here.head() else {
         return false;
+    };
+    let Some(base) = super::covering::base_of(project, item) else {
+        return project.start_of(item).is_some();
     };
     devflow_engine::git::review_diff(root, &base, &head)
         .is_ok_and(|read| devflow_engine::models::attack_on(config, &read.files, &read.diff))

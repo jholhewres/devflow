@@ -810,8 +810,12 @@ changed; uncommitted code committed as it was attacked asks for nothing. With
 `sensitive`, what a merge brings from the default branch (origin's, or the
 local one where there is no origin) as it is there makes no attack due; a
 file the item had changed, or one the merge resolved by hand, does. A narrow
-attack counts only when its report matches the copy kept outside the
-checkout; where that copy cannot be kept, the whole change is attacked. A
+attack counts only by its copy kept outside the checkout; where that copy
+cannot be kept, the whole change is attacked. Where an item began and what
+its attacks found are read from there too: a report, or a start, changed or
+taken away in the checkout changes nothing, and a run without a copy is no
+attack once another has one. An item whose HEAD no longer shares history with
+its start is held. A
 file git does not track is no part of the change: with `per-item` one written
 since the attack holds the item, an older one is read once it is committed.
 
@@ -836,6 +840,22 @@ barrier by itself: the terminal's yes is the one described in "Only the
 person consents", with the same limit. An agent with an unrestricted shell
 can drive the command through a pseudo-terminal, or edit `consent.json` or
 the kept copies, and devflow cannot tell. Keep its shell sandboxed.
+
+What the gate does not see, with such a shell or without:
+
+- an item with no copied attack yet takes the reports in its checkout, as
+  one attacked on another machine or by an older devflow has them, so a
+  report written there by hand counts;
+- `stages.attack.test` is read as the change has it: a change that makes the
+  command pass proves a fix that is not there, so read such a change yourself;
+- a file `.gitattributes` calls binary, or marks `-diff`, is named to the
+  attacker without its text;
+- code hidden in no commit (`--assume-unchanged`, an ignored file) is not
+  in the change, and what is committed under devflow's own records
+  (`.devflow/work`, `.devflow/runs`) is not read as code;
+- with `sensitive`, a branch moved by hand to stand for the default one
+  passes what it holds as brought by a merge;
+- the same work under another item's id starts its own rounds.
 
 ## A fix attacked again
 

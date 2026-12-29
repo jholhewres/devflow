@@ -143,9 +143,10 @@ fn an_attack_with_a_gap_before_it_covers_nothing() {
     assert_eq!(at.read(&base).last, None);
 }
 
-/// A narrower attack counts only as its copy outside the checkout has it.
+/// A narrower attack counts only by its copy outside the checkout, and any
+/// attack is read as that copy has it.
 #[test]
-fn a_narrower_attack_edited_in_the_checkout_covers_nothing() {
+fn an_attack_is_read_as_its_copy_outside_the_checkout_has_it() {
     let at = place();
     let base = at.commit(&[("a.rs", "a\n")]);
     let first = at.commit(&[("a.rs", "a1\n")]);
@@ -153,11 +154,21 @@ fn a_narrower_attack_edited_in_the_checkout_covers_nothing() {
     let fix = at.commit(&[("a.rs", "hole\n")]);
     at.kept(2, &first, &fix, json!({}), &at.runs);
     assert_eq!(at.read(&base).files, ["a.rs"], "no copy of it");
-    assert!(at.read(&base).unkept);
+    std::fs::rename(&at.copies.home, at.root.join("../aside")).expect("aside");
+    assert!(at.read(&base).unkept, "no copy at all");
+    std::fs::rename(at.root.join("../aside"), &at.copies.home).expect("back");
+    // Nor one planted where the checkout kept its runs before.
+    let planted = Runs {
+        home: at.root.join(runs::RUNS),
+        checkout: at.root.clone(),
+        dialect: &crate::Dialect::DEVFLOW,
+    };
+    at.kept(2, &first, &fix, json!({}), &planted);
+    assert_eq!(at.read(&base).files, ["a.rs"], "planted in the checkout");
     at.kept(2, &first, &fix, json!({ "verdict": "other" }), &at.copies);
-    assert_eq!(at.read(&base).files, ["a.rs"], "its copy says otherwise");
-    at.kept(2, &first, &fix, json!({}), &at.copies);
     assert!(at.read(&base).files.is_empty());
+    let (_, newest) = newest(&at.runs, Some(&at.copies), "1").expect("kept");
+    assert_eq!(newest["verdict"], "other", "the copy's word");
     // The checks' own runs push an attack's out: its copy still counts.
     std::fs::remove_dir_all(at.runs.home.join("1")).expect("gone");
     assert!(at.read(&base).files.is_empty());

@@ -58,7 +58,7 @@ pub struct Covered {
     /// stands and not in the newest report.
     pub reopened: Vec<Reopened>,
     /// No attack of only a change can count now: the copies outside the
-    /// checkout cannot be read, or the newest attack is not as its copy.
+    /// checkout cannot be read, or the newest attack has none.
     pub unkept: bool,
 }
 
@@ -74,7 +74,7 @@ pub struct Reopened {
 struct Kept {
     run: String,
     report: Value,
-    /// Read from outside the checkout, or the same as its copy there.
+    /// Read from outside the checkout.
     trusted: bool,
     /// The rounds it counts: the most its report or its copy says.
     rounds: usize,
@@ -117,6 +117,16 @@ fn text_in(runs: &Runs, card: &str, run: &str) -> Option<String> {
     String::from_utf8(raw).ok()
 }
 
+/// A run's report as the copies outside the checkout have it: never one of
+/// the checkout's folders, which [`Runs::found`] looks in too.
+fn copy_of(copies: &Runs, card: &str, run: &str) -> Option<String> {
+    let at = crate::fsguard::resolve(&copies.home, &format!("{card}/{run}/{REPORT}")).ok()?;
+    let raw = crate::fsguard::read_within(std::fs::File::open(at).ok()?, MOST_REPORT)
+        .ok()
+        .flatten()?;
+    String::from_utf8(raw).ok()
+}
+
 fn names(runs: &Runs, card: &str) -> Vec<String> {
     if !runs::plain_card(card) {
         return Vec::new();
@@ -134,7 +144,8 @@ fn real(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// The item's attacks, oldest first.
+/// The item's attacks, oldest first. Once one has its copy outside the
+/// checkout, a later run without one is no attack of devflow's.
 fn kept(item: &Item) -> Vec<Kept> {
     let outside = !real(&item.runs.home).starts_with(real(item.root));
     let mut all: Vec<String> = names(item.runs, item.card);
@@ -145,13 +156,13 @@ fn kept(item: &Item) -> Vec<Kept> {
     );
     all.sort_by(|a, b| runs::order_of(a).cmp(&runs::order_of(b)));
     all.dedup();
-    all.into_iter()
+    let mut found: Vec<Kept> = all
+        .into_iter()
         .filter_map(|run| {
             let own = text_in(item.runs, item.card, &run);
             let copy = item
                 .lineage
-                .and_then(|copies| text_in(copies, item.card, &run));
-            let same = own == copy;
+                .and_then(|copies| copy_of(copies, item.card, &run));
             let read = |text: Option<String>| -> Option<Value> {
                 serde_json::from_str(&text?).ok().filter(Value::is_object)
             };
@@ -164,12 +175,19 @@ fn kept(item: &Item) -> Vec<Kept> {
             };
             Some(Kept {
                 rounds: counted(&own).max(counted(&copy)),
-                trusted: outside || own.is_none() || same,
+                trusted: outside || copy.is_some(),
                 run,
-                report: own.or(copy)?,
+                // What was changed in the checkout since is no attack's word.
+                report: copy.or(own)?,
             })
         })
-        .collect()
+        .collect();
+    let mut copied = false;
+    found.retain(|one| {
+        copied |= one.trusted;
+        one.trusted || !copied
+    });
+    found
 }
 
 /// The newest attack of the item, where it is kept.

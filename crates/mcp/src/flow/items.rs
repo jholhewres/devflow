@@ -143,12 +143,21 @@ pub fn start(server: &Server, params: Value) -> Result<Value, String> {
     // Where the work began: what a later review diffs from.
     if let Ok(head) = devflow_engine::git::head_of(&project.root) {
         let _ = devflow_engine::started::keep_start(&project.runs(), &id, &head);
+        start_copied(&project, &id);
     }
     Ok(json!({
         "item": id,
         "state": "doing",
         "note": "Started. The hooks and the gate now hold this session to it.",
     }))
+}
+
+/// Where the item began, kept again outside the checkout: what the gate asks
+/// to be attacked starts there, whatever the checkout says later.
+pub fn start_copied(project: &crate::project::Project, item: &str) {
+    if let (Ok(lineage), Some(start)) = (project.lineage(), project.start_of(item)) {
+        let _ = devflow_engine::started::keep_copy(&lineage.home, item, &start);
+    }
 }
 
 pub fn finish(server: &Server, params: Value) -> Result<Value, String> {

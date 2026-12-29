@@ -137,7 +137,7 @@ pub fn context_of(project: &Project, item: &WorkItem, targets: &[String]) -> Con
         project_path: root.clone(),
         worktree_path: root,
         branch: devflow_engine::git::branch_at(&project.root).unwrap_or_default(),
-        base_ref: devflow_engine::started::start_of(&project.runs(), &item.id).unwrap_or_default(),
+        base_ref: project.start_of(&item.id).unwrap_or_default(),
         item: item.id.clone(),
         item_title: item.title.clone(),
         ..Context::default()

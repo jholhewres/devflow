@@ -99,6 +99,13 @@ impl Project {
         Ok(devflow_engine::lineage::runs(home, &self.root))
     }
 
+    /// The commit a work item began at, in its runs and in their copies.
+    pub fn start_of(&self, item: &str) -> Option<String> {
+        let lineage = self.lineage().ok();
+        let home = lineage.as_ref().map(|lineage| lineage.home.as_path());
+        devflow_engine::started::began(&self.root, &self.runs(), home, item)
+    }
+
     /// Where reviews without a work item are kept.
     pub fn reviews(&self, checkout: &Path) -> Runs {
         Runs {

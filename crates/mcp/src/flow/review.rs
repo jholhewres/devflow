@@ -126,7 +126,7 @@ pub fn on_item(
     let config = &held;
     let root = project.root.as_path();
     let runs = project.runs();
-    let started = devflow_engine::started::start_of(&runs, &item.id);
+    let started = project.start_of(&item.id);
     let previous = asked
         .previous
         .as_deref()

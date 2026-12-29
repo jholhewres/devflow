@@ -61,14 +61,15 @@ fn taught(
     }
 }
 
-/// The lineage, when it holds the item's run as it stands: asked before a
-/// call rewrites the run, which is kept again after only then.
+/// The lineage, when it holds the item's run, put back as it holds it: asked
+/// before a call rewrites the run, which is kept again after only then.
 fn held_in_lineage<'a>(
     lineage: &'a Result<devflow_engine::runs::Runs, String>,
     item: &str,
     folder: &std::path::Path,
 ) -> Result<&'a devflow_engine::runs::Runs, String> {
     let lineage = lineage.as_ref().map_err(String::clone)?;
+    devflow_engine::lineage::restored(&lineage.home, item, folder)?;
     devflow_engine::lineage::held(&lineage.home, item, folder).map(|()| lineage)
 }
 
@@ -959,6 +960,7 @@ pub fn on_item(
     let runs = project.runs();
     // Refused before anything is written when it resolves in the checkout.
     let lineage = project.lineage();
+    super::items::start_copied(project, &item.id);
     let verified = verified_of(params)?;
     let proving = proving_of(params)?;
     // What the session's runs showed is always taken: it asks no attacker.
@@ -1038,7 +1040,7 @@ pub fn on_item(
             };
         }
     }
-    let started = devflow_engine::started::start_of(&runs, &item.id);
+    let started = project.start_of(&item.id);
     let base = devflow_engine::git::review_base(root, named.as_deref().or(started.as_deref()))
         .map_err(said)?;
     let head = devflow_engine::git::head_of(root).map_err(said)?;
