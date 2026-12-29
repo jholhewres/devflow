@@ -23,6 +23,10 @@ one yes, switches devflow on and sets what the attack needs that it found
 where docker is here). It asks before each thing it does and never commits.
 `devflow doctor` checks the machine and the project.
 
+A release comes out for Linux and Windows first; macOS joins it once its own
+tests pass. Until then `install.sh` takes the release before on a Mac, and
+`devflow update` there keeps the version it has.
+
 ## Windows
 
 ```powershell
