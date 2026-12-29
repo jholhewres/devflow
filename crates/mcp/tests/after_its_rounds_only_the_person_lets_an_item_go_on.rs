@@ -160,6 +160,9 @@ fn the_persons_yes_on_a_terminal_grants_more_rounds_and_accepts_no_hole() {
 
 #[test]
 fn the_person_is_asked_through_the_client_and_a_no_stands() {
+    if devflow_engine::sandbox::for_test().is_none() {
+        return;
+    }
     let (mut it, _) = after(3, "");
     it.at.mcp = common::Mcp::start_with(&it.at.root, it.at.home.path(), Some(&it.bin));
     it.at.mcp.ask(
