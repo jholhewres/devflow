@@ -2,8 +2,8 @@
 //! home is in the checkout (devflow as its own host): a copy of each run's
 //! report and exploits in the project's cache. A report the repository
 //! carries never decides what is refuted ([`crate::attack::earlier_report`]),
-//! so only this copy is read back; the gate still reads the run beside the
-//! item.
+//! so only this copy is read back; the gate reads it with the run beside
+//! the item, and a hole open in either holds ([`crate::covers`]).
 
 use std::path::{Path, PathBuf};
 
@@ -82,6 +82,42 @@ pub fn held(home: &Path, card: &str, folder: &Path) -> Result<(), String> {
             "run {run}'s {report} changed in the checkout since its attack kept it"
         )),
     }
+}
+
+/// Run `folder` of `card` put back as its copy has it, when its report or
+/// an exploit was changed in the checkout since: what is proven or recorded
+/// next is of the attack that ran. Whether it was. A run with no copy is
+/// left as it is.
+pub fn restored(home: &Path, card: &str, folder: &Path) -> Result<bool, String> {
+    let run = run_of(card, folder)?;
+    let Ok(copy) = crate::fsguard::resolve(home, &format!("{card}/{run}")) else {
+        return Ok(false);
+    };
+    let report = crate::attack::REPORT;
+    let Some(kept) = text_of(&copy, report, MOST_REPORT) else {
+        return Ok(false);
+    };
+    let mut changed = false;
+    let mut exploits = Vec::new();
+    exploits_in(&copy, crate::attack::EXPLOITS, 0, &mut exploits);
+    for (file, code) in &exploits {
+        let own = text_of(folder, file, crate::attack::MOST_CODE as u64);
+        if own.as_deref() != Some(code) {
+            let (name, parent) = (folder.file_name(), folder.parent());
+            let (Some(name), Some(parent)) = (name.and_then(|name| name.to_str()), parent) else {
+                continue;
+            };
+            let _ = std::fs::remove_file(folder.join(file));
+            crate::attack::put(parent, &format!("{name}/{file}"), code)?;
+            changed = true;
+        }
+    }
+    if text_of(folder, report, MOST_REPORT).as_deref() != Some(&kept) {
+        crate::fsguard::replace(folder, report, kept.as_bytes())
+            .map_err(|err| format!("{}: {err}", folder.display()))?;
+        changed = true;
+    }
+    Ok(changed)
 }
 
 /// Run `folder` of `card` kept again once the session's runs or a proof

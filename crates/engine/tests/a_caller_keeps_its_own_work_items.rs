@@ -221,6 +221,7 @@ fn an_item_kept_in_memory_goes_from_brief_to_a_passing_gate() {
             stages: &[],
             unreviewed: None,
             no_code: false,
+            left: None,
         });
         Gate::new(checked, None, &ran.stamp)
     };

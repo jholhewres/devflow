@@ -99,6 +99,21 @@ impl Project {
         Ok(devflow_engine::lineage::runs(home, &self.root))
     }
 
+    /// The commit a work item began at, in its runs and in their copies.
+    pub fn start_of(&self, item: &str) -> Option<String> {
+        let lineage = self.lineage().ok();
+        let home = lineage.as_ref().map(|lineage| lineage.home.as_path());
+        devflow_engine::started::began(&self.root, &self.runs(), home, item)
+    }
+
+    /// [`Project::start_of`], the copy's word alone where there is one: an
+    /// earlier commit said in the checkout may be from before the settings.
+    pub fn settings_start_of(&self, item: &str) -> Option<String> {
+        let home = self.lineage().ok().map(|lineage| lineage.home);
+        devflow_engine::started::kept_outside(&self.root, home.as_deref(), item)
+            .or_else(|| self.start_of(item))
+    }
+
     /// Where reviews without a work item are kept.
     pub fn reviews(&self, checkout: &Path) -> Runs {
         Runs {

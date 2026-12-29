@@ -198,12 +198,11 @@ and judges, the attack acts. When it is due (`stages.attack.run`: `sensitive`,
 what `devflow setup` writes, on a diff past small, on a sensitive path or
 reaching a sink;
 `per-item` on every [[item;]] `release` only when asked with `"attack":
-true`; `off`, never, when the file names no attack stage) and has not run on
-the [[item]] yet (with `per-item`, after every change), the answer's `next`
-says so, and on `approve` it runs before the completion. A review after the
-fix of what an attack confirmed sends the [[item]] on to the completion: the
-fix is proven by its exploit test or its proof (`devflow-attack`, step 3),
-not by attacking again.
+true`; `off`, never, when the file names no attack stage) on code no attack
+of the [[item]] read, the answer's `next` says so, and on `approve` it runs
+before the completion. After a fix that is only what the fix changed, by the
+same measure: with `sensitive`, a small fix goes on to the completion, closed
+by its exploit test or its proof (`devflow-attack`, step 3).
 
 `"attack": true` runs the attack right after this review, by name, and is
 refused while the attack stage is `off`. Its answer comes under this

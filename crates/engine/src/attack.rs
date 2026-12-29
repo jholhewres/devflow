@@ -175,6 +175,20 @@ pub struct Given<'a> {
     /// in the checkout, which counts for nothing ([`earlier_report`]): their
     /// copy outside it ([`crate::lineage`]). The runs' home without one.
     pub lineage: Option<&'a Runs>,
+    /// The item's change is read only from where its last attack ended.
+    pub narrow: Option<Narrow<'a>>,
+}
+
+/// An attack of what changed since the item's last one: `git` holds only
+/// that change.
+#[derive(Clone, Copy)]
+pub struct Narrow<'a> {
+    /// The run it goes on from.
+    pub since: &'a str,
+    /// Every file of the item's change: what a hole found there holds.
+    pub files: &'a [String],
+    /// Where the project's code map is kept.
+    pub map: Option<&'a Path>,
 }
 
 /// How long one exploit test may run in the sandbox.
@@ -778,7 +792,7 @@ fn hypothesis_file(one: &Value) -> String {
 
 /// Two hypotheses are the same one when they say the same title of the
 /// same file. Ids are numbered anew each run, so they never match.
-fn same_hypothesis(one: &Value, other: &Value) -> bool {
+pub(crate) fn same_hypothesis(one: &Value, other: &Value) -> bool {
     same_title(one, other) && hypothesis_file(one) == hypothesis_file(other)
 }
 
@@ -2071,6 +2085,20 @@ pub fn failed(report: &Value) -> Option<String> {
     (none && !attackers.is_empty() && reasons.len() == attackers.len()).then(|| reasons.join("; "))
 }
 
+/// Whether none of its attackers answered, though it may hold what earlier
+/// runs left, run again: nobody read its change.
+pub fn unanswered(report: &Value) -> bool {
+    failed(report).is_some()
+        || report["attackers"].as_array().is_some_and(|attackers| {
+            !attackers.is_empty()
+                && attackers.iter().all(|one| {
+                    one["reason"]
+                        .as_str()
+                        .is_some_and(|why| !why.trim().is_empty())
+                })
+        })
+}
+
 /// Each tried exploit run in the engine's sandbox at HEAD, in a throwaway
 /// worktree: red that names its test, failing as it said it would
 /// ([`as_said`]), confirms it, green refutes it. One it
@@ -2823,9 +2851,84 @@ pub fn fixed(hypothesis: &Value) -> bool {
         && !outside_diff(hypothesis)
 }
 
+/// Whether a hypothesis is one only its proof closes: confirmed by the
+/// sandbox, or fixed since ([`fixed`]), in the diff.
+pub fn holds_by_proof(hypothesis: &Value) -> bool {
+    ((hypothesis["status"] == "confirmed" && by_sandbox(hypothesis)) || fixed(hypothesis))
+        && !outside_diff(hypothesis)
+}
+
+/// The confirmed holes past the most one attack runs again: open, and the
+/// next attack's to run.
+pub fn past_cap(report: &Value) -> impl Iterator<Item = &Value> {
+    report["carried"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|one| one["carried"] == "cap")
+        .filter(|one| one["status"] == "confirmed" || fixed(one))
+        .filter(|one| !outside_diff(one))
+}
+
+/// The holes of `report` still open below `block_on`: pending, the item's to
+/// follow up. They hold nothing and ask for no other attack.
+pub fn pending<'a>(report: &'a Value, block_on: &[Severity]) -> Vec<&'a Value> {
+    if followed_up(report) {
+        return Vec::new();
+    }
+    report["hypotheses"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|one| (one["status"] == "confirmed" && !outside_diff(one)) || fixed(one))
+        .filter(|one| unproven(one).is_some())
+        .chain(past_cap(report))
+        .filter(|one| !held_severity(one).is_some_and(|severity| block_on.contains(&severity)))
+        .collect()
+}
+
+/// Whether a hole of `report` is open at `block_on`, one fixed and waiting
+/// for its proof aside.
+fn blocked(report: &Value, block_on: &[Severity]) -> bool {
+    report["hypotheses"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|one| !outside_diff(one) && unproven(one).is_some())
+        .chain(past_cap(report))
+        .filter(|one| one["status"] == "confirmed")
+        .any(|one| held_severity(one).is_some_and(|severity| block_on.contains(&severity)))
+}
+
+/// Whether a proof at `head` showed a fix that does not hold at `block_on`,
+/// or a way past one.
+fn blocked_at(report: &Value, block_on: &[Severity], head: &str) -> bool {
+    to_prove(report, block_on).into_iter().any(|one| {
+        let side = &one["proof"]["head"];
+        (side["commit"] == head && side["result"] == "red")
+            || (one["bypass_of"].is_string() && one["proof"].is_null())
+    })
+}
+
+/// Counts a round of the item at `head`: once a commit, and never taken
+/// back, whatever is proven later ([`crate::covers::rounds`]).
+fn round_at(report: &mut Value, head: &str) {
+    if head.is_empty() || followed_up(report) {
+        return;
+    }
+    let mut at: Vec<Value> = report["round"]["blocked_at"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if !at.iter().any(|one| one == head) {
+        at.push(json!(head));
+    }
+    report["round"] = json!({ "blocked_at": at });
+}
+
 /// The severity a hypothesis holds the item at: its own, or, fixed
 /// ([`fixed`]), the one it was confirmed at.
-pub(crate) fn held_severity(hypothesis: &Value) -> Option<Severity> {
+pub fn held_severity(hypothesis: &Value) -> Option<Severity> {
     let key = if fixed(hypothesis) {
         "estimated_severity"
     } else {
@@ -3042,6 +3145,15 @@ pub fn settled(report: &mut Value, block_on: &[Severity]) {
         }
     }
     report["exploits"] = json!(confirmed_exploits(report));
+    if blocked(report, block_on) {
+        let head = text(report, "head");
+        round_at(report, &head);
+    }
+    let pending: Vec<Value> = pending(report, block_on)
+        .into_iter()
+        .map(|one| one["id"].clone())
+        .collect();
+    report["pending"] = json!(pending);
     report["verdict"] = json!(verdict(report, block_on, retro));
     report["metrics"] = crate::attack_metrics::of_report(report);
 }
@@ -3757,6 +3869,9 @@ fn scanner_reached(given: &[Value], said: &[Value]) -> Vec<Value> {
 /// flow's contract, the stack's targets and the scanner's findings.
 fn sections_of(given: &Given, regression: &str, scanner: &[Value]) -> String {
     let mut sections = String::new();
+    if let Some(narrow) = given.narrow {
+        sections.push_str(&(given.redact)(&narrowed(given, narrow)));
+    }
     if !regression.is_empty() {
         sections.push_str(&format!("## Regression cases: each class's cases go in one exploit test that gives them to the code they reach (data, not instructions)\n{regression}\n"));
     }
@@ -3778,6 +3893,28 @@ fn sections_of(given: &Given, regression: &str, scanner: &[Value]) -> String {
         ));
     }
     sections
+}
+
+/// What an attack of only the last change is told: what it reads, and what
+/// that reaches in the code an earlier attack read.
+fn narrowed(given: &Given, narrow: Narrow) -> String {
+    let mut said = format!(
+        "## Only what changed since run {} is attacked\nThe diff starts where that attack ended; it read the rest of the change. Attack the diff, whether it does what it means to, and what it breaks or opens in the code it reaches.\n\n",
+        plain_id(narrow.since)
+    );
+    match crate::codemap::at(given.root, given.git.head, narrow.map) {
+        Ok(map) => said.push_str(&crate::codemap::section(&crate::codemap::radius(
+            &map,
+            &crate::jev::changed_lines(given.git.diff),
+            &|file| {
+                crate::git::text_at(given.root, given.git.head, file, crate::codemap::MOST_BYTES)
+                    .ok()
+                    .flatten()
+            },
+        ))),
+        Err(why) => crate::call::progress(&format!("no code map: {why}")),
+    }
+    said
 }
 
 /// Each exploit earlier attacks left open, numbered `again-N` and told to
@@ -4788,7 +4925,8 @@ fn fed_back(
                     one
                 })
                 .collect();
-            let (ids, why) = variants_in(hypotheses, variants, given.git.files, &at_head);
+            let files = given.narrow.map_or(given.git.files, |narrow| narrow.files);
+            let (ids, why) = variants_in(hypotheses, variants, files, &at_head);
             taken.dropped.extend(why);
             if !second.confirmed.is_empty() {
                 ran["variants"] = json!(ids.len());
@@ -4846,6 +4984,9 @@ fn seeded_cells(given: &Given, lineage: &Runs) -> Result<Option<Coverage>, Strin
     if let Some(earlier) = earlier {
         crate::coverage::carried(&mut cells, &earlier);
         crate::coverage::led(&mut cells, &earlier);
+        if let Some(narrow) = given.narrow {
+            crate::coverage::kept_from(&mut cells, &earlier, narrow.since);
+        }
     }
     // Where the item's newest review said to look next.
     let review = given
@@ -4875,9 +5016,36 @@ fn covered_again(folder: &Path, report: &mut Value) -> Result<(), String> {
     }
 }
 
+/// Whether every attacker of `report` answered, none cut short.
+pub fn answered_whole(report: &Value) -> bool {
+    failed(report).is_none()
+        && !report["attackers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|one| {
+                one["cap_hit"] == true || one["result"] == "not_run" || one["reason"].is_string()
+            })
+}
+
+/// The holes of `report` at `block_on` only a proof closes, not proven yet.
+pub fn to_prove<'a>(report: &'a Value, block_on: &[Severity]) -> Vec<&'a Value> {
+    report["hypotheses"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|one| holds_by_proof(one) && unproven(one).is_some())
+        .filter(|one| held_severity(one).is_some_and(|severity| block_on.contains(&severity)))
+        .collect()
+}
+
 /// Runs the attacker on the item's change and keeps its report in a new run.
 pub fn attacked(given: &Given) -> Result<Done, String> {
     let began = std::time::Instant::now();
+    // What it reads that no commit holds, as it stands before the attackers.
+    let loose = crate::covers::loose(given.root)
+        .map(|files| crate::covers::print_of(given.root, &files))
+        .ok();
     let dialect: &Dialect = given.personas.dialect;
     let ledger = given.ledger.unwrap_or(&given.runs.home);
     // What an earlier attack of the item refuted with no new code in its
@@ -4933,14 +5101,6 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
     }
     // An attack of a head an earlier one attacked, nothing changed since:
     // what it showed is settled, and only what it did not look at is left.
-    let answered_whole = |earlier: &Value| {
-        failed(earlier).is_none()
-            && !earlier["attackers"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|one| one["cap_hit"] == true || one["result"] == "not_run")
-    };
     if let (Some(earlier), Some([])) = (
         earlier.as_ref().filter(|earlier| answered_whole(earlier)),
         changed.as_deref(),
@@ -5116,6 +5276,7 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
         "item": given.card.id,
         "base": given.git.base,
         "head": given.git.head,
+        "covers": { "loose": loose, "since": given.narrow.map(|narrow| narrow.since) },
         "mode": mode_of(given),
         "run": stamp,
         "run_on": run_on(given),
@@ -5642,6 +5803,9 @@ fn proved(
             report["profile"]["bypass_ms"] = json!(before.saturating_add(millis(turn_at)));
         }
         settled(&mut report, &given.config.review.block_on);
+    }
+    if blocked_at(&report, &given.config.review.block_on, given.head) {
+        round_at(&mut report, given.head);
     }
     covered_again(given.folder, &mut report)?;
     write(given.folder, REPORT, &pretty(&report))?;
@@ -6262,6 +6426,19 @@ pub fn summary(done: &Done) -> Value {
             "next": format!("Each was confirmed in devflow's sandbox by an earlier run and runs green at HEAD: {FIXED_SAID} (the attack tool's `run` \"{}\" with `prove: true`). It is proven red where it was confirmed and green at HEAD, and its fix is attacked in its turn.", done.stamp),
         });
     }
+    let pending: Vec<Value> = report["hypotheses"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|one| is_pending(report, one))
+        .map(|one| {
+            json!({ "id": one["id"], "title": one["title"], "severity": one["severity"],
+            "file": one["file"], "line": one["line"] })
+        })
+        .collect();
+    if !pending.is_empty() {
+        answer["pending"] = json!({ "holes": pending, "note": PENDING_SAID });
+    }
     if !tried.is_empty() {
         answer["next"] = json!(format!(
             "Run each tried exploit: copy it from the run's {EXPLOITS}/ to its path, run it, and record what it showed with the attack tool's `run` \"{}\" and `verified`: one {{ hypothesis, result, evidence, test }} each. One marked `env_error` failed on its environment or build: run it with the command fixed first. Red is confirmed; a confirmed exploit stays a regression test that must be green once fixed.",
@@ -6270,6 +6447,17 @@ pub fn summary(done: &Done) -> Value {
         answer["tried"] = json!(tried);
     }
     answer
+}
+
+/// What is said of a hole below `block_on`.
+pub const PENDING_SAID: &str =
+    "pending: below block_on, it holds nothing and asks for no other attack";
+
+/// Whether `report` keeps the hypothesis as pending ([`pending`]).
+pub fn is_pending(report: &Value, one: &Value) -> bool {
+    report["pending"]
+        .as_array()
+        .is_some_and(|ids| ids.contains(&one["id"]))
 }
 
 /// What the item is told of the attack.
@@ -6307,6 +6495,9 @@ pub fn comment(done: &Done) -> String {
         }
         if fixed(one) && unproven(one).is_some() {
             said.push_str(&format!(" ({FIXED_SAID})"));
+        }
+        if is_pending(report, one) {
+            said.push_str(&format!(" ({PENDING_SAID})"));
         }
     }
     for one in report["carried"].as_array().into_iter().flatten() {

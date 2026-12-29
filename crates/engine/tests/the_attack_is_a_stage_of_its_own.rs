@@ -214,6 +214,7 @@ fn the_attack_keeps_each_hypothesis_and_its_exploits_out_of_the_checkout() {
         stack: None,
         ledger: None,
         lineage: None,
+        narrow: None,
     })
     .expect("attacked");
     let report = &done.report;
@@ -323,6 +324,7 @@ fn looked_with<'a>(
         stages,
         unreviewed: None,
         no_code: true,
+        left: None,
     }
 }
 
@@ -532,6 +534,7 @@ fn attacked_with(hypotheses: Value, yaml: &str) -> Value {
         stack: None,
         ledger: None,
         lineage: None,
+        narrow: None,
     })
     .expect("attacked");
     assert_eq!(
@@ -915,6 +918,7 @@ fn an_attack_runs_whatever_its_ledger_says_earlier_runs_spent() {
         stack: None,
         ledger: None,
         lineage: None,
+        narrow: None,
     })
     .expect("an attack past the month's old budget runs");
     assert!(
@@ -986,6 +990,7 @@ fn a_turn_that_never_answered_has_no_cost_estimated_for_it() {
         stack: None,
         ledger: None,
         lineage: None,
+        narrow: None,
     })
     .expect("a run with no answer");
     let ran = &failed.report["attackers"][0];
@@ -1093,6 +1098,7 @@ fn the_attack_reads_the_threat_model_and_keeps_what_it_refuted_refuted() {
             stack: None,
             ledger: None,
             lineage: None,
+            narrow: None,
         })
     };
     let done = attack_at(0).expect("attacked");
@@ -1217,6 +1223,7 @@ fn a_regression_class_goes_to_every_attack_and_a_proposed_case_waits_for_a_perso
         stack: None,
         ledger: None,
         lineage: None,
+        narrow: None,
     })
     .expect("attacked");
     let prompt = std::fs::read_to_string(bin.join("prompt.txt")).expect("prompt");
@@ -1312,6 +1319,7 @@ fn a_scanner_finding_is_called_reachable_or_not_and_the_reachable_stand_apart() 
         stack: None,
         ledger: None,
         lineage: None,
+        narrow: None,
     })
     .expect("attacked");
     let prompt = std::fs::read_to_string(bin.join("prompt.txt")).expect("prompt");
@@ -1413,6 +1421,7 @@ fn a_scanner_finding_nobody_assessed_is_told_from_one_not_reachable() {
         stack: None,
         ledger: None,
         lineage: None,
+        narrow: None,
     })
     .expect("attacked");
     let scanner = done.report["scanner"].as_array().expect("scanner");
@@ -1487,6 +1496,7 @@ fn the_attacks_packet_reads_criteria_under_the_projects_headings() {
         stack: None,
         ledger: None,
         lineage: None,
+        narrow: None,
     })
     .expect("attacked");
     let packet = std::fs::read_to_string(std::path::Path::new(&done.folder).join(attack::PACKET))
@@ -1584,6 +1594,7 @@ fn declared_attackers_are_consolidated_and_a_failed_one_is_not_replaced() {
         stack: None,
         ledger: None,
         lineage: None,
+        narrow: None,
     })
     .expect("attacked");
     let hypotheses = done.report["hypotheses"].as_array().expect("hypotheses");
@@ -1739,6 +1750,7 @@ fn an_attack_on_a_flow_reads_both_sides_and_names_each_sides_fix() {
         stack: None,
         ledger: None,
         lineage: None,
+        narrow: None,
     })
     .expect("attacked");
     let prompt = std::fs::read_to_string(bin.join("prompt.txt")).expect("prompt");
@@ -1947,6 +1959,7 @@ fn an_attackers_dollar_cost_is_never_read_whatever_its_cli_printed() {
             stack: None,
             ledger: None,
             lineage: None,
+            narrow: None,
         })
         .expect("attacked");
         let ran = &done.report["attackers"][0];

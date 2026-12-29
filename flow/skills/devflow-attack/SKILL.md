@@ -41,6 +41,17 @@ Call {{tool:attack}} with the [[item]] once its review approved:
 { "item": "<item id>" }
 ```
 
+The same call does the right thing each time:
+
+- **the first time**, it attacks the whole change;
+- **after a fix**, it proves every fix first. One that does not hold, or that
+  the attacker gets past, ends the call with no attack: fix what is left, all
+  of it together, and call again;
+- **then**, it attacks only what no attack read (`since` in the answer names
+  the run and the files), with what that code reaches;
+- **when nothing changed**, it is refused, and says what comes next. Only the
+  person asks for the whole change again (`"whole": true`).
+
 devflow pins BASE and HEAD as the review does, gives the attacker the same
 packet plus the review's security findings as hypotheses to start from, runs
 it headless on the first reviewer's CLI (`stages.attack.model`, `large`
@@ -113,7 +124,8 @@ prove.
 A hypothesis whose run says `env_error` failed on its environment or build
 (a build tag, a module, a service), not on its assertion: it shows nothing.
 Say so, with the `env_warning` when there is one: the person fixes
-`stages.attack.test`, or you run its exploit with the command fixed and
+`stages.attack.test` (a command, image or sandbox changed in the [[item]] is
+used only once they confirm it, and the gate says so), or you run its exploit with the command fixed and
 send `verified`. Until it ran with the command fixed, never hand it back
 as confirmed or as refuted. One at `block_on`, or a hole confirmed before,
 holds the item as a confirmed one would: an attack that could not run is no
@@ -154,6 +166,13 @@ proposes for a class stays in its report until the person keeps it with
 `payloads/` folder yourself.
 
 Done when the answer names the run and its counts.
+
+**Stop when the rounds are over.** An attack that leaves a hole open at
+`block_on` is a round, and so is a fix that does not hold. After
+`stages.attack.rounds` in a row (3 unless said) the call and the gate answer
+that the person decides. Attack and fix nothing more: tell them what is still
+open and what was tried, and end the turn. Never answer for them, nor look
+for another way on.
 
 ### 2. Run each tried exploit
 
@@ -216,9 +235,10 @@ What a confirmed hypothesis holds depends on who ran its exploit:
 
 | Confirmed by | Holds the [[item]] | Closed by |
 |---|---|---|
-| the session (`verified`) | whatever its severity | its exploit test green in the newest evidence, from then on |
+| the session (`verified`), severity in `review.block_on` | yes | its exploit test green in the newest evidence, from then on |
+| the session, below `block_on` | no: pending | nothing in this [[item]] |
 | the sandbox, severity in `review.block_on` | yes | its proof: red at its base, green at HEAD |
-| the sandbox, below `block_on` | no: followed up | nothing in this [[item]] |
+| the sandbox, below `block_on` | no: pending | nothing in this [[item]] |
 | the sandbox, a variant outside the diff (`outside_diff`) | no, at any severity: followed up apart | nothing in this [[item]] |
 | the sandbox, a bypass of a proven fix (`bypass_of`) | yes, at its severity and never below its hole's | its own proof, from the HEAD it ran at |
 | the sandbox, then run green by a newer attack (`refutation: shut`) | yes, at the severity it was confirmed at: fixed, run prove to call it shut | its proof, from the commit it was confirmed on, with the bypass turn |
@@ -227,14 +247,21 @@ What a confirmed hypothesis holds depends on who ran its exploit:
 A refuted hypothesis and one not run are followed up, never fixed in this
 [[item.]]
 
-Fix what holds in execution (`devflow-execution`). An exploit test the
+A **pending** hole is listed in the answer, the gate and the report. Never
+open a round for it: a fix moves HEAD, and what it changed is attacked again.
+
+Fix what holds in execution (`devflow-execution`), **every hole of the round
+together**, in one go: each new commit is one more change to prove and to
+attack. Between rounds run only the tests of what changed; the whole suite
+runs once, at the end. An exploit test the
 session confirmed stays in the repository as a regression test: pass it to
 {{tool:evidence}} in `red` with what it showed now, or among a criterion's
 tests, so the newest run sees it green.
 
 A hypothesis the sandbox confirmed at `block_on` is closed by its **proof**
-instead. Once the fix is committed (the proof refuses tracked files changed
-since HEAD's commit), call {{tool:attack}}:
+instead. Once the fixes are committed (the proof refuses tracked files changed
+since HEAD's commit), call {{tool:attack}} as in step 1, which proves them
+before it attacks what changed; or only prove one run:
 
 ```json
 { "item": "<item id>", "run": "<the attack's run>", "prove": true }
@@ -295,13 +322,13 @@ name):
 | Value | Due |
 |---|---|
 | `sensitive` (what `devflow setup` writes, and a stage named with no `run`) | on a diff `review.scale` does not call small: past `small_lines`, touching a sensitive path, or adding a line that reaches a sink |
-| `per-item` | on every [[item]]; the gate wants one newer than the last change |
+| `per-item` | on every [[item]], and on every change made after its attack |
 | `release` | only when asked by name: {{tool:review}} with `attack: true`, once for a release |
 | `off` (a devflow.yaml that names no attack stage) | never |
 
-With `sensitive`, one attack per [[item]] is enough: a fix is proven by its
-exploit test turning green or by its proof, not by attacking again, and the
-review after the fix does not ask for another.
+A later attack reads only what changed since the one before. With `sensitive`
+it is due only when what changed would have made the first one due; a smaller
+fix is closed by its proof alone.
 
 devflow measures an attack by its time, its tokens and what it found, never
 by dollars: each attacker's turn is held by its timeout alone. A

@@ -208,7 +208,7 @@ pub fn is_run(name: &str) -> bool {
 
 /// A run's place in time: its stamp, then the count a second run started in
 /// the same second takes (`…Z-1`). `None` for a name no run has.
-fn order_of(name: &str) -> Option<(&str, u32)> {
+pub(crate) fn order_of(name: &str) -> Option<(&str, u32)> {
     let (stamp, again) = match name.split_once('-') {
         Some((stamp, again)) => (stamp, again.parse().ok()?),
         None => (name, 0),

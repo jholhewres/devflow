@@ -61,14 +61,15 @@ fn taught(
     }
 }
 
-/// The lineage, when it holds the item's run as it stands: asked before a
-/// call rewrites the run, which is kept again after only then.
+/// The lineage, when it holds the item's run, put back as it holds it: asked
+/// before a call rewrites the run, which is kept again after only then.
 fn held_in_lineage<'a>(
     lineage: &'a Result<devflow_engine::runs::Runs, String>,
     item: &str,
     folder: &std::path::Path,
 ) -> Result<&'a devflow_engine::runs::Runs, String> {
     let lineage = lineage.as_ref().map_err(String::clone)?;
+    devflow_engine::lineage::restored(&lineage.home, item, folder)?;
     devflow_engine::lineage::held(&lineage.home, item, folder).map(|()| lineage)
 }
 
@@ -446,6 +447,7 @@ fn vaulted(
         stack: None,
         ledger: Some(given.ledger),
         lineage: None,
+        narrow: None,
     })?;
     let label = given.label;
     let folder = std::path::PathBuf::from(&done.folder);
@@ -655,6 +657,293 @@ fn started_stack(
     }
 }
 
+/// An item's run proven: its confirmed exploits at the commit each was
+/// confirmed on and at HEAD, then a turn to get past each fix. The answer,
+/// and the report as it is kept.
+fn proved(
+    server: &Server,
+    project: &Project,
+    config: &Config,
+    (item, run, reach): (
+        &devflow_engine::work::WorkItem,
+        &str,
+        devflow_engine::review::Reach,
+    ),
+) -> Result<(Value, Value), String> {
+    let lineage = project.lineage();
+    let at = project
+        .runs()
+        .found(&item.id, Some(run), attack::REPORT)
+        .ok_or_else(|| format!("run {run} of {} has no {}", item.id, attack::REPORT))?;
+    let folder = at.parent().ok_or("a run has a folder")?.to_path_buf();
+    let root = project.root.as_path();
+    let head = devflow_engine::git::head_of(root).map_err(|err| err.to_string())?;
+    let (stack, _) = started_stack(server, project, config)?;
+    let targets = super::targets_in_force(project, config, &server.consent);
+    let env = context_of(project, item, &targets).environment();
+    let teams = project.teams();
+    let personal = project::personal_reviewers();
+    let redacting = |text: &str| redact(text);
+    let held = held_in_lineage(&lineage, &item.id, &folder);
+    let report = attack::prove_bypassing(
+        &attack::Proving {
+            root,
+            folder: &folder,
+            config,
+            head: &head,
+            scratch: &project.cache().join("trees"),
+            at: SystemTime::now(),
+            stack: stack.as_ref(),
+        },
+        None,
+        &attack::Bypassing {
+            reach,
+            redact: &redacting,
+            personas: Personas {
+                dialect: &devflow_engine::Dialect::DEVFLOW,
+                personal: personal.as_deref(),
+                teams: &teams,
+            },
+            timeout: TIMEOUT,
+            env: &env,
+        },
+    )?;
+    let done = attack::Done {
+        folder: folder.display().to_string(),
+        stamp: run.to_owned(),
+        report,
+    };
+    signed(project, &item.id, &attack::comment(&done));
+    let mut answer = with_files(&folder, &done.report, attack::summary(&done));
+    answer["proofs"] = proofs(&done.report);
+    let kept =
+        held.and_then(|held| devflow_engine::lineage::kept_again(&held.home, &item.id, &folder));
+    lineage_said(kept, &mut answer);
+    taught(config, &lineage, &item.id, &done);
+    Ok((answer, done.report))
+}
+
+/// What of the item is open, as the person is shown it to decide.
+fn open_holes(project: &Project, config: &Config, item: &str) -> Vec<String> {
+    let newest =
+        devflow_engine::covers::newest(&project.runs(), project.lineage().ok().as_ref(), item);
+    let Some((run, report)) = newest else {
+        return Vec::new();
+    };
+    let held = report["hypotheses"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|one| {
+            (one["status"] == "confirmed" || attack::fixed(one))
+                && !attack::outside_diff(one)
+                && attack::unproven(one).is_some()
+        })
+        .chain(attack::past_cap(&report))
+        .filter(|one| {
+            attack::held_severity(one)
+                .is_some_and(|severity| config.review.block_on.contains(&severity))
+        });
+    held.map(|one| {
+        let said = format!(
+            "{} {} at {}:{} (run {run})",
+            one["severity"].as_str().unwrap_or("?"),
+            one["title"].as_str().unwrap_or_default(),
+            one["file"].as_str().unwrap_or_default(),
+            one["line"]
+        );
+        said.chars()
+            .filter(|ch| !ch.is_control())
+            .take(300)
+            .collect()
+    })
+    .collect()
+}
+
+/// Nothing, while the item's rounds are not over. Once they are, only the
+/// person's yes lets the attack go on: asked through the client, else the
+/// agent is told to stop and call them.
+fn going_on(server: &Server, project: &Project, config: &Config, item: &str) -> Result<(), String> {
+    use crate::person::Answer;
+    let Some((rounds, decided)) = super::covering::stopped(project, config, &server.consent, item)
+    else {
+        return Ok(());
+    };
+    let stop = devflow_engine::gate::stopped_said(rounds);
+    if server.person.no_stands().is_some() {
+        return Err(format!("The person said no a moment ago. {stop}."));
+    }
+    let open = open_holes(project, config, item);
+    let listed = if open.is_empty() {
+        "Its last fixes are proven or wait for a proof.".to_owned()
+    } else {
+        format!("Still open:\n- {}", open.join("\n- "))
+    };
+    let more = config.stages.attack.most_rounds();
+    let answer = server.ask(
+        &format!(
+            "{rounds} rounds of devflow's attack in a row left a hole open in work item {item}. {listed}\nLet the agent go on for {more} more rounds? Yes accepts no hole: each still holds the item until its fix is proven. No stops the agent here."
+        ),
+        json!({ "type": "object", "properties": {} }),
+    );
+    match answer {
+        Answer::Accepted(_) => server.consent.go_on(
+            &project.root,
+            item,
+            decided,
+            crate::consent::How::Elicitation,
+            SystemTime::now(),
+        ),
+        Answer::Declined | Answer::Cancelled => {
+            server.person.heard_no();
+            Err(format!(
+                "The person did not say yes to more rounds. {stop}."
+            ))
+        }
+        Answer::Unasked(_) => Err(format!("{stop}.")),
+    }
+}
+
+/// `devflow attack <item> --continue`: the person, on a terminal, lets the
+/// item go on after its rounds are over.
+pub fn continued(server: &Server, project: &Project, id: &str) -> Result<String, String> {
+    let item = item_here(project, id)?;
+    let state = project.read();
+    let config = super::config_for(project, &state, &server.consent, "attack")?;
+    let (config, _) = crate::guard::in_force(project, &server.consent, config, &item.id);
+    let Some((rounds, decided)) =
+        super::covering::stopped(project, &config, &server.consent, &item.id)
+    else {
+        return Ok(format!(
+            "`{}` is not stopped at its rounds of attack: nothing to decide.",
+            item.id
+        ));
+    };
+    println!(
+        "{rounds} rounds of the attack in a row left a hole open in `{}`:\n",
+        item.id
+    );
+    for one in open_holes(project, &config, &item.id) {
+        println!("  - {one}");
+    }
+    let more = config.stages.attack.most_rounds();
+    println!("\nGoing on accepts none of them: each holds the item until its fix is proven.");
+    if !crate::cli::confirmed(&format!("Let the agent go on for {more} more rounds?"))? {
+        return Err("nothing changed: the item stays stopped".to_owned());
+    }
+    server.consent.go_on(
+        &project.root,
+        &item.id,
+        decided,
+        crate::consent::How::Terminal,
+        SystemTime::now(),
+    )?;
+    Ok(format!("`{}` goes on for {more} more rounds.", item.id))
+}
+
+/// Whether the call asks for the whole of the item's change again.
+fn whole_of(params: &Value) -> Result<bool, String> {
+    match params.get("whole") {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => Ok(false),
+        Some(Value::Bool(true)) if super::text(params, "base").is_some() => {
+            Err("`whole` starts where the item did: leave out `base`".to_owned())
+        }
+        Some(Value::Bool(true)) => Ok(true),
+        Some(_) => Err("`whole` is true or false".to_owned()),
+    }
+}
+
+/// The fixes made since the item's newest attack, proven before any
+/// attacker is asked: what the proof answered, and whether it ends the call
+/// (a hole still open, or a way past its fix). `None` when there is nothing
+/// to prove, or nothing changed since it was last tried.
+fn proved_first(
+    server: &Server,
+    project: &Project,
+    config: &Config,
+    (item, reach): (
+        &devflow_engine::work::WorkItem,
+        devflow_engine::review::Reach,
+    ),
+) -> Result<Option<(Value, bool)>, String> {
+    use devflow_engine::{covers, git};
+    let root = project.root.as_path();
+    let lineage = project.lineage().ok();
+    let all = covers::all(&project.runs(), lineage.as_ref(), &item.id);
+    if all.is_empty() || config.stages.attack.test.is_none() {
+        return Ok(None);
+    }
+    let block_on = &config.review.block_on;
+    // The newest run's open holes, and an earlier one's whose proof the code
+    // left behind.
+    let reopened = super::covering::standing(project, config, &item.id, None)
+        .map(|standing| standing.left.covered.reopened)
+        .unwrap_or_default();
+    let moved =
+        |at: &str| git::code_since(root, at, Some("HEAD")).map_or(true, |files| !files.is_empty());
+    // Only a run beside the item is proven: a hole kept only in a copy is
+    // run again by the attack.
+    let beside = |run: &str| {
+        let runs = project.runs();
+        runs.found(&item.id, Some(run), attack::REPORT).is_some()
+    };
+    let changed = |report: &Value, one: &Value| {
+        let at = one["proof"]["head"]["commit"].as_str();
+        moved(at.or(report["head"].as_str()).unwrap_or_default())
+    };
+    let mut to_prove: Vec<&str> = Vec::new();
+    let (newest, earlier) = all.split_last().ok_or("an item has an attack")?;
+    for hole in &reopened {
+        let held = earlier.iter().rev().find_map(|(run, report)| {
+            let one = report["hypotheses"]
+                .as_array()?
+                .iter()
+                .find(|one| one["title"] == hole.title.as_str() && attack::holds_by_proof(one))?;
+            beside(run).then_some((run.as_str(), changed(report, one)))
+        });
+        if let Some((run, true)) = held {
+            if !to_prove.contains(&run) {
+                to_prove.push(run);
+            }
+        }
+    }
+    let (run, report) = newest;
+    let open = attack::to_prove(report, block_on);
+    if open.iter().any(|one| changed(report, one)) && beside(run) {
+        to_prove.push(run);
+    }
+    let Some(newest) = to_prove.last() else {
+        return Ok(None);
+    };
+    if !covers::loose(root)
+        .map_err(|err| err.to_string())?
+        .is_empty()
+    {
+        return Err(format!(
+            "run {newest} has holes to prove shut: commit the fix first, the proof runs at HEAD's commit"
+        ));
+    }
+    let mut last = Value::Null;
+    for run in to_prove {
+        let (mut answer, report) = match proved(server, project, config, (item, run, reach)) {
+            Ok(done) => done,
+            // One that cannot run here is the attack's to run again.
+            Err(why) => return Ok(Some((json!({ "run": run, "error": why }), false))),
+        };
+        let still = attack::to_prove(&report, block_on)
+            .into_iter()
+            .any(|one| one["proof"]["head"]["result"] == "red" || one["bypass_of"].is_string());
+        if still {
+            answer["next"] = json!(format!(
+                "No attacker read the change: a fix of run {run} does not hold yet. Fix what is still open there, all of it together, commit, and call the attack again: it proves the fixes first."
+            ));
+            return Ok(Some((answer, true)));
+        }
+        last = answer;
+    }
+    Ok(Some((last, false)))
+}
+
 /// The attack on an item, or the session's runs kept on one of its reports.
 pub fn on_item(
     server: &Server,
@@ -671,62 +960,19 @@ pub fn on_item(
     let runs = project.runs();
     // Refused before anything is written when it resolves in the checkout.
     let lineage = project.lineage();
+    super::items::start_copied(project, &item.id);
     let verified = verified_of(params)?;
     let proving = proving_of(params)?;
+    // What the session's runs showed is always taken: it asks no attacker.
+    if verified.is_empty() {
+        going_on(server, project, config, &item.id)?;
+    }
     if proving {
         let run = super::text(params, "run").ok_or("`prove` goes with the attack's `run`")?;
         if !verified.is_empty() {
             return Err("`prove` and `verified` are two calls".to_owned());
         }
-        let at = runs
-            .found(&item.id, Some(&run), attack::REPORT)
-            .ok_or_else(|| format!("run {run} of {} has no {}", item.id, attack::REPORT))?;
-        let folder = at.parent().ok_or("a run has a folder")?.to_path_buf();
-        let root = project.root.as_path();
-        let head = devflow_engine::git::head_of(root).map_err(|err| err.to_string())?;
-        let (stack, _) = started_stack(server, project, config)?;
-        let targets = super::targets_in_force(project, config, &server.consent);
-        let env = context_of(project, &item, &targets).environment();
-        let teams = project.teams();
-        let personal = project::personal_reviewers();
-        let redacting = |text: &str| redact(text);
-        let held = held_in_lineage(&lineage, &item.id, &folder);
-        let report = attack::prove_bypassing(
-            &attack::Proving {
-                root,
-                folder: &folder,
-                config,
-                head: &head,
-                scratch: &project.cache().join("trees"),
-                at: SystemTime::now(),
-                stack: stack.as_ref(),
-            },
-            None,
-            &attack::Bypassing {
-                reach,
-                redact: &redacting,
-                personas: Personas {
-                    dialect: &devflow_engine::Dialect::DEVFLOW,
-                    personal: personal.as_deref(),
-                    teams: &teams,
-                },
-                timeout: TIMEOUT,
-                env: &env,
-            },
-        )?;
-        let done = attack::Done {
-            folder: folder.display().to_string(),
-            stamp: run,
-            report,
-        };
-        signed(project, &item.id, &attack::comment(&done));
-        let mut answer = with_files(&folder, &done.report, attack::summary(&done));
-        answer["proofs"] = proofs(&done.report);
-        let kept = held
-            .and_then(|held| devflow_engine::lineage::kept_again(&held.home, &item.id, &folder));
-        lineage_said(kept, &mut answer);
-        taught(config, &lineage, &item.id, &done);
-        return Ok(answer);
+        return proved(server, project, config, (&item, &run, reach)).map(|(answer, _)| answer);
     }
     if let Some(run) = super::text(params, "run") {
         if verified.is_empty() {
@@ -759,21 +1005,79 @@ pub fn on_item(
         return Err("`verified` goes with the attack's `run`".to_owned());
     }
     let root = project.root.as_path();
-    let started = devflow_engine::started::start_of(&runs, &item.id);
-    let base = super::text(params, "base");
-    let base = devflow_engine::git::review_base(root, base.as_deref().or(started.as_deref()))
-        .map_err(|err| err.to_string())?;
+    let whole = whole_of(params)?;
     let said = |err: devflow_engine::git::GitError| err.to_string();
+    let named = super::text(params, "base");
+    // By itself it proves the fixes first, then reads what no attack read.
+    // A flow named is read with all of the change.
+    let by_itself = named.is_none() && !whole && super::text(params, "flow").is_none();
+    let mut proven = None;
+    if by_itself {
+        match proved_first(server, project, config, (&item, reach))? {
+            Some((answer, true)) => return Ok(answer),
+            Some((answer, false)) => proven = Some(answer),
+            None => {}
+        }
+    }
+    let evidence = super::gate::newest(&runs, &item.id, "evidence.json");
+    let standing = by_itself
+        .then(|| {
+            let evidence = evidence.as_ref().map(|(_, evidence)| evidence);
+            super::covering::standing(project, config, &item.id, evidence)
+        })
+        .flatten();
+    if let Some(standing) = &standing {
+        let proved = proven
+            .as_ref()
+            .is_some_and(|answer| answer["error"].is_null());
+        if let Some(why) = settled(project, config, &item.id, (standing, proved)) {
+            return match proven {
+                Some(mut answer) if answer["error"].is_null() => {
+                    answer["next"] = json!(why);
+                    Ok(answer)
+                }
+                _ => Err(why),
+            };
+        }
+    }
+    let started = project.start_of(&item.id);
+    let base = devflow_engine::git::review_base(root, named.as_deref().or(started.as_deref()))
+        .map_err(said)?;
     let head = devflow_engine::git::head_of(root).map_err(said)?;
-    let read = devflow_engine::git::review_diff(root, &base, &head).map_err(said)?;
+    let mut read = devflow_engine::git::review_diff(root, &base, &head).map_err(said)?;
     if read.files.is_empty() || read.diff.trim().is_empty() {
         return Err(format!(
             "nothing to attack: the diff from BASE {base} is empty"
         ));
     }
+    let cache = project.cache();
+    let item_files = read.files.clone();
+    // One of only what changed counts by its copy outside the checkout:
+    // where that cannot be kept, the whole change is read.
+    let since = standing.as_ref().and_then(|standing| {
+        if standing.left.covered.unkept {
+            return None;
+        }
+        let last = standing.left.covered.last.as_ref()?;
+        let diff = standing.diff(root).ok()?;
+        (!diff.trim().is_empty()).then_some((last, diff))
+    });
+    let mut narrow = None;
+    let base = match (since, &standing) {
+        (Some((last, diff)), Some(standing)) => {
+            read.files = standing.left.covered.files.clone();
+            read.diff = diff;
+            narrow = Some(attack::Narrow {
+                since: &last.run,
+                files: &item_files,
+                map: Some(&cache),
+            });
+            last.head.clone()
+        }
+        _ => base,
+    };
     let targets = super::targets_in_force(project, config, &server.consent);
     let env = context_of(project, &item, &targets).environment();
-    let evidence = super::gate::newest(&runs, &item.id, "evidence.json");
     let review = super::gate::newest(&runs, &item.id, "findings.json");
     // A flow across repositories, from the project's workspace manifest.
     let flowed = match super::text(params, "flow") {
@@ -827,6 +1131,7 @@ pub fn on_item(
         stack: stack.as_ref(),
         ledger: None,
         lineage: lineage.as_ref().ok(),
+        narrow,
     })?;
     drop(stack);
     signed(project, &item.id, &attack::comment(&done));
@@ -838,6 +1143,12 @@ pub fn on_item(
         .and_then(|lineage| devflow_engine::lineage::kept(&lineage.home, &item.id, &folder));
     lineage_said(kept, &mut answer);
     taught(config, &lineage, &item.id, &done);
+    if let Some(narrow) = narrow {
+        answer["since"] = json!({ "run": narrow.since, "files": read.files });
+    }
+    if let Some(proven) = proven {
+        answer["proven_first"] = proven;
+    }
     if let Some(why) = not_in_force {
         answer["stack"] = json!(why);
     }
@@ -845,6 +1156,47 @@ pub fn on_item(
         answer["loosened"] = loosened.to_json();
     }
     Ok(answer)
+}
+
+/// Why no attacker is asked, with what comes next: the item's attacks read
+/// all of its change, or this call `proved` its fixes and what they changed
+/// is not due an attack. `None` when an attack has something to do.
+fn settled(
+    project: &Project,
+    config: &Config,
+    item: &str,
+    (standing, proved): (&super::covering::Standing, bool),
+) -> Option<String> {
+    let covered = &standing.left.covered;
+    let run = &covered.last.as_ref()?.run;
+    let reports =
+        devflow_engine::covers::all(&project.runs(), project.lineage().ok().as_ref(), item);
+    let (_, report) = reports.iter().find(|(name, _)| name == run)?;
+    let block_on = &config.review.block_on;
+    // An attack cut short, or with holes it did not run, is not over.
+    let over = attack::answered_whole(report)
+        && attack::env_held(report, block_on).is_empty()
+        && attack::past_cap(report).next().is_none()
+        && covered.reopened.is_empty();
+    if !over {
+        return None;
+    }
+    if !covered.files.is_empty() {
+        let done = proved && !standing.left.due && attack::to_prove(report, block_on).is_empty();
+        return done.then(|| {
+            format!(
+                "The fixes of run {run} are proven and what they changed is not due an attack, so no attacker was asked: go on to the next stage. Called again, the attack reads what changed."
+            )
+        });
+    }
+    let next = if report["verdict"] == "request_changes" {
+        "fix what it left open, all of it together, commit, and call the attack again: it proves the fixes first"
+    } else {
+        "go on to the next stage"
+    };
+    Some(format!(
+        "Nothing changed since run {run} attacked this change, so no attacker was asked: {next}. `whole: true` attacks all of it again."
+    ))
 }
 
 /// The attack asked with a review by name (`attack: true`), on the item it

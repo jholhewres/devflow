@@ -48,7 +48,7 @@ pub fn tree_of(root: &Path) -> Option<Tree> {
 }
 
 /// The checkout paths the run's criteria name as proofs.
-fn proofs(evidence: &Value) -> Vec<String> {
+pub fn proofs(evidence: &Value) -> Vec<String> {
     evidence
         .get("criteria")
         .and_then(Value::as_array)

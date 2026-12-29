@@ -98,6 +98,7 @@ fn attacked(attackers: &str) -> (Value, Vec<String>) {
         stack: None,
         ledger: None,
         lineage: None,
+        narrow: None,
     })
     .expect("attacked");
     let calls = std::fs::read_to_string(bin.join("count"))

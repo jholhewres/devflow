@@ -5,14 +5,22 @@ use std::path::Path;
 use super::GitError;
 
 /// git in `root`, strict: a non-zero exit is an error. `core.quotepath=false`
-/// so a path with bytes past 0x7f comes back as written.
+/// so a path with bytes past 0x7f comes back as written. History is read as
+/// it was committed (no replaced object, no graft) and a diff as git writes
+/// it, never through a program the repository's settings name.
 pub(crate) fn run(root: &Path, args: &[&str]) -> Result<String, GitError> {
+    let mut args = args.to_vec();
+    if let Some(at) = args.iter().take(2).position(|arg| *arg == "diff") {
+        args.splice(at + 1..at + 1, ["--no-ext-diff", "--no-textconv"]);
+    }
     let output = crate::env::command("git")
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
+        .env("GIT_GRAFT_FILE", "/dev/null")
         .arg("-c")
         .arg("core.quotepath=false")
         .arg("-C")
         .arg(root)
-        .args(args)
+        .args(&args)
         .output()
         .map_err(|err| match err.kind() {
             std::io::ErrorKind::NotFound => GitError::Missing,
@@ -305,6 +313,122 @@ pub fn files_changed_between(root: &Path, from: &str, to: &str) -> Result<Vec<St
     Ok(names(&raw))
 }
 
+/// What devflow and its host write of the work itself, which is never code:
+/// the items, their runs and the project agent's memory. Everything else in
+/// their folders (devflow.yaml, scripts, e2e specs) is.
+const RECORDS: [&str; 5] = [
+    ".devflow/work",
+    ".devflow/runs",
+    ".devpit/devflow/work",
+    ".devpit/devflow/runs",
+    ".devpit/project-agent",
+];
+
+/// Whether `file` is one of devflow's own records.
+pub fn is_record(file: &str) -> bool {
+    RECORDS.iter().any(|folder| {
+        file.strip_prefix(folder)
+            .is_some_and(|rest| rest.starts_with('/'))
+    })
+}
+
+/// The tracked files that differ from `from` to `to`, or to the checkout
+/// with none, but devflow's own records; a renamed file by both its paths.
+pub fn code_since(root: &Path, from: &str, to: Option<&str>) -> Result<Vec<String>, GitError> {
+    for revision in [Some(from), to].into_iter().flatten() {
+        if !super::plain_revision(revision) {
+            return Err(GitError::Refused(format!("`{revision}` is not a commit")));
+        }
+    }
+    let mut args = vec![
+        "diff",
+        "--name-only",
+        "--no-renames",
+        "--no-ext-diff",
+        "--ignore-submodules=none",
+        "-z",
+        from,
+    ];
+    args.extend(to);
+    args.push("--");
+    Ok(run(root, &args)?
+        .split('\0')
+        .filter(|file| !file.is_empty() && !is_record(file))
+        .map(str::to_owned)
+        .collect())
+}
+
+/// The commit of the default branch the newest merge in `from..to` brought
+/// in: origin's, or the local `main` or `master` where there is no origin's.
+/// A merge the default branch holds itself brought its other side to it.
+pub fn merged_from_default(root: &Path, from: &str, to: &str) -> Option<String> {
+    let names = [
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/main",
+        "refs/remotes/origin/master",
+        "refs/heads/main",
+        "refs/heads/master",
+    ];
+    let default = names.iter().find_map(|name| commit_of(root, name).ok())?;
+    let range = format!("{from}..{to}");
+    let raw = run(
+        root,
+        &[
+            "rev-list",
+            "--merges",
+            "--first-parent",
+            "--parents",
+            &range,
+        ],
+    )
+    .ok()?;
+    raw.lines()
+        .filter_map(|line| {
+            let mut commits = line.split_whitespace();
+            Some((commits.next()?, commits.nth(1)?))
+        })
+        .find(|(merge, parent)| {
+            is_ancestor(root, parent, &default) && !is_ancestor(root, merge, &default)
+        })
+        .map(|(_, parent)| parent)
+        .map(str::to_owned)
+}
+
+/// The most paths one `git diff` is given.
+const MOST_PATHS: usize = 500;
+
+/// The diff of `files` from `from` to `head`, then of `loose` from HEAD to
+/// the checkout, as [`review_diff`] writes a whole one.
+pub fn diff_of(
+    root: &Path,
+    (from, head): (&str, &str),
+    files: &[String],
+    loose: &[String],
+) -> Result<String, GitError> {
+    for revision in [from, head] {
+        if !super::plain_revision(revision) {
+            return Err(GitError::Refused(format!("`{revision}` is not a commit")));
+        }
+    }
+    let part = |ends: &[&str], files: &[String]| -> Result<String, GitError> {
+        let mut diff = String::new();
+        for some in files.chunks(MOST_PATHS) {
+            let mut args = vec!["--literal-pathspecs", "diff", "--submodule=log"];
+            args.extend(ends);
+            args.push("--");
+            args.extend(some.iter().map(String::as_str));
+            diff.push_str(&run(root, &args)?);
+        }
+        Ok(diff)
+    };
+    let mut diff = part(&[from, head], files)?;
+    let uncommitted = part(&["HEAD"], loose)?;
+    if !uncommitted.trim().is_empty() {
+        diff.push_str(&format!("\n{UNCOMMITTED}\n\n{uncommitted}"));
+    }
+    Ok(diff)
+}
+
 /// The plain files `commit` holds under `paths`, by their path in the
 /// repository: a link or a submodule is not one. Each path is taken as
 /// written, never as a pattern or a pathspec's magic.
@@ -511,6 +635,33 @@ pub fn text_at(
     String::from_utf8(output.stdout)
         .map(Some)
         .map_err(|_| GitError::Refused(format!("{path} is not UTF-8 text")))
+}
+
+/// Whether the checkout holds `path` byte for byte as `commit` does, asked of
+/// the file itself: the index may be told not to look.
+pub fn holds_as_at(root: &Path, commit: &str, path: &str) -> Result<bool, GitError> {
+    let at = root.join(path);
+    let here = match std::fs::symlink_metadata(&at) {
+        Ok(meta) if meta.is_symlink() => std::fs::read_link(&at)
+            .map(|to| to.to_string_lossy().into_owned().into_bytes())
+            .ok(),
+        Ok(_) => std::fs::read(&at).ok(),
+        Err(_) => None,
+    };
+    if !has_file_at(root, commit, path) {
+        return Ok(here.is_none());
+    }
+    let output = crate::env::command("git")
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
+        .arg("-C")
+        .arg(root)
+        .args(["cat-file", "blob", &format!("{commit}:{path}")])
+        .output()
+        .map_err(|err| GitError::Failed {
+            command: "cat-file blob".to_owned(),
+            stderr: err.to_string(),
+        })?;
+    Ok(output.status.success() && here.is_some_and(|here| here == output.stdout))
 }
 
 /// Whether anything git keeps under `paths` differs between `commit` and

@@ -94,6 +94,42 @@ pub fn started_with(files: &[(&str, &str)], later: &[(&str, &str)]) -> Started {
 }
 
 impl Started {
+    /// Where the item's attacks are kept outside the checkout, whether or
+    /// not anything made it yet.
+    pub fn copies(&self) -> PathBuf {
+        use sha2::{Digest, Sha256};
+        let hash = Sha256::digest(self.root.to_string_lossy().as_bytes());
+        let hash: String = hash
+            .iter()
+            .take(6)
+            .map(|one| format!("{one:02x}"))
+            .collect();
+        let name = self.root.file_name().unwrap().to_string_lossy();
+        self.home.path().join(format!(
+            "cache/devflow/projects/{name}-{hash}/attacks/{ITEM}"
+        ))
+    }
+
+    /// An attack of `base..HEAD` that `found`, as devflow keeps it: in the
+    /// item's run and in its copy outside the checkout.
+    pub fn kept_attack(&self, run: &str, base: &str, found: Value) {
+        let mut report = json!({
+            "version": 1, "item": ITEM, "run": run, "mode": "item", "base": base,
+            "head": git(&self.root, &["rev-parse", "HEAD"]), "covers": { "loose": "" },
+            "attackers": [{ "agent": "claude" }], "hypotheses": [], "verdict": "approve",
+        });
+        for (key, value) in found.as_object().unwrap() {
+            report[key] = value.clone();
+        }
+        let text = report.to_string();
+        write(
+            &self.root,
+            &format!(".devflow/runs/{ITEM}/{run}/attack.json"),
+            &text,
+        );
+        write(&self.copies(), &format!("{run}/attack.json"), &text);
+    }
+
     /// The item's change: the code, and whatever else `files` changes.
     pub fn changed(&mut self, files: &[(&str, &str)]) {
         write(&self.root, "src.txt", "renamed\n");

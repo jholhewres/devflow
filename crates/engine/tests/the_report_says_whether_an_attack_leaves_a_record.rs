@@ -136,6 +136,7 @@ fn attacked(root: &std::path::Path) -> Value {
         stack: None,
         ledger: None,
         lineage: None,
+        narrow: None,
     })
     .expect("attacked");
     // A confirmed run quotes the words its exploit said it fails with.

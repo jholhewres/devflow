@@ -231,6 +231,22 @@ pub struct Looked<'a> {
     /// An evidence or doc card whose branch changed no code: there is no
     /// diff to review, so it closes on its proofs.
     pub no_code: bool,
+    /// What the item's attacks left unread; `None` when it cannot be told,
+    /// and then a per-item attack is held to the clock.
+    pub left: Option<&'a Left>,
+}
+
+/// What the item's attacks left unread, and whether an attack is due on it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Left {
+    /// The newest attack found only in the checkout, when none has its copy
+    /// outside: it does not count.
+    pub uncopied: Option<String>,
+    pub covered: crate::covers::Covered,
+    pub due: bool,
+    /// The rounds in a row that left a hole open, once they reach the most
+    /// `stages.attack.rounds` allows: the person decides.
+    pub stopped: Option<usize>,
 }
 
 /// One criterion and the evidence it has.
@@ -258,6 +274,8 @@ pub struct Checked {
     pub no_code: bool,
     /// What `coverage: enforce` would hold; in `shadow` it holds nothing.
     pub would_hold: Vec<String>,
+    /// What was found below `block_on` and is still open: it holds nothing.
+    pub pending: Vec<String>,
 }
 
 impl Checked {
@@ -376,7 +394,36 @@ pub fn checked(looked: &Looked) -> Checked {
         missing,
         no_code: looked.no_code,
         would_hold: Vec::new(),
+        pending: pending(looked),
     }
+}
+
+/// The review's findings and the attack's holes still open below `block_on`.
+fn pending(looked: &Looked) -> Vec<String> {
+    let review = &looked.config.review;
+    let findings = looked
+        .review
+        .as_ref()
+        .map_or(&[][..], |seen| list(seen.findings, "findings"));
+    let found = findings
+        .iter()
+        .filter(|one| crate::findings::open_below(one, &review.block_on, review.verify));
+    let holes = attack_report(looked)
+        .flatten()
+        .map(|(_, report)| crate::attack::pending(report, &review.block_on))
+        .unwrap_or_default();
+    found
+        .chain(holes)
+        .map(|one| {
+            format!(
+                "`{}:{}` {} ({})",
+                word(one, "file"),
+                one["line"].as_u64().unwrap_or_default(),
+                word(one, "title"),
+                crate::attack::held_severity(one).map_or("unsaid", |severity| severity.word())
+            )
+        })
+        .collect()
 }
 
 /// A card whose checkboxes sit under another heading has no criteria the
@@ -613,7 +660,16 @@ fn attacked(looked: &Looked, missing: &mut Vec<String>) {
         return;
     };
     let item = looked.dialect.item;
+    let stopped = looked.left.and_then(|left| left.stopped);
     match seen {
+        None if stopped.is_some() => missing.extend(stopped.map(stopped_said)),
+        None if looked.left.is_some_and(|left| left.uncopied.is_some()) => {
+            let run = looked.left.and_then(|left| left.uncopied.as_deref());
+            missing.push(format!(
+                "the attack in {} has no copy outside the checkout, which devflow keeps of each one it runs, so it does not count (it ran on another machine, devflow's cache was cleared or cannot be written, or the report was not devflow's): run the attack stage again (devflow-attack)",
+                run.unwrap_or_default()
+            ));
+        }
         None => missing.push(format!(
             "the attack stage has not run on this {item}: run it (devflow-attack), which keeps attack.json"
         )),
@@ -624,15 +680,106 @@ fn attacked(looked: &Looked, missing: &mut Vec<String>) {
                 ));
                 return;
             }
+            if let Some(rounds) = stopped {
+                missing.push(stopped_said(rounds));
+                return;
+            }
             let per_item = looked.config.stages.attack.run == crate::config::AttackRun::PerItem;
-            if let Some(changed) = looked.changed.filter(|changed| per_item && after(changed, run)) {
-                missing.push(format!(
-                    "the attack is older than the last change ({changed}) and runs per-item: run the attack stage again (devflow-attack)"
-                ));
+            match looked.left {
+                Some(left) => unread_by_attacks(left, per_item, missing),
+                None => {
+                    if let Some(changed) =
+                        looked.changed.filter(|changed| per_item && after(changed, run))
+                    {
+                        missing.push(format!(
+                            "the attack is older than the last change ({changed}) and runs per-item: run the attack stage again (devflow-attack)"
+                        ));
+                    }
+                }
             }
             proofs(looked, report, missing);
+            past_cap(looked, report, missing);
             could_not_run(looked, report, missing);
         }
+    }
+}
+
+/// What an agent is told once the rounds are over.
+pub fn stopped_said(rounds: usize) -> String {
+    format!(
+        "{rounds} rounds of the attack in a row left a hole open at block_on, the most this project allows: stop here. Attack and fix nothing more, tell the person what is still open and wait: only they decide how this goes on"
+    )
+}
+
+/// The first few of `files`, and how many more.
+fn some_of(files: &[String]) -> String {
+    let mut said = files
+        .iter()
+        .take(NAMED)
+        .map(|file| format!("`{file}`"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if files.len() > NAMED {
+        said.push_str(&format!(" and {} more", files.len() - NAMED));
+    }
+    said
+}
+
+/// The item's code no attack read as it stands, and the holes whose proof
+/// that code left behind.
+fn unread_by_attacks(left: &Left, per_item: bool, missing: &mut Vec<String>) {
+    let covered = &left.covered;
+    if left.due && covered.files.is_empty() && covered.last.is_none() {
+        missing.push(
+            "HEAD shares no commit with where the work started, so nobody can say what changed: put the work back on the branch it came from (devflow-execution)"
+                .to_owned(),
+        );
+    } else if left.due {
+        let files = some_of(&covered.files);
+        missing.push(match &covered.last {
+            Some(last) => format!(
+                "the attack in {} read {}, and {files} changed since: run the attack stage again (devflow-attack), which reads only that change",
+                last.run,
+                last.head.get(..12).unwrap_or(&last.head)
+            ),
+            None => format!(
+                "no attack read the whole change ({files}): run the attack stage (devflow-attack) with no `base`"
+            ),
+        });
+    }
+    if per_item && !covered.untracked.is_empty() {
+        missing.push(format!(
+            "{} came after the attack and is in no commit: commit or remove it, and run the attack stage again (devflow-attack)",
+            some_of(&covered.untracked)
+        ));
+    }
+    if !covered.reopened.is_empty() {
+        let titles: Vec<String> = covered
+            .reopened
+            .iter()
+            .take(NAMED)
+            .map(|one| format!("{} (run {})", one.title, one.run))
+            .collect();
+        missing.push(format!(
+            "no proof shows these holes shut in the code as it stands: {}: run the attack stage again (devflow-attack), which proves them again first",
+            titles.join("; ")
+        ));
+    }
+}
+
+/// The confirmed holes at `block_on` past the most one attack runs again:
+/// open, though the newest attack did not run them.
+fn past_cap(looked: &Looked, report: &Value, missing: &mut Vec<String>) {
+    let block_on = &looked.config.review.block_on;
+    let held = crate::attack::past_cap(report)
+        .filter(|one| {
+            crate::attack::held_severity(one).is_some_and(|severity| block_on.contains(&severity))
+        })
+        .count();
+    if held > 0 {
+        missing.push(format!(
+            "{held} confirmed hypotheses were past the most one attack runs again, so they are still open: fix them and run the attack stage again (devflow-attack)"
+        ));
     }
 }
 
@@ -667,11 +814,7 @@ fn proofs(looked: &Looked, report: &Value, missing: &mut Vec<String>) {
     // Every one is checked; the messages name the first few.
     let open: Vec<String> = list(report, "hypotheses")
         .iter()
-        .filter(|one| {
-            (word(one, "status") == "confirmed" && crate::attack::by_sandbox(one))
-                || crate::attack::fixed(one)
-        })
-        .filter(|one| !crate::attack::outside_diff(one))
+        .filter(|one| crate::attack::holds_by_proof(one))
         .filter(|one| {
             crate::attack::held_severity(one).is_some_and(|severity| block_on.contains(&severity))
         })
@@ -691,6 +834,16 @@ fn proofs(looked: &Looked, report: &Value, missing: &mut Vec<String>) {
                 return Some(format!("{named}: {why} (devflow-attack)"));
             }
             let proven = word(&one["proof"], "ran_at");
+            let at = word(&one["proof"]["head"], "commit");
+            if looked
+                .left
+                .is_some_and(|left| left.covered.stale.iter().any(|stale| stale == at))
+            {
+                return Some(format!(
+                    "{named}: its proof ({proven}) ran at {}, and the code changed since: prove it again (devflow-attack)",
+                    at.get(..12).unwrap_or(at)
+                ));
+            }
             looked.changed.filter(|changed| after(changed, proven)).map(|changed| {
                 format!(
                     "{named}: its proof ({proven}) is older than the last change ({changed}): prove it again (devflow-attack)"
@@ -719,9 +872,35 @@ fn exploits_green(looked: &Looked, missing: &mut Vec<String>) {
         let kept = crate::findings::exploits_in(review.findings);
         let confirmed = crate::findings::exploits(list(review.findings, "findings"));
         wanted = crate::findings::with_exploits(&kept, &confirmed);
+        // One below `block_on` is pending: its hole asks for no fix now.
+        // Each list lets go only of its own.
+        let rules = &looked.config.review;
+        let findings = list(review.findings, "findings");
+        let below = crate::findings::exploits_below(findings, &rules.block_on, rules.verify);
+        wanted.retain(|exploit| {
+            let test = word(exploit, "test").trim();
+            let holds = |finding: &&Value| {
+                crate::findings::blocks(finding, &rules.block_on, rules.verify)
+                    && word(&finding["verified"], "test").trim() == test
+            };
+            !below.iter().any(|one| one == test) || findings.iter().any(|one| holds(&one))
+        });
     }
     if let Some(Some((_, report))) = attack_report(looked) {
-        wanted = crate::findings::with_exploits(&wanted, &crate::attack::exploits(report));
+        let test = |one: &Value| word(&one["exploit"], "test").trim().to_owned();
+        let pending = crate::attack::pending(report, &looked.config.review.block_on);
+        let below: Vec<String> = pending.iter().map(|one| test(one)).collect();
+        let held: Vec<String> = list(report, "hypotheses")
+            .iter()
+            .filter(|one| word(one, "status") == "confirmed" && !pending.contains(one))
+            .map(test)
+            .collect();
+        let mut shown = crate::attack::exploits(report);
+        shown.retain(|exploit| {
+            let test = word(exploit, "test").trim().to_owned();
+            !below.contains(&test) || held.contains(&test)
+        });
+        wanted = crate::findings::with_exploits(&wanted, &shown);
     }
     let passed = |test: &str| {
         list(run.evidence, "red")
@@ -876,6 +1055,7 @@ pub fn recorded(gate: &Gate) -> Value {
         "review": checked.review,
         "missing": checked.missing,
         "would_hold": checked.would_hold,
+        "pending": checked.pending,
         "no_code": checked.no_code,
         "decisions": decisions_json(gate),
     })
@@ -907,6 +1087,9 @@ pub fn answer(gate: &Gate, file: Option<&str>) -> Value {
     if !gate.checked.would_hold.is_empty() {
         answer["would_hold"] = json!(gate.checked.would_hold);
     }
+    if !gate.checked.pending.is_empty() {
+        answer["pending"] = json!(gate.checked.pending);
+    }
     answer
 }
 
@@ -914,6 +1097,9 @@ pub fn answer(gate: &Gate, file: Option<&str>) -> Value {
 fn cell(text: &str) -> String {
     text.replace('|', "\\|").replace('\n', " ")
 }
+
+/// The most pending findings the comment lists.
+const MOST_PENDING: usize = 10;
 
 /// The comment devpit signs on the card, in the completion skill's table.
 pub fn comment(gate: &Gate) -> String {
@@ -972,6 +1158,18 @@ pub fn comment(gate: &Gate) -> String {
         text.push_str("\nHolds nothing, but would with `coverage: enforce`:\n");
         for item in &checked.would_hold {
             text.push_str(&format!("- {item}\n"));
+        }
+    }
+    if !checked.pending.is_empty() {
+        text.push_str("\nPending, below `block_on`: holds nothing and asks for no other round:\n");
+        for item in checked.pending.iter().take(MOST_PENDING) {
+            text.push_str(&format!("- {}\n", item.replace('\n', " ")));
+        }
+        if checked.pending.len() > MOST_PENDING {
+            text.push_str(&format!(
+                "- and {} more, in gate.json\n",
+                checked.pending.len() - MOST_PENDING
+            ));
         }
     }
     text

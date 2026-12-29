@@ -226,6 +226,7 @@ fn the_gate_says_what_is_missing_in_devpits_words() {
         stages: &[("pr".to_owned(), None)],
         unreviewed: None,
         no_code: false,
+        left: None,
     });
     let gate = Gate::new(none, None, "20261011T120500Z");
     same("gate-missing-reason", &gate.reason());
@@ -268,6 +269,7 @@ fn the_gate_says_what_is_missing_in_devpits_words() {
         stages: &stages,
         unreviewed: None,
         no_code: false,
+        left: None,
     });
     let gate = Gate::new(short, None, "20261011T120500Z");
     same("gate-short-answer", &pretty(&answer(&gate, None)));
@@ -289,6 +291,7 @@ fn the_gate_says_what_is_missing_in_devpits_words() {
         stages: &[],
         unreviewed: None,
         no_code: false,
+        left: None,
     });
     same("gate-nochecks-missing", &passed.missing.join("\n"));
     let mut ok = passed;

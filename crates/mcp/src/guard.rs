@@ -78,11 +78,11 @@ fn short(commit: &str) -> &str {
     &commit[..12.min(commit.len())]
 }
 
-/// The commit `item` began at: where `start` found HEAD, else where HEAD
+/// The commit `item` is held to the settings of: where `start` found HEAD, else where HEAD
 /// left the default branch. Never a base a tool was given.
 pub fn base_of(project: &Project, item: &str) -> Option<String> {
     let root = project.root.as_path();
-    let started = devflow_engine::started::start_of(&project.runs(), item);
+    let started = project.settings_start_of(item);
     started
         .and_then(|commit| git::commit_of(root, &commit).ok())
         .or_else(|| git::review_base(root, None).ok())
@@ -116,6 +116,9 @@ fn loosened(
     // One question to git when nothing that guards the change moved.
     let mut watched = vec![file.clone()];
     watched.extend(weakens::places(root));
+    // Named by the command as the checkout has it: where the base's names
+    // others, devflow.yaml itself differs.
+    watched.extend(weakens::named_by_test(config));
     if !git::differs_from(root, &base, &watched).ok()? {
         return None;
     }
@@ -125,17 +128,44 @@ fn loosened(
         .config;
     let (base_texts, head_texts) = (weakens::at(root, &base).ok()?, weakens::here(root));
     let left_out = base_texts.left_out + head_texts.left_out;
-    let held = weakens::held_to(config, &before, &base_texts, &head_texts);
-    let (was, is) = (
+    let mut held = weakens::held_to(config, &before, &base_texts, &head_texts);
+    let (mut was, mut is) = (
         Guarding::of(&before, base_texts),
         Guarding::of(config, head_texts),
     );
+    for path in weakens::named_by_test(&before) {
+        let most = devflow_engine::folder::MOST_BYTES;
+        if let Ok(Some(text)) = git::text_at(root, &base, &path, most) {
+            if let Ok(now) = std::fs::read(root.join(&path)) {
+                let now = String::from_utf8_lossy(&now).into_owned();
+                is.runner.insert(path.clone(), now);
+            }
+            was.runner.insert(path, text);
+        }
+    }
+    if config.stages.attack.test != before.stages.attack.test {
+        // What the item's own command names is confirmed with it.
+        for path in weakens::named_by_test(config) {
+            if let Ok(now) = std::fs::read(root.join(&path)) {
+                let now = String::from_utf8_lossy(&now).into_owned();
+                is.runner.insert(path, now);
+            }
+        }
+    }
     let what = weakens::weakens(&was, &is);
     if what.is_empty() {
         return None;
     }
-    let digest = is.digest();
+    let digest = is.digest_since(&was);
     let confirmed = consent.loosening_confirmed(root, item, &digest);
+    if confirmed {
+        // How the exploits run is taken as confirmed: a command put right
+        // in the item is the one its holes are proven with.
+        let (from, to) = (&config.stages.attack, &mut held.stages.attack);
+        to.test = from.test.clone();
+        to.sandbox = from.sandbox;
+        to.image = from.image.clone();
+    }
     Some((
         held,
         Loosened {
@@ -202,7 +232,7 @@ pub fn confirming(root: &Path, item: &str, consent: &Consent) -> ExitCode {
         );
     }
     println!(
-        "\nThis item is still reviewed, attacked and gated on the settings of {}; the new ones apply from the next item.",
+        "\nThis item is still reviewed, attacked and gated on the settings of {}; the new ones apply from the next item, but for how the exploits run (stages.attack.test, sandbox and image), which applies once confirmed.",
         short(&loosened.base)
     );
     match crate::cli::confirmed("Let this change loosen the review?") {

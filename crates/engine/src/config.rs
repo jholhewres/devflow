@@ -420,6 +420,11 @@ pub struct Analysis {
     pub model: Option<String>,
 }
 
+/// How many attacks of an item in a row may leave a hole open at `block_on`
+/// when `stages.attack.rounds` does not say, and the most it may say.
+pub const ROUNDS: u8 = 3;
+pub const MOST_ROUNDS: u8 = 10;
+
 /// `stages.attack` (or its older name `review.attack`): a word, or a map of
 /// `run` and `model`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -449,6 +454,10 @@ pub struct Attack {
     /// How many attackers run at once: one after another unless said.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub concurrency: Option<u8>,
+    /// How many attacks of an item in a row may end with a hole open at
+    /// `block_on` before the person decides: [`ROUNDS`] unless said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rounds: Option<u8>,
     /// Whether each attacker answers once more to what the sandbox showed
     /// of its exploits: `on` unless said.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -499,6 +508,11 @@ impl Attack {
         self.coverage.unwrap_or(Coverage::Shadow)
     }
 
+    /// The rounds in force ([`ROUNDS`]).
+    pub fn most_rounds(&self) -> u8 {
+        self.rounds.unwrap_or(ROUNDS)
+    }
+
     /// Whether an attacker is given what the sandbox showed of its exploits
     /// and one more turn to answer it: unless `feedback: off`.
     pub fn feeds_back(&self) -> bool {
@@ -546,6 +560,7 @@ impl Default for Attack {
             regression: Vec::new(),
             attackers: Vec::new(),
             concurrency: None,
+            rounds: None,
             feedback: None,
             bypass: None,
             defender: None,
@@ -1849,6 +1864,23 @@ pub(crate) fn attack_in(fields: &mut Fields) -> Result<Attack, Invalid> {
         ),
         None => None,
     };
+    let rounds = match fields.get("rounds") {
+        Some((node, path)) => Some(
+            match scalar(node, &path, "a number of rounds")? {
+                (given, true) => given.parse::<u8>().ok(),
+                _ => None,
+            }
+            .filter(|rounds| (1..=MOST_ROUNDS).contains(rounds))
+            .ok_or_else(|| {
+                Invalid::at(
+                    node.line(),
+                    &path,
+                    &format!("expected 1 to {MOST_ROUNDS} rounds"),
+                )
+            })?,
+        ),
+        None => None,
+    };
     let feedback = match fields.get("feedback") {
         Some((node, path)) => Some(switch(node, &path)?),
         None => None,
@@ -1885,6 +1917,7 @@ pub(crate) fn attack_in(fields: &mut Fields) -> Result<Attack, Invalid> {
         regression,
         attackers,
         concurrency,
+        rounds,
         feedback,
         bypass,
         control,

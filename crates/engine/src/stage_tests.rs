@@ -28,6 +28,7 @@ fn missing(
         stages,
         unreviewed: None,
         no_code: false,
+        left: None,
     })
     .missing
     .into_iter()

@@ -514,3 +514,63 @@ fn switching_the_notes_off_weakens_and_on_does_not() {
             .knowledge
     );
 }
+
+#[test]
+fn what_decides_a_proof_changed_weakens_and_set_first_does_not() {
+    let of = |test: Option<&str>, image: Option<&str>| {
+        let mut config = base();
+        config.stages.attack.test = test.map(str::to_owned);
+        config.stages.attack.image = image.map(str::to_owned);
+        config
+    };
+    let before = of(
+        Some("sh scripts/run.sh \"$DEVFLOW_EXPLOIT\""),
+        Some("node:22"),
+    );
+    assert!(said(&of(None, None), &before).is_empty());
+    assert!(said(&before, &before).is_empty());
+    assert!(said(&before, &of(Some("true"), Some("node:22")))[0].contains("stages.attack.test"));
+    assert_eq!(
+        said(&before, &of(None, None)),
+        ["stages.attack.test was taken out"]
+    );
+    let image = of(before.stages.attack.test.as_deref(), Some("mine:1"));
+    assert!(said(&before, &image)[0].contains("stages.attack.image"));
+    let mut off = before.clone();
+    off.stages.attack.sandbox = Some(crate::config::SandboxChoice::Off);
+    assert!(said(&before, &off)[0].contains("stages.attack.sandbox"));
+    let held = held_to(&image, &before, &Texts::default(), &Texts::default());
+    assert_eq!(held.stages.attack.image, before.stages.attack.image);
+    assert_eq!(named_by_test(&before), ["scripts/run.sh", "sh"]);
+    let with = |text: &str| {
+        let mut guarding = Guarding::of(&before, Texts::default());
+        guarding.runner = files("scripts/run.sh", text);
+        guarding
+    };
+    assert!(weakens(&with("a"), &with("b"))[0].contains("scripts/run.sh"));
+    // A confirmation given while none of it had changed still stands.
+    assert_eq!(with("a").digest_since(&with("a")), of_digest(&base()));
+    assert_ne!(with("b").digest_since(&with("a")), of_digest(&base()));
+}
+
+fn of_digest(config: &Config) -> String {
+    Guarding::of(config, Texts::default()).digest()
+}
+
+#[test]
+fn more_rounds_before_the_person_decides_weakens_and_the_default_changes_no_digest() {
+    let of = |rounds: Option<u8>| {
+        let mut config = base();
+        config.stages.attack.rounds = rounds;
+        config
+    };
+    assert_eq!(
+        said(&base(), &of(Some(9))),
+        ["stages.attack.rounds went from 3 to 9"]
+    );
+    assert!(said(&base(), &of(Some(1))).is_empty());
+    assert!(said(&base(), &of(Some(3))).is_empty());
+    let digest = |config: &Config| Guarding::of(config, Texts::default()).digest();
+    assert_eq!(digest(&base()), digest(&of(Some(3))));
+    assert_ne!(digest(&base()), digest(&of(Some(9))));
+}

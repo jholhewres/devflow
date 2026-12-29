@@ -833,6 +833,16 @@ pub fn exploits(findings: &[Value]) -> Vec<Value> {
         .collect()
 }
 
+/// The exploit tests of the findings that stand below `block_on`: their
+/// holes are pending, and no run is asked to show them shut.
+pub fn exploits_below(findings: &[Value], block_on: &[Severity], verify: Verify) -> Vec<String> {
+    findings
+        .iter()
+        .filter(|finding| open_below(finding, block_on, verify))
+        .filter_map(|finding| exploit_test(finding).map(|test| test.trim().to_owned()))
+        .collect()
+}
+
 /// The exploits a findings.json keeps.
 pub fn exploits_in(findings: &Value) -> Vec<Value> {
     findings["exploits"]
@@ -1043,6 +1053,15 @@ fn reviewers_word(finding: &Value) -> Option<Value> {
     fields.remove("reviewed");
     fields.insert("severity".into(), json!(said));
     Some(word)
+}
+
+/// Whether a finding of the change stands and does not hold the card.
+pub fn open_below(finding: &Value, block_on: &[Severity], verify: Verify) -> bool {
+    standing(finding)
+        && held_back(finding).is_none()
+        && text(finding, "change") != "pre_existing"
+        && text(&finding["verified"], "result") != "refuted"
+        && !blocks(finding, block_on, verify)
 }
 
 /// The findings that hold the card.

@@ -136,7 +136,13 @@ fn an_item_on_a_sensitive_path_is_held_until_its_attack_ran_and_its_hole_is_shut
     drop(mcp);
 
     let said = Command::new(env!("CARGO_BIN_EXE_devflow"))
-        .args(["--root", &root.display().to_string(), "attack", &item])
+        .args([
+            "--root",
+            &root.display().to_string(),
+            "attack",
+            &item,
+            "--whole",
+        ])
         .env("HOME", home.path())
         .env("XDG_CONFIG_HOME", home.path().join("config"))
         .env("XDG_CACHE_HOME", home.path().join("cache"))
@@ -250,7 +256,7 @@ fn lineage_of(home: &Path, item: &str) -> std::path::PathBuf {
 /// project's cache, and a second attack of the item reads that copy. It
 /// runs again the hole the first confirmed and keeps what it refuted behind
 /// a control, while an attack.json planted in the checkout's runs folder
-/// decides nothing and the gate reads the run beside the item.
+/// decides nothing and the gate holds what either the run or its copy shows.
 #[cfg(unix)]
 #[test]
 fn a_second_attack_of_an_item_runs_again_what_its_first_confirmed_and_keeps_what_it_refuted() {
@@ -321,7 +327,7 @@ fn a_second_attack_of_an_item_runs_again_what_its_first_confirmed_and_keeps_what
     );
     assert!(lineage.join(&run).join("exploits/h1").is_dir());
 
-    // The gate reads the run beside the item: the copy says nothing to it.
+    // The gate reads both: a copy changed lets go of no hole the run shows.
     let mut tampered = kept.clone();
     tampered["hypotheses"][0]["status"] = json!("refuted");
     std::fs::write(&copy, tampered.to_string()).unwrap();
@@ -362,7 +368,13 @@ fn a_second_attack_of_an_item_runs_again_what_its_first_confirmed_and_keeps_what
     );
     assert!(!lineage.join("29991231T235959Z").exists());
 
-    let second = mcp.call("attack", json!({ "item": item }));
+    // Nothing changed: no attacker is asked again but by name.
+    let refused = mcp.refused("attack", json!({ "item": item }));
+    assert!(
+        refused.contains(&format!("Nothing changed since run {run}")),
+        "{refused}"
+    );
+    let second = mcp.call("attack", json!({ "item": item, "whole": true }));
     let again = second["run"].as_str().unwrap().to_owned();
     assert_ne!(again, run);
     let report: serde_json::Value = serde_json::from_str(
