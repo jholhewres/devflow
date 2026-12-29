@@ -73,6 +73,6 @@ fn what_is_due_stays_held_and_everything_says_why() {
     for args in [&["doctor"][..], &["doctor", "--attack"]] {
         let (_, said) = at.devflow(args);
         assert!(said.contains(REFUSED), "{args:?}: {said}");
-        assert!(!said.contains("the session"), "{args:?}: {said}");
+        assert!(!said.contains("each exploit"), "{args:?}: {said}");
     }
 }

@@ -35,9 +35,16 @@ fn started(mcp: &mut Mcp, root: &Path, home: &Path, pid_at: &Path) -> String {
     git(root, &["add", "-A"]);
     git(root, &["commit", "-q", "-m", "first"]);
     mcp.ask("initialize", json!({ "protocolVersion": "2025-06-18" }));
+    let pid_at = devflow_engine::paths::slashed(pid_at);
+    // Git Bash counts its processes apart: Windows' own number is asked.
+    let stuck = if cfg!(windows) {
+        format!("cat /proc/$$/winpid > '{pid_at}'; sleep 300")
+    } else {
+        format!("sh -c 'echo $$ > {pid_at}; exec sleep 300'")
+    };
     let set = json!({ "stages.execution.checks": [
         { "name": "slow", "run": "sleep 3" },
-        { "name": "stuck", "run": format!("sh -c 'echo $$ > {}; exec sleep 300'", pid_at.display()) },
+        { "name": "stuck", "run": stuck },
     ] });
     let preview = mcp.call("setup", json!({ "preset": "custom", "set": set }));
     assert_eq!(preview["applied"], false, "{preview}");
@@ -142,10 +149,18 @@ fn a_long_call_answers_ping_says_its_progress_and_stops_when_cancelled() {
         .as_str()
         .unwrap()
         .contains("cancelled"));
-    let alive = Command::new("kill")
-        .args(["-0", &pid])
-        .output()
-        .is_ok_and(|out| out.status.success());
+    let alive = if cfg!(windows) {
+        let listed = Command::new("tasklist")
+            .args(["/NH", "/FI", &format!("PID eq {pid}")])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&listed.stdout).contains(&pid)
+    } else {
+        Command::new("kill")
+            .args(["-0", &pid])
+            .output()
+            .is_ok_and(|out| out.status.success())
+    };
     assert!(!alive, "the check's process {pid} was ended");
 
     // The next call is not cancelled by the last one's.

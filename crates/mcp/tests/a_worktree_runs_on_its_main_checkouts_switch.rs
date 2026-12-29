@@ -117,8 +117,10 @@ fn two_worktrees_run_on_the_main_checkouts_switch_with_no_question() {
             &mut never_asked,
         );
         assert!(questions.is_empty());
+        // No attack runs on Windows; it still asks nothing.
         assert_eq!(
-            attacked["isError"], false,
+            attacked["isError"],
+            cfg!(windows),
             "{}",
             attacked["content"][0]["text"]
         );
@@ -220,7 +222,12 @@ fn a_worktrees_devflow_folder_linked_elsewhere_is_refused() {
     let status = mcp.call("status", json!({}));
     assert_eq!(status["state"], "invalid", "{status}");
     // The main checkout's, but another of its folders.
-    std::fs::remove_file(worktree.join(".devpit")).unwrap();
+    // Windows removes a link to a folder as a folder.
+    if cfg!(windows) {
+        std::fs::remove_dir(worktree.join(".devpit")).unwrap();
+    } else {
+        std::fs::remove_file(worktree.join(".devpit")).unwrap();
+    }
     std::fs::create_dir_all(main.join("elsewhere/devflow")).unwrap();
     std::fs::write(
         main.join("elsewhere/devflow/devflow.yaml"),

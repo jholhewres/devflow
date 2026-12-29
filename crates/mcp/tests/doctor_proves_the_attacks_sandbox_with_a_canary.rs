@@ -105,6 +105,7 @@ fn said(out: &Output) -> String {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_working_command_and_sandbox_are_said_ready_and_a_broken_one_is_to_fix() {
     let docker_go = format!("{GO}    sandbox: docker\n    image: golang:1\n");
     // A stand-in that answers as `go test -v` does of the two canaries.
@@ -155,6 +156,7 @@ fn a_working_command_and_sandbox_are_said_ready_and_a_broken_one_is_to_fix() {
 /// Abuse case: a devflow.yaml names a command and an image, and the person
 /// never switched devflow on for the project. Nothing of the file runs.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_project_the_person_did_not_switch_on_gets_no_canary() {
     let (dir, root) = project(&format!("{GO}    sandbox: docker\n    image: golang:1\n"));
     switch(dir.path(), &root, false);
@@ -172,6 +174,7 @@ fn a_project_the_person_did_not_switch_on_gets_no_canary() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn with_no_sandbox_the_session_would_run_the_exploits_and_nothing_fails() {
     let (dir, root) = project(&format!("{GO}    sandbox: off\n"));
     let out = devflow(dir.path(), &root, None, &["doctor", "--attack"]);

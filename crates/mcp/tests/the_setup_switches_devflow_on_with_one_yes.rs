@@ -102,8 +102,11 @@ fn one_apply_and_the_persons_yes_leave_devflow_on_with_no_terminal_command() {
         message.contains("switches devflow on in this project on this machine"),
         "{message}"
     );
-    assert!(
+    // The exploit test is for an attack, and none runs on Windows.
+    let attacks = !cfg!(windows);
+    assert_eq!(
         message.contains("`npx jest \"$DEVFLOW_EXPLOIT\"` (from package.json"),
+        attacks,
         "{message}"
     );
     // Accept or Decline: what devflow found is said, and nothing is asked.
@@ -118,7 +121,7 @@ fn one_apply_and_the_persons_yes_leave_devflow_on_with_no_terminal_command() {
     assert_eq!(status["state"], "active", "{status}");
     let yaml = yaml(&root);
     assert!(yaml.contains("enabled: true"), "{yaml}");
-    assert!(yaml.contains("npx jest"), "{yaml}");
+    assert_eq!(yaml.contains("npx jest"), attacks, "{yaml}");
 }
 
 #[test]
@@ -340,6 +343,7 @@ fn the_persons_yes_leaves_no_command_even_when_the_arguments_asked_for_the_switc
 /// yes switches devflow on with no exploit test command to write, and the
 /// answer says so, with the command that sets it, as the terminal does.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn the_setup_says_the_exploit_test_command_it_could_not_find() {
     let (_repo, home, root) = new_project();
     std::fs::remove_file(root.join("package.json")).unwrap();

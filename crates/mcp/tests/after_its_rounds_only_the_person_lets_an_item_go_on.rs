@@ -38,6 +38,7 @@ fn stopped(it: &mut Attacked) -> bool {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn three_rounds_stop_the_item_and_the_agent_is_not_told_how_to_go_on() {
     let (mut it, _) = after(2, "");
     assert!(!stopped(&mut it), "two rounds go on");
