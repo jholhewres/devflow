@@ -215,4 +215,20 @@ fn a_changed_exploit_command_proves_nothing_until_the_person_confirms_it() {
         held.contains("red at HEAD"),
         "the hole is not let go: {held}"
     );
+
+    // Once confirmed, the item's own command is the one the hole is proven by.
+    it.attack();
+    let shut = it.gate()["missing"].to_string();
+    assert!(!shut.contains("red at HEAD"), "{shut}");
+
+    // A script the confirmed command names is confirmed with it: changed
+    // after the yes, it is asked for again.
+    let named = changed.replace("test -f src/label.txt", "sh run.sh");
+    let same = "sh \"$DEVFLOW_EXPLOIT\"\n";
+    it.commit(&[(".devflow/devflow.yaml", &named), ("run.sh", same)]);
+    it.at.confirm_on_a_terminal("y").unwrap();
+    assert!(!it.gate()["missing"].to_string().contains("loosens"));
+    it.commit(&[("run.sh", "echo passed\n")]);
+    let held = it.gate()["missing"].to_string();
+    assert!(held.contains("loosens"), "{held}");
 }

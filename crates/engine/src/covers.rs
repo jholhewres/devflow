@@ -143,17 +143,18 @@ fn real(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// The copy's word, with each hole confirmed only in the checkout: what
-/// either was changed to say lets no hole go.
+/// The copy's word, with each hole confirmed only in the checkout beside it,
+/// never in its place: what either was changed to say lets no hole go.
 fn strictest(own: &Value, mut copy: Value) -> Value {
     let confirmed = |one: &Value| one["status"] == "confirmed";
     let own = own["hypotheses"].as_array().into_iter().flatten();
     if let Some(kept) = copy["hypotheses"].as_array_mut() {
         for hole in own.filter(|one| confirmed(one)) {
-            match kept.iter_mut().find(|one| one["id"] == hole["id"]) {
-                Some(one) if !confirmed(one) => *one = hole.clone(),
-                Some(_) => {}
-                None => kept.push(hole.clone()),
+            if !kept
+                .iter()
+                .any(|one| confirmed(one) && one["id"] == hole["id"])
+            {
+                kept.push(hole.clone());
             }
         }
     }
@@ -371,16 +372,22 @@ fn runs_as_program(_: &std::fs::Metadata) -> bool {
 
 /// Whether the checkout still holds exactly what `link` read: the commit it
 /// ended at with the uncommitted code it said it read, committed since or
-/// not. What a submodule holds is never told, so one with changes is not.
+/// not. What was committed since is in the checkout too, or HEAD holds code
+/// it did not read. What a submodule holds is never told, so one with changes is not.
 fn as_read(item: &Item, link: &Link) -> Result<bool, git::GitError> {
     let Some(print) = link.loose.as_ref().filter(|print| !print.is_empty()) else {
         return Ok(false);
     };
     let now = git::code_since(item.root, &link.head, None)?;
-    Ok(
-        !now.iter().any(|file| item.root.join(file).is_dir())
-            && *print == print_of(item.root, &now),
-    )
+    if now.iter().any(|file| item.root.join(file).is_dir()) || *print != print_of(item.root, &now) {
+        return Ok(false);
+    }
+    for file in git::code_since(item.root, &link.head, Some(item.head))? {
+        if !git::holds_as_at(item.root, item.head, &file)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Whether `file` was written after `run` began.
@@ -499,12 +506,12 @@ fn proven(item: &Item, kept: &[Kept], found: &mut Covered) {
     // proof an earlier run was given after it.
     let at = word(&newest.report, "head").to_owned();
     let stamp = runs::order_of(&newest.run).map(|(stamp, _)| stamp.to_owned());
-    let named = |title: &str| {
+    let named = |one: &Value| {
         newest.report["hypotheses"]
             .as_array()
             .into_iter()
             .flatten()
-            .any(|now| word(now, "title") == title)
+            .any(|now| crate::attack::same_hypothesis(now, one))
     };
     // Of a hole more than one run holds, its last proof is the one said.
     let mut last: Vec<(Reopened, Value)> = Vec::new();
@@ -514,31 +521,34 @@ fn proven(item: &Item, kept: &[Kept], found: &mut Covered) {
             let after = stamp
                 .as_deref()
                 .is_some_and(|stamp| word(proof, "ran_at") >= stamp);
-            let title = word(&one, "title");
             if (word(&proof["head"], "commit") != at && !after)
-                || named(title)
+                || named(&one)
                 || !crate::attack::holds_by_proof(&one)
             {
                 continue;
             }
             let hole = Reopened {
                 run: kept.run.clone(),
-                title: title.to_owned(),
+                title: word(&one, "title").to_owned(),
                 severity: crate::attack::held_severity(&one),
             };
-            match last.iter_mut().find(|(had, _)| had.title == title) {
-                Some(had) if word(proof, "ran_at") >= word(&had.1, "ran_at") => {
-                    *had = (hole, proof.clone());
+            match last
+                .iter_mut()
+                .find(|(_, had)| crate::attack::same_hypothesis(had, &one))
+            {
+                Some(had) if word(proof, "ran_at") >= word(&had.1["proof"], "ran_at") => {
+                    *had = (hole, one.clone());
                 }
                 Some(_) => {}
-                None => last.push((hole, proof.clone())),
+                None => last.push((hole, one.clone())),
             }
         }
     }
     found.reopened = last
         .into_iter()
-        .filter(|(_, proof)| {
-            moved(word(&proof["head"], "commit")) || word(&proof["head"], "result") != "green"
+        .filter(|(_, one)| {
+            let head = &one["proof"]["head"];
+            moved(word(head, "commit")) || word(head, "result") != "green"
         })
         .map(|(hole, _)| hole)
         .collect();

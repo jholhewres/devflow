@@ -637,6 +637,33 @@ pub fn text_at(
         .map_err(|_| GitError::Refused(format!("{path} is not UTF-8 text")))
 }
 
+/// Whether the checkout holds `path` byte for byte as `commit` does, asked of
+/// the file itself: the index may be told not to look.
+pub fn holds_as_at(root: &Path, commit: &str, path: &str) -> Result<bool, GitError> {
+    let at = root.join(path);
+    let here = match std::fs::symlink_metadata(&at) {
+        Ok(meta) if meta.is_symlink() => std::fs::read_link(&at)
+            .map(|to| to.to_string_lossy().into_owned().into_bytes())
+            .ok(),
+        Ok(_) => std::fs::read(&at).ok(),
+        Err(_) => None,
+    };
+    if !has_file_at(root, commit, path) {
+        return Ok(here.is_none());
+    }
+    let output = crate::env::command("git")
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
+        .arg("-C")
+        .arg(root)
+        .args(["cat-file", "blob", &format!("{commit}:{path}")])
+        .output()
+        .map_err(|err| GitError::Failed {
+            command: "cat-file blob".to_owned(),
+            stderr: err.to_string(),
+        })?;
+    Ok(output.status.success() && here.is_some_and(|here| here == output.stdout))
+}
+
 /// Whether anything git keeps under `paths` differs between `commit` and
 /// the checkout as it stands, uncommitted edits included. Each path is
 /// taken as written, never as a pattern.

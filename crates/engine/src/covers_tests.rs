@@ -372,3 +372,59 @@ fn only_what_the_default_branch_had_is_brought_by_a_merge() {
     git(&at.root, &["update-ref", "refs/remotes/origin/main", &side]);
     assert_eq!(brought(&mine), Some(side));
 }
+
+/// What HEAD holds is what counts: code attacked uncommitted, put back over
+/// a commit of something else, covers nothing of that commit.
+#[test]
+fn a_commit_hidden_under_what_was_attacked_is_left() {
+    let at = place();
+    let base = at.commit(&[("a.rs", "a\n"), ("b.rs", "b\n")]);
+    let first = at.commit(&[("a.rs", "a1\n")]);
+    at.write("b.rs", "loose\n");
+    let print = print_of(&at.root, &loose(&at.root).expect("loose"));
+    at.attacked(1, &base, &first, json!({ "covers": { "loose": print } }));
+    at.commit(&[("b.rs", "hole\n")]);
+    at.write("b.rs", "loose\n");
+    assert!(at.read(&base).files.contains(&"b.rs".to_owned()));
+    // Nor when git is told not to look at it.
+    git(&at.root, &["update-index", "--assume-unchanged", "b.rs"]);
+    assert!(at.read(&base).files.contains(&"b.rs".to_owned()));
+}
+
+/// A hole said confirmed in the checkout never takes the place of what its
+/// copy holds the item for.
+#[test]
+fn a_hole_rewritten_in_the_checkout_lets_go_of_nothing() {
+    let at = place();
+    let base = at.commit(&[("a.rs", "a\n")]);
+    let head = at.commit(&[("a.rs", "a1\n")]);
+    let with = |hole: Value| json!({ "hypotheses": [hole] });
+    let fixed = json!({ "id": "h1", "title": "t", "status": "refuted", "refutation": "shut",
+        "severity": "info", "estimated_severity": "high", "again": { "by": "sandbox", "was": "confirmed" }, "ran": { "result": "refuted" } });
+    let low = json!({ "id": "h1", "title": "t", "status": "confirmed", "severity": "low",
+        "verified": { "by": "sandbox" } });
+    at.kept(1, &base, &head, with(low), &at.runs);
+    at.kept(1, &base, &head, with(fixed), &at.copies);
+    let (_, report) = newest(&at.runs, Some(&at.copies), "1").expect("kept");
+    let open = crate::attack::to_prove(&report, &[Severity::High]);
+    assert_eq!(open.len(), 1, "{report:#}");
+}
+
+/// Two holes of one title in two files are two: one proven shut says
+/// nothing of the other.
+#[test]
+fn a_hole_is_told_from_another_of_its_title_by_its_file() {
+    let at = place();
+    let base = at.commit(&[("a.rs", "a\n")]);
+    let head = at.commit(&[("a.rs", "a1\n")]);
+    let hole = |file: &str, result: &str| {
+        json!({ "title": "forged", "file": file, "status": "confirmed", "severity": "high",
+            "verified": { "by": "sandbox" },
+            "proof": { "ran_at": "20990101T000003Z",
+                "head": { "commit": head.clone(), "result": result } } })
+    };
+    let both = json!({ "hypotheses": [hole("a.rs", "red"), hole("b.rs", "green")] });
+    at.attacked(1, &base, &head, both);
+    at.attacked(2, &base, &head, json!({}));
+    assert_eq!(at.read(&base).reopened.len(), 1);
+}

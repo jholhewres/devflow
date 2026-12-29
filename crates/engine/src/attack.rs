@@ -792,7 +792,7 @@ fn hypothesis_file(one: &Value) -> String {
 
 /// Two hypotheses are the same one when they say the same title of the
 /// same file. Ids are numbered anew each run, so they never match.
-fn same_hypothesis(one: &Value, other: &Value) -> bool {
+pub(crate) fn same_hypothesis(one: &Value, other: &Value) -> bool {
     same_title(one, other) && hypothesis_file(one) == hypothesis_file(other)
 }
 

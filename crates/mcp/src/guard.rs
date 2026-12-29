@@ -78,11 +78,11 @@ fn short(commit: &str) -> &str {
     &commit[..12.min(commit.len())]
 }
 
-/// The commit `item` began at: where `start` found HEAD, else where HEAD
+/// The commit `item` is held to the settings of: where `start` found HEAD, else where HEAD
 /// left the default branch. Never a base a tool was given.
 pub fn base_of(project: &Project, item: &str) -> Option<String> {
     let root = project.root.as_path();
-    let started = project.start_of(item);
+    let started = project.settings_start_of(item);
     started
         .and_then(|commit| git::commit_of(root, &commit).ok())
         .or_else(|| git::review_base(root, None).ok())
@@ -141,6 +141,15 @@ fn loosened(
                 is.runner.insert(path.clone(), now);
             }
             was.runner.insert(path, text);
+        }
+    }
+    if config.stages.attack.test != before.stages.attack.test {
+        // What the item's own command names is confirmed with it.
+        for path in weakens::named_by_test(config) {
+            if let Ok(now) = std::fs::read(root.join(&path)) {
+                let now = String::from_utf8_lossy(&now).into_owned();
+                is.runner.insert(path, now);
+            }
         }
     }
     let what = weakens::weakens(&was, &is);

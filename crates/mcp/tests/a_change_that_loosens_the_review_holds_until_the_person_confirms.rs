@@ -74,3 +74,27 @@ fn the_gate_holds_a_green_item_whose_change_loosens_the_review() {
     );
     assert!(!project.root.join(".devflow/consent.json").exists());
 }
+
+/// The settings an item is held to are of the commit kept outside when it
+/// started: one said in the checkout, from before devflow, is not taken.
+#[test]
+fn a_start_moved_back_in_the_checkout_loosens_nothing() {
+    let mut project = started(&[]);
+    let own = project.root.join(".devflow/runs/1/start.json");
+    let before = std::fs::read_to_string(&own).unwrap();
+    std::fs::remove_file(&own).unwrap();
+    std::fs::remove_file(project.copies().join("start.json")).unwrap();
+    project.changed(&[(
+        ".devflow/devflow.yaml",
+        &yaml("  block_on: [critical, high]\n"),
+    )]);
+    project.mcp.call("start", json!({ "item": ITEM }));
+    project.changed(&[(".devflow/devflow.yaml", &yaml("  block_on: [critical]\n"))]);
+    let held = |project: &mut common::item::Started| {
+        project.mcp.call("gate", json!({ "item": ITEM }))["missing"].to_string()
+    };
+    assert!(held(&mut project).contains("loosens devflow's review"));
+    std::fs::write(&own, before).unwrap();
+    let said = held(&mut project);
+    assert!(said.contains("loosens devflow's review"), "{said}");
+}

@@ -51,15 +51,17 @@ pub fn copy_of(home: &Path, card: &str) -> Option<String> {
 /// taken away in the checkout hides nothing. A copy of a commit the
 /// repository does not have is of another one.
 pub fn began(root: &Path, runs: &Runs, home: Option<&Path>, card: &str) -> Option<String> {
-    let own = start_of(runs, card);
-    let copy = home
-        .and_then(|home| copy_of(home, card))
-        .filter(|copy| crate::git::commit_of(root, copy).is_ok());
-    match (own, copy) {
+    match (start_of(runs, card), kept_outside(root, home, card)) {
         (Some(own), Some(copy)) if crate::git::is_ancestor(root, &own, &copy) => Some(own),
         (_, Some(copy)) => Some(copy),
         (own, None) => own,
     }
+}
+
+/// The commit `card` began at as its copy in `home` says, where the
+/// repository at `root` has it.
+pub fn kept_outside(root: &Path, home: Option<&Path>, card: &str) -> Option<String> {
+    copy_of(home?, card).filter(|copy| crate::git::commit_of(root, copy).is_ok())
 }
 
 /// The commit `card` began at, when one was kept.
