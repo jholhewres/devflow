@@ -98,10 +98,12 @@ fn resumed(pid: u32) -> io::Result<()> {
                     return Err(io::Error::last_os_error());
                 }
                 let thread = OwnedHandle::from_raw_handle(thread);
-                return match ResumeThread(thread.as_raw_handle()) {
-                    u32::MAX => Err(io::Error::last_os_error()),
-                    _ => Ok(()),
-                };
+                match ResumeThread(thread.as_raw_handle()) {
+                    u32::MAX => return Err(io::Error::last_os_error()),
+                    // Not suspended: another program's thread put in it.
+                    0 => {}
+                    _ => return Ok(()),
+                }
             }
         }
         // SAFETY: as above.

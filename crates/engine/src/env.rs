@@ -96,6 +96,20 @@ pub fn sh_on(path: &OsStr) -> Option<PathBuf> {
         .or_else(installed)
 }
 
+/// `path` as a check sees it: on Windows, `sh` adds the folders of its own
+/// tools (`grep`, `sed`), which Git for Windows leaves off the `PATH`.
+pub fn of_sh(path: &OsStr) -> std::ffi::OsString {
+    #[cfg(windows)]
+    if let Some(git) = sh_on(path).as_deref().and_then(|sh| sh.ancestors().nth(2)) {
+        let own = ["bin", "usr\\bin", "mingw64\\bin"].map(|dir| git.join(dir));
+        let all = std::env::split_paths(path).chain(own);
+        if let Ok(all) = std::env::join_paths(all) {
+            return all;
+        }
+    }
+    path.to_owned()
+}
+
 /// The first file `program` runs as in the `PATH`-style `path`.
 pub fn found_on(path: &OsStr, program: &OsStr) -> Option<PathBuf> {
     std::env::split_paths(path)

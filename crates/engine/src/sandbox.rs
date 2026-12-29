@@ -191,7 +191,8 @@ impl Printed {
 /// Why no attack runs on Windows, as it is said wherever one is asked for.
 pub const NOT_ON_WINDOWS: &str =
     "the attack does not run on Windows: devflow has no sandbox there \
-     yet, and an exploit never runs without one. Run it on Linux or macOS, or in CI";
+     yet, and an exploit never runs without one. Attack the change on Linux or macOS, and finish \
+     its item there";
 
 /// Whether an attack may run on this system at all. Elsewhere, with no
 /// sandbox found, the session runs each exploit under its own permissions;

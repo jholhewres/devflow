@@ -60,7 +60,7 @@ Worth knowing before you run it, and worth keeping in mind when reviewing:
   `checksums.txt` must carry a minisign signature by devflow's release key
   (`release.pub`, built into the binary) before anything in it is read; its
   archive must match that file, and the new binary must run before it
-  replaces the old one, kept as `devflow.prev`. A release with no signature,
+  replaces the old one, kept beside it as `.prev`. A release with no signature,
   or another key's, is refused and the binary stays. The key is used only
   by the release workflow, and is kept today as a secret of the
   repository's Actions, which a workflow run of the repository can be

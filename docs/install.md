@@ -55,8 +55,8 @@ It is native, for x86_64, and runs from cmd, PowerShell and Git Bash. It needs
 
 The attack is refused with that reason, `doctor` and `status` say it, and it
 never counts as an approval. So an item it is due on (`stages.attack.run`)
-stays held on Windows until the attack runs on Linux, macOS or CI, or you
-change `stages.attack.run`.
+stays held on Windows. An attack counts on the machine that ran it, so attack
+the item and finish it on Linux or macOS, or change `stages.attack.run`.
 
 The key `devflow jev setup` keeps is guarded by your user profile's own
 permissions, not by a mode of its file.

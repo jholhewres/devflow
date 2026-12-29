@@ -653,9 +653,22 @@ fn attack_report<'a>(looked: &'a Looked) -> Option<Option<&'a (String, Value)>> 
         .map(|(_, seen)| seen.as_ref())
 }
 
+/// What the attack stage leaves missing; where no attack runs, why asking
+/// for it again is no way out, and what is.
+fn attacked(looked: &Looked, missing: &mut Vec<String>) {
+    let before = missing.len();
+    attack_missing(looked, missing);
+    let asked = missing[before..]
+        .iter()
+        .any(|one| one.contains("devflow-attack"));
+    if let (true, Err(why)) = (asked, crate::sandbox::attacks_here()) {
+        missing.push(format!("{why}, or the person changes stages.attack.run"));
+    }
+}
+
 /// The attack stage where it is due: it ran on the item, after the last
 /// change with `per-item`. What it confirmed is held by its exploit tests.
-fn attacked(looked: &Looked, missing: &mut Vec<String>) {
+fn attack_missing(looked: &Looked, missing: &mut Vec<String>) {
     let Some(seen) = attack_report(looked) else {
         return;
     };
@@ -670,14 +683,9 @@ fn attacked(looked: &Looked, missing: &mut Vec<String>) {
                 run.unwrap_or_default()
             ));
         }
-        None => missing.push(match crate::sandbox::attacks_here() {
-            Ok(()) => format!(
-                "the attack stage has not run on this {item}: run it (devflow-attack), which keeps attack.json"
-            ),
-            Err(why) => format!(
-                "the attack stage has not run on this {item}, and it is due: {why}, or the person sets stages.attack.run"
-            ),
-        }),
+        None => missing.push(format!(
+            "the attack stage has not run on this {item}: run it (devflow-attack), which keeps attack.json"
+        )),
         Some((run, report)) => {
             if let Some(why) = crate::attack::failed(report) {
                 missing.push(format!(

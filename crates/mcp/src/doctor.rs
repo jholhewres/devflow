@@ -191,21 +191,20 @@ const CODEX_WAIT: Duration = Duration::from_secs(10);
 /// where it cannot open every such turn is spent for nothing. `None` when it
 /// opens, or when this Codex cannot be asked.
 fn codex_sandbox(codex: &Path) -> Option<Said> {
-    let mut child = devflow_engine::env::command(codex)
+    let mut command = devflow_engine::env::command(codex);
+    command
         .args(["sandbox", "--", "true"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::piped());
+    let mut tree = devflow_engine::runner::descendants::started(&mut command).ok()?;
     let until = Instant::now() + CODEX_WAIT;
     let ended = loop {
-        match child.try_wait() {
+        match tree.child.try_wait() {
             Ok(Some(ended)) => break ended,
             Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
             _ => {
-                let _ = child.kill();
-                let _ = child.wait();
+                tree.end();
                 return None;
             }
         }
@@ -215,7 +214,12 @@ fn codex_sandbox(codex: &Path) -> Option<Said> {
         return None;
     }
     let mut printed = String::new();
-    let _ = child.stderr.take()?.take(4096).read_to_string(&mut printed);
+    let _ = tree
+        .child
+        .stderr
+        .take()?
+        .take(4096)
+        .read_to_string(&mut printed);
     let why: String = printed
         .lines()
         .find(|line| !line.trim().is_empty())?
@@ -396,7 +400,8 @@ fn project(root: &Path, consent: &Consent) -> Vec<Said> {
             let path = std::env::var_os("PATH").unwrap_or_default();
             if config.stages_on().contains(&"attack") {
                 said.push(sandbox(&config.stages.attack, &path));
-                if !test_set(&config.stages.attack) {
+                let here = devflow_engine::sandbox::attacks_here().is_ok();
+                if here && !test_set(&config.stages.attack) {
                     said.push(maybe(format!(
                         "stages.attack.test is not set, the command that runs one exploit: the \
                          session runs each exploit itself. `{}` sets it as the project runs its \
@@ -670,6 +675,7 @@ struct Trial {
 fn trial(root: &Path, consent: &Consent, path: &std::ffi::OsStr) -> Result<Trial, Said> {
     use devflow_engine::canary::Runner;
     use devflow_engine::config::SandboxChoice;
+    devflow_engine::sandbox::attacks_here().map_err(maybe)?;
     let project = Project::at(root);
     let layout = project.layout();
     let config = match project.read() {

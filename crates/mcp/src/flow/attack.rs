@@ -812,6 +812,7 @@ fn going_on(server: &Server, project: &Project, config: &Config, item: &str) -> 
 /// `devflow attack <item> --continue`: the person, on a terminal, lets the
 /// item go on after its rounds are over.
 pub fn continued(server: &Server, project: &Project, id: &str) -> Result<String, String> {
+    devflow_engine::sandbox::attacks_here()?;
     let item = item_here(project, id)?;
     let state = project.read();
     let config = super::config_for(project, &state, &server.consent, "attack")?;

@@ -112,6 +112,7 @@ fn attack(
     path: &OsStr,
     confirm: Confirm,
 ) -> Result<(), String> {
+    devflow_engine::sandbox::attacks_here()?;
     let project = Project::at(root);
     let mut wanted = crate::ready::wanted(&project, consent, path, true)?;
     let (test_set, image_set) = set_now(&project);

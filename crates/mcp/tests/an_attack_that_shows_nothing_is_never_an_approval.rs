@@ -149,6 +149,10 @@ fn an_empty_approval_already_kept_holds_the_gate() {
                 .contains("run the attack stage again"),
             "{gate}"
         );
+        // No attack runs on Windows: there it goes on holding.
+        if cfg!(windows) {
+            continue;
+        }
         it.attack();
         assert_eq!(it.turns("attack"), 1);
         assert_eq!(it.gate()["result"], "passed");

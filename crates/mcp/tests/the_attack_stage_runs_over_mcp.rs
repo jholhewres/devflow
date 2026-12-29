@@ -37,6 +37,7 @@ fn fake_claude(bin: &Path, answer: &serde_json::Value) {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn an_item_on_a_sensitive_path_is_held_until_its_attack_ran_and_its_hole_is_shut() {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -261,6 +262,7 @@ fn lineage_of(home: &Path, item: &str) -> std::path::PathBuf {
 /// a control, while an attack.json planted in the checkout's runs folder
 /// decides nothing and the gate holds what either the run or its copy shows.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_second_attack_of_an_item_runs_again_what_its_first_confirmed_and_keeps_what_it_refuted() {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();

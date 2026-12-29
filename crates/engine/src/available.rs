@@ -109,9 +109,10 @@ fn runs(root: &Path, path: &OsStr, program: &str) -> bool {
         } else {
             root.join(program)
         };
-        return crate::env::runnable(&at).is_some();
+        // `sh` runs a script on Windows too, whatever its extension.
+        return crate::env::runnable(&at).is_some() || (cfg!(windows) && at.is_file());
     }
-    crate::env::found_on(path, OsStr::new(program)).is_some()
+    crate::env::found_on(&crate::env::of_sh(path), OsStr::new(program)).is_some()
 }
 
 /// What `make -n target` prints, run from `root` with `path` and none of a

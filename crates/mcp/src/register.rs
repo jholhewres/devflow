@@ -1040,16 +1040,17 @@ const ASK_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
 pub fn asked_within(argv: &[&str], wait: std::time::Duration) -> Option<String> {
     use std::io::Read;
     use std::process::Stdio;
-    let mut child = devflow_engine::env::command(argv.first()?)
+    let mut command = devflow_engine::env::command(argv.first()?);
+    command
         .args(&argv[1..])
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut out = child.stdout.take()?;
+        .stderr(Stdio::null());
+    // Ended whole: what it started would hold its output open.
+    let mut tree = devflow_engine::runner::descendants::started(&mut command).ok()?;
+    let mut out = tree.child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut said = String::new();
         let _ = out.read_to_string(&mut said);
@@ -1057,14 +1058,13 @@ pub fn asked_within(argv: &[&str], wait: std::time::Duration) -> Option<String> 
     });
     let started = std::time::Instant::now();
     let status = loop {
-        match child.try_wait() {
+        match tree.child.try_wait() {
             Ok(Some(status)) => break Some(status),
             Ok(None) if started.elapsed() < wait => {
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
             _ => {
-                let _ = child.kill();
-                let _ = child.wait();
+                tree.end();
                 break None;
             }
         }

@@ -27,7 +27,9 @@ pub fn outside(folder: &Path, checkout: &Path) -> Result<PathBuf, String> {
 
 /// [`outside`], the folder told as `what` when it is refused.
 pub(crate) fn outside_as(folder: &Path, checkout: &Path, what: &str) -> Result<PathBuf, String> {
-    let tree = checkout.real().unwrap_or_else(|_| checkout.to_path_buf());
+    // Compared as the system resolves both: the form others take is not one
+    // every path has on Windows.
+    let tree = std::fs::canonicalize(checkout).unwrap_or_else(|_| checkout.to_path_buf());
     let inside = |real: &Path| {
         Err(format!(
             "{what} {} is inside the checkout: an exploit is never kept in the repository; set XDG_CACHE_HOME outside it",
@@ -45,20 +47,19 @@ pub(crate) fn outside_as(folder: &Path, checkout: &Path, what: &str) -> Result<P
         rest.push(name);
         existing = parent;
     }
-    if let Ok(real) = existing.real() {
+    if let Ok(real) = std::fs::canonicalize(existing) {
         let would = rest.iter().rev().fold(real, |at, name| at.join(name));
         if would.starts_with(&tree) {
             return inside(&would);
         }
     }
     std::fs::create_dir_all(folder).map_err(|err| format!("{}: {err}", folder.display()))?;
-    let real = folder
-        .real()
-        .map_err(|err| format!("{}: {err}", folder.display()))?;
+    let failed = |err| format!("{}: {err}", folder.display());
+    let real = std::fs::canonicalize(folder).map_err(failed)?;
     if real.starts_with(&tree) {
         return inside(&real);
     }
-    Ok(real)
+    folder.real().map_err(failed)
 }
 
 /// The runs kept in the vault at `home`.

@@ -62,13 +62,16 @@ $running = [System.Diagnostics.Process]::Start($start)
 Check (-not $running.HasExited) 'the one that ran still runs'
 & $bin --version | Out-Null
 Check ($LASTEXITCODE -eq 0) 'installed again over one in use'
-$running.StandardInput.Close()
-$running.WaitForExit()
-
 $Sum = '0' * 64
 $refused = ''
 try { & $Installer -NoRegister } catch { $refused = "$_" }
 Check ($refused -like '*does not match its checksum*') 'a zip that is not the one signed is refused'
 
+# Now the one an agent CLI holds open is the one uninstalled.
+$start.RedirectStandardInput = $true
+$latest = [System.Diagnostics.Process]::Start($start)
 & $Installer -Uninstall
-Check (-not (Test-Path $bin)) 'uninstalled'
+Check (-not (Test-Path $bin)) 'uninstalled while in use'
+$path = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment').GetValue('Path')
+Check ($path -notlike "*$(Split-Path $bin)*") 'its folder is off the PATH'
+foreach ($one in $running, $latest) { $one.StandardInput.Close(); $one.WaitForExit() }

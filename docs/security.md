@@ -25,8 +25,10 @@ This page describes the security reviewer and the attack as they work in
 0.13, limits included.
 
 **On Windows the attack does not run.** There is no sandbox for it there yet,
-and devflow runs no exploit without one: the `attack` tool and command refuse,
+and the attack runs no exploit without one: the `attack` tool and command refuse,
 `doctor` and `status` say so, and the gate holds what the attack is due on.
+`review.verify`, off unless set, is another thing: it asks your session to run
+a finding's PoC, under the session's own permissions, on every system.
 
 ## The security reviewer
 

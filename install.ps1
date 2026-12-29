@@ -39,10 +39,6 @@ param(
     [switch]$Uninstall
 )
 
-$ErrorActionPreference = 'Stop'
-# Its progress bar makes a download many times slower.
-$ProgressPreference = 'SilentlyContinue'
-
 $Repo = 'jholhewres/devflow'
 # devflow's release key, minisign's: release.pub in the repository, which a
 # test keeps equal to this copy.
@@ -140,7 +136,23 @@ function Add-ToPath([string]$Dir) {
     if (($env:Path -split ';') -notcontains $Dir) { $env:Path = "$Dir;$env:Path" }
 }
 
+# $Dir off the person's own PATH.
+function Remove-FromPath([string]$Dir) {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+    try {
+        $path = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+        $kept = $path -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ne $Dir.TrimEnd('\') }
+        $key.SetValue('Path', (@($kept) -join ';'), 'ExpandString')
+        [Environment]::SetEnvironmentVariable('DEVFLOW_INSTALLING', $null, 'User')
+    }
+    finally { $key.Dispose() }
+}
+
 function Install-Devflow {
+    # Set in here, never in the terminal of who runs `irm | iex`.
+    $ErrorActionPreference = 'Stop'
+    # The progress bar makes a download many times slower.
+    $ProgressPreference = 'SilentlyContinue'
     if (-not [Environment]::Is64BitOperatingSystem) { throw 'devflow: no build for 32-bit Windows' }
     # Windows PowerShell 5.1 may still offer an older TLS first.
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -156,8 +168,16 @@ function Install-Devflow {
         & $target unregister @with
         if ($LASTEXITCODE -ne 0) { Say 'some tools kept devflow; see above' }
         if ($DryRun) { Say "would remove $target"; return }
-        Remove-Item -LiteralPath $target
+        # An agent CLI may still run it: renamed, it is out of the way.
+        $old = Join-Path $dir ".devflow-new-$([Guid]::NewGuid().ToString('N')).old"
+        Move-Item -LiteralPath $target $old
+        Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue
         Say "removed $target"
+        if (Test-Path -LiteralPath $old) { Say "still running: delete $old once your agent CLIs are closed" }
+        # Other programs may live in that folder too.
+        if (-not (Get-ChildItem -LiteralPath $dir -Filter '*.exe' | Where-Object { $_.Name -notlike '.devflow-new-*' })) {
+            Remove-FromPath $dir
+        }
         return
     }
 
