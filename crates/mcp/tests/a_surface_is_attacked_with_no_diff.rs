@@ -7,6 +7,7 @@
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -61,7 +62,7 @@ struct Project {
 fn project() -> Project {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     git(&root, &["init", "-q", "--initial-branch=main"]);
     git(&root, &["config", "user.email", "test@example.invalid"]);
     git(&root, &["config", "user.name", "Test"]);
@@ -150,6 +151,7 @@ fn report_at(folder: &Path) -> Value {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_surface_attack_keeps_its_run_in_the_vault_and_reports_mode_surface() {
     let project = project();
     let root = &project.root;
@@ -205,6 +207,7 @@ fn a_surface_attack_keeps_its_run_in_the_vault_and_reports_mode_surface() {
 /// of the attacker's prompt. It is left out of the scope, and the answer
 /// says how many were.
 #[test]
+#[cfg_attr(windows, ignore = "Windows takes no file of such a name")]
 fn a_committed_name_with_a_line_break_is_left_out_of_the_scope_saying_how_many() {
     let project = project();
     let root = &project.root;
@@ -228,6 +231,7 @@ fn a_committed_name_with_a_line_break_is_left_out_of_the_scope_saying_how_many()
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn its_verdict_is_follow_up_whatever_it_confirmed() {
     let project = project();
     let mut mcp = project.mcp();
@@ -275,6 +279,7 @@ fn its_verdict_is_follow_up_whatever_it_confirmed() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_second_attack_of_the_same_surface_runs_again_the_exploit_the_first_confirmed() {
     let project = project();
     let root = &project.root;
@@ -315,6 +320,7 @@ fn a_second_attack_of_the_same_surface_runs_again_the_exploit_the_first_confirme
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_surface_path_out_of_the_repository_or_through_a_link_is_refused_before_anything_runs() {
     let project = project();
     let root = &project.root;
@@ -364,6 +370,7 @@ fn a_surface_path_out_of_the_repository_or_through_a_link_is_refused_before_anyt
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_surface_with_more_files_than_the_ceiling_is_refused_saying_it() {
     let project = project();
     let root = &project.root;
@@ -387,6 +394,7 @@ fn a_surface_with_more_files_than_the_ceiling_is_refused_saying_it() {
 /// moved, its `verified` says so, with the commit the run was at and what
 /// to do, never that the run has no report.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_surface_verified_after_head_moved_says_head_moved_and_what_to_do() {
     let project = project();
     let root = &project.root;

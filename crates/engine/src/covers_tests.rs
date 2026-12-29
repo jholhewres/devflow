@@ -1,3 +1,4 @@
+use crate::paths::Real as _;
 use std::path::PathBuf;
 
 use serde_json::json;
@@ -28,7 +29,7 @@ fn place() -> Place {
     let dir = tempfile::tempdir().expect("dir");
     let root = dir.path().join("repo");
     std::fs::create_dir_all(&root).expect("repo");
-    let root = root.canonicalize().expect("real");
+    let root = root.real().expect("real");
     made(&root);
     let of = |home: PathBuf| Runs {
         home,

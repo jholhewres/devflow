@@ -578,6 +578,10 @@ fn installed_unsigned(pinned: Option<&str>, latest: &str) -> (bool, String) {
 /// from 0.8.0 on with no signature is still refused, and so is one before
 /// it that was not pinned but learned as the latest.
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "install.sh is not for Windows; .github/install-test.ps1 tests install.ps1"
+)]
 fn the_installer_takes_a_release_pinned_before_signing_by_its_checksum_alone() {
     let (installed, said) = installed_unsigned(Some("0.7.6"), "0.8.0");
     assert!(installed, "{said}");

@@ -4,6 +4,7 @@
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -40,7 +41,7 @@ fn committed(root: &Path) {
 fn reviewed(findings: &Value, verdict: &str) -> (Value, Value) {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     committed(&root);
     let head = git(&root, &["rev-parse", "HEAD"]);
 
@@ -101,7 +102,7 @@ fn a_range_reviews_blocking_finding_closes_its_cell_as_vulnerable() {
 fn a_range_reviews_packet_lists_its_cells_and_asks_for_them() {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     committed(&root);
     let mut mcp = Mcp::start(&root, home.path());
     mcp.ask("initialize", json!({ "protocolVersion": "2025-06-18" }));

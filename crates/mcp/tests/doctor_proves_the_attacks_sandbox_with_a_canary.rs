@@ -7,6 +7,7 @@
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -47,7 +48,7 @@ fn git(root: &Path, args: &[&str]) -> String {
 /// stage on with `attack` under it.
 fn project(attack: &str) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap().join("checkout");
+    let root = dir.path().real().unwrap().join("checkout");
     std::fs::create_dir_all(root.join(".devflow")).unwrap();
     std::fs::write(root.join("go.mod"), "module example.test/app\n\ngo 1.21\n").unwrap();
     std::fs::write(root.join("app.go"), "package main\n\nfunc main() {}\n").unwrap();

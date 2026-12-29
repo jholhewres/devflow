@@ -71,7 +71,7 @@ fn a_missing_files_existing_parent_still_resolves() {
     std::fs::create_dir_all(dir.path().join("src")).expect("create");
 
     let resolved = resolve_new(dir.path(), "src/gone.rs").expect("resolve");
-    let root = dir.path().canonicalize().expect("canonicalize");
+    let root = dir.path().real().expect("canonicalize");
     assert_eq!(resolved, root.join("src/gone.rs"));
 }
 
@@ -84,8 +84,13 @@ fn a_parent_that_climbs_out_is_refused_as_outside() {
     let dir = tempfile::tempdir().expect("tempdir");
     // Reaches a real file so the failure is containment, not "not there". One
     // `..` per component climbs to `/` wherever the tempdir happens to live.
+    let real = if cfg!(windows) {
+        "Windows/System32/notepad.exe"
+    } else {
+        "etc/passwd"
+    };
     let climb = "../".repeat(dir.path().components().count());
-    let refused = resolve_new(dir.path(), &format!("{climb}etc/passwd"));
+    let refused = resolve_new(dir.path(), &format!("{climb}{real}"));
     assert!(
         matches!(refused, Err(TreeError::Outside { .. })),
         "wrong reason: {refused:?}"
@@ -98,10 +103,7 @@ fn a_bare_name_at_the_root_resolves_against_it() {
     let resolved = resolve_new(dir.path(), "new.txt").expect("resolve");
     assert_eq!(
         resolved,
-        dir.path()
-            .canonicalize()
-            .expect("canonicalize")
-            .join("new.txt")
+        dir.path().real().expect("canonicalize").join("new.txt")
     );
 }
 
@@ -211,8 +213,8 @@ fn repository_with_a_worktree(dir: &Path) -> (PathBuf, PathBuf) {
         ],
     );
     (
-        main.canonicalize().expect("main"),
-        worktree.canonicalize().expect("worktree"),
+        main.real().expect("main"),
+        worktree.real().expect("worktree"),
     )
 }
 

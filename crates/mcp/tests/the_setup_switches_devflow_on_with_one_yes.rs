@@ -9,6 +9,7 @@
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -29,7 +30,7 @@ fn git(repo: &Path, args: &[&str]) {
 fn new_project() -> (tempfile::TempDir, tempfile::TempDir, PathBuf) {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     git(&root, &["init", "-q", "--initial-branch=main"]);
     git(&root, &["config", "user.email", "test@example.invalid"]);
     git(&root, &["config", "user.name", "Test"]);

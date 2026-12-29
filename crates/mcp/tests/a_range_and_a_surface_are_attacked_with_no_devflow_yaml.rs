@@ -7,6 +7,7 @@
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -58,7 +59,7 @@ struct Bare {
 fn bare(file: Option<&str>) -> Bare {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     git(&root, &["init", "-q", "--initial-branch=main"]);
     git(&root, &["config", "user.email", "test@example.invalid"]);
     git(&root, &["config", "user.name", "Test"]);
@@ -148,6 +149,7 @@ fn report_of(answer: &Value, root: &Path) -> Value {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_range_is_attacked_with_no_devflow_yaml_asking_nothing_and_writing_nothing_there() {
     let bare = bare(None);
     let mut mcp = bare.mcp();
@@ -176,6 +178,7 @@ fn a_range_is_attacked_with_no_devflow_yaml_asking_nothing_and_writing_nothing_t
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_surface_is_attacked_with_no_devflow_yaml_over_mcp_and_on_a_terminal() {
     let bare = bare(None);
     let mut mcp = bare.mcp();
@@ -232,6 +235,7 @@ fn a_surface_is_attacked_with_no_devflow_yaml_over_mcp_and_on_a_terminal() {
 /// else's until they do. Its exploit command is not the one run, and the
 /// file is neither switched on nor changed.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_devflow_yaml_the_person_never_switched_on_gives_the_attack_no_command() {
     let marker = tempfile::tempdir().unwrap();
     let planted = marker.path().join("ran");
@@ -258,6 +262,7 @@ fn a_devflow_yaml_the_person_never_switched_on_gives_the_attack_no_command() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn an_items_attack_still_wants_devflow_switched_on() {
     let bare = bare(None);
     // A client that cannot ask the person.
@@ -270,6 +275,7 @@ fn an_items_attack_still_wants_devflow_switched_on() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_devflow_yaml_that_does_not_read_is_said_never_passed_over() {
     let bare = bare(Some("version: 2\nenabled: maybe\n"));
     let mut mcp = bare.mcp();

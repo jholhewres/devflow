@@ -9,6 +9,7 @@
 mod common;
 
 use devflow_engine::config::{self, Config};
+use devflow_engine::paths::Real as _;
 use serde_json::json;
 
 fn parsed(text: &str) -> Config {
@@ -196,7 +197,7 @@ fn proved(turn: &Turn, yaml: &str, ledger: Option<f64>) -> Proved {
 fn proved_times(turn: &Turn, yaml: &str, ledger: Option<f64>, times: usize) -> Proved {
     use std::time::{Duration, SystemTime};
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let checkout = root.join("checkout");
     std::fs::create_dir_all(checkout.join("src/auth")).expect("checkout");
     git(&checkout, &["init", "-q"]);
@@ -698,9 +699,10 @@ fn attack_at(
 /// reports say so, and the attack after lists it as shut before, not as
 /// one to try another way. A report from before the word reads the same.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_hole_confirmed_before_and_run_again_green_is_shut_not_unreproduced() {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let checkout = root.join("checkout");
     std::fs::create_dir_all(checkout.join("src/auth")).expect("checkout");
     git(&checkout, &["init", "-q"]);
@@ -784,7 +786,7 @@ fn confirmed_then_fixed() -> (
     String,
 ) {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let checkout = root.join("checkout");
     std::fs::create_dir_all(checkout.join("src/auth")).expect("checkout");
     git(&checkout, &["init", "-q"]);
@@ -1104,7 +1106,7 @@ fn only_a_hole_the_sandbox_confirmed_at_block_on_holds_once_fixed_until_proven()
 #[test]
 fn a_change_after_the_proof_brings_a_fixed_holes_hold_back() {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let checkout = root.join("checkout");
     std::fs::create_dir_all(&checkout).expect("checkout");
     let home = root.join("home");

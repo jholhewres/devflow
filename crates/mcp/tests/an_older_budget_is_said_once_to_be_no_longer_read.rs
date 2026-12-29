@@ -3,6 +3,7 @@
 //! dollars, so the budget holds nothing. `devflow status` and `devflow
 //! doctor` each say once that it is no longer read.
 
+use devflow_engine::paths::Real as _;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
@@ -24,7 +25,7 @@ fn devflow(root: &Path, args: &[&str]) -> Output {
 #[test]
 fn status_and_doctor_each_say_once_that_the_budget_is_no_longer_read() {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = dir.path().real().unwrap();
     std::fs::create_dir_all(root.join(".devflow")).unwrap();
     std::fs::write(
         root.join(".devflow/devflow.yaml"),

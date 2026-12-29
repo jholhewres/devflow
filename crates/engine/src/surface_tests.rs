@@ -193,6 +193,7 @@ fn only_a_surfaces_name_holds_a_surface() {
 /// character would read as lines of the attacker's prompt: it is left out
 /// of the surface's files, and counted.
 #[test]
+#[cfg_attr(windows, ignore = "Windows takes no file of such a name")]
 fn a_committed_name_with_a_line_break_or_a_control_character_is_left_out_and_counted() {
     let dir = tempfile::tempdir().expect("dir");
     repo(dir.path());

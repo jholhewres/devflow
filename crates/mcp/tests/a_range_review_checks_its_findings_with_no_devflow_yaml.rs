@@ -6,6 +6,7 @@
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -39,7 +40,7 @@ fn finding(line: u64, evidence: &str, extra: Value) -> Value {
 fn a_range_review_checks_quotes_confidence_and_cause_with_no_devflow_yaml() {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     git(&root, &["init", "-q", "--initial-branch=main"]);
     git(&root, &["config", "user.email", "test@example.invalid"]);
     git(&root, &["config", "user.name", "Test"]);

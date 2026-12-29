@@ -2,6 +2,7 @@
 //! control passes there too: a path that no longer works stops every input,
 //! the attacker's and the owner's. Run where this machine has a sandbox.
 
+use devflow_engine::paths::Real as _;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::time::{Duration, SystemTime};
@@ -23,7 +24,7 @@ fn git(repo: &Path, args: &[&str]) -> String {
 /// The hole's proof once the code reads `fix`.
 fn proof(fix: &str, yaml: &str) -> Value {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let checkout = root.join("checkout");
     std::fs::create_dir_all(checkout.join("src")).expect("checkout");
     git(&checkout, &["init", "-q"]);

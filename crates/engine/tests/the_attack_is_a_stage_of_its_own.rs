@@ -8,6 +8,7 @@ mod common;
 
 use devflow_engine::config::{self, AttackRun, Config};
 use devflow_engine::gate::{checked, Looked, Run};
+use devflow_engine::paths::Real as _;
 use devflow_engine::{attack, models, Dialect};
 use serde_json::{json, Value};
 
@@ -147,10 +148,11 @@ fn fake_claude(dir: &std::path::Path, answer: &Value) -> std::path::PathBuf {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn the_attack_keeps_each_hypothesis_and_its_exploits_out_of_the_checkout() {
     use std::time::{Duration, SystemTime};
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let checkout = root.join("checkout");
     std::fs::create_dir_all(&checkout).expect("checkout");
     let code = "test('a cookie signed with another key is refused', () => {})";
@@ -476,7 +478,7 @@ fn git(repo: &std::path::Path, args: &[&str]) {
 fn attacked_with(hypotheses: Value, yaml: &str) -> Value {
     use std::time::{Duration, SystemTime};
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let checkout = root.join("checkout");
     std::fs::create_dir_all(checkout.join("src/auth")).expect("checkout");
     git(&checkout, &["init", "-q"]);
@@ -556,6 +558,7 @@ fn two_exploits() -> Value {
 /// Without a sandbox the engine runs nothing: each exploit stays tried for
 /// the session, saying why under `ran`.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn without_a_sandbox_each_exploit_waits_for_the_session_saying_why() {
     let report = attacked_with(
         two_exploits(),
@@ -659,7 +662,7 @@ fn in_the_sandbox_a_red_exploit_confirms_only_when_it_fails_as_it_said() {
 /// second shuts it, with the exploit kept in an attack's run as confirmed.
 fn fixed_repo() -> (tempfile::TempDir, std::path::PathBuf, String, String) {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root").join("checkout");
+    let root = dir.path().real().expect("root").join("checkout");
     std::fs::create_dir_all(root.join("src/auth")).expect("checkout");
     git(&root, &["init", "-q"]);
     git(&root, &["config", "user.email", "test@example.invalid"]);
@@ -781,6 +784,7 @@ fn a_proofs_base_that_is_red_another_way_than_its_exploit_said_is_an_error() {
 /// The proof runs at HEAD's commit: a fix left uncommitted is refused
 /// before any sandbox is looked for.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_proof_waits_for_the_fix_to_be_committed() {
     use std::time::SystemTime;
     let (dir, root, holed, fixed) = fixed_repo();
@@ -843,10 +847,11 @@ fn a_budget_an_older_devflow_wrote_reads_and_is_named_as_no_longer_read() {
 /// spent, and whatever an older devflow.yaml's budget says, the attacker is
 /// asked, held to its timeout alone, and the ledger keeps no spend.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn an_attack_runs_whatever_its_ledger_says_earlier_runs_spent() {
     use std::time::{Duration, SystemTime};
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let home = root.join("home");
     let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_792_000_000);
     let stamp = devflow_engine::runs::stamp(at);
@@ -930,10 +935,11 @@ fn an_attack_runs_whatever_its_ledger_says_earlier_runs_spent() {
 /// A turn that gave no answer is kept as not run with why, and no dollar
 /// figure stands for it: an older budget is no estimate of anything.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_turn_that_never_answered_has_no_cost_estimated_for_it() {
     use std::time::{Duration, SystemTime};
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let home = root.join("home");
     let redact = |text: &str| text.to_owned();
     let files = vec![SENSITIVE.to_owned()];
@@ -991,10 +997,11 @@ fn a_turn_that_never_answered_has_no_cost_estimated_for_it() {
 /// threat model's update as a diff, and does not run again what it refuted
 /// before while that control is unchanged.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn the_attack_reads_the_threat_model_and_keeps_what_it_refuted_refuted() {
     use std::time::{Duration, SystemTime};
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let checkout = root.join("checkout");
     let folder = checkout.join(devflow_engine::folder::DIR);
     std::fs::create_dir_all(folder.join("reviewers")).expect("folder");
@@ -1136,6 +1143,7 @@ fn the_attack_reads_the_threat_model_and_keeps_what_it_refuted_refuted() {
 /// their cases, and a case the attacker proposes stays in its report until a
 /// person keeps it.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_regression_class_goes_to_every_attack_and_a_proposed_case_waits_for_a_person() {
     use std::time::{Duration, SystemTime};
     let said = parsed(
@@ -1155,7 +1163,7 @@ fn a_regression_class_goes_to_every_attack_and_a_proposed_case_waits_for_a_perso
     assert!(refused.field.ends_with("regression.1"), "{refused}");
 
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let checkout = root.join("checkout");
     std::fs::create_dir_all(&checkout).expect("checkout");
     let runs = devflow_engine::runs::Runs {
@@ -1241,10 +1249,11 @@ fn a_regression_class_goes_to_every_attack_and_a_proposed_case_waits_for_a_perso
 /// of each whether untrusted input reaches it; the report lists the
 /// reachable ones with their fix apart from the rest.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_scanner_finding_is_called_reachable_or_not_and_the_reachable_stand_apart() {
     use std::time::{Duration, SystemTime};
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let checkout = root.join("checkout");
     std::fs::create_dir_all(&checkout).expect("checkout");
     let runs = devflow_engine::runs::Runs {
@@ -1340,10 +1349,11 @@ fn a_scanner_finding_is_called_reachable_or_not_and_the_reachable_stand_apart() 
 /// from one it called unreachable; the JSON and the tool's summary say how
 /// many were past what one attack is given.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_scanner_finding_nobody_assessed_is_told_from_one_not_reachable() {
     use std::time::{Duration, SystemTime};
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let checkout = root.join("checkout");
     std::fs::create_dir_all(&checkout).expect("checkout");
     let runs = devflow_engine::runs::Runs {
@@ -1427,10 +1437,11 @@ fn a_scanner_finding_nobody_assessed_is_told_from_one_not_reachable() {
 /// The attack's packet holds the criteria under a heading the project names,
 /// as the review's does.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn the_attacks_packet_reads_criteria_under_the_projects_headings() {
     use std::time::{Duration, SystemTime};
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let checkout = root.join("checkout");
     std::fs::create_dir_all(&checkout).expect("checkout");
     let runs = devflow_engine::runs::Runs {
@@ -1488,6 +1499,7 @@ fn the_attacks_packet_reads_criteria_under_the_projects_headings() {
 /// each, and one that fails leaves its part not run, with nothing switched
 /// in its place.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn declared_attackers_are_consolidated_and_a_failed_one_is_not_replaced() {
     use std::time::{Duration, SystemTime};
     let said = parsed("version: 1\nstages:\n  attack:\n    run: per-item\n    attackers:\n      - agent: claude\n        model: large\n      - agent: claude\n        model: small\n      - agent: codex\n");
@@ -1507,7 +1519,7 @@ fn declared_attackers_are_consolidated_and_a_failed_one_is_not_replaced() {
     assert!(config::parse(&five).is_err(), "at most four");
 
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let checkout = root.join("checkout");
     std::fs::create_dir_all(&checkout).expect("checkout");
     let runs = devflow_engine::runs::Runs {
@@ -1609,10 +1621,11 @@ fn declared_attackers_are_consolidated_and_a_failed_one_is_not_replaced() {
 /// a hole across the repositories names the fix on each side. A control in
 /// another repository of the flow is checked against that repository.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn an_attack_on_a_flow_reads_both_sides_and_names_each_sides_fix() {
     use std::time::{Duration, SystemTime};
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     for (repo, file, text) in [
         (
             "api",
@@ -1873,10 +1886,11 @@ fn a_hypothesis_that_could_not_run_stays_held_until_a_run_settles_it() {
 /// No turn's dollar cost is read: whatever an attacker's CLI printed, on an
 /// answer or on a failure, the report and the summary say no dollar figure.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn an_attackers_dollar_cost_is_never_read_whatever_its_cli_printed() {
     use std::time::{Duration, SystemTime};
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let answered = fake_claude(
         &root,
         &json!({ "version": 1, "hypotheses": [

@@ -50,6 +50,7 @@ fn bench(args: &[&str]) -> Output {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack and its sandbox do not run on Windows")]
 fn the_attack_bench_scores_what_a_devflow_binary_reports() {
     let dir = tempfile::tempdir().unwrap();
     // A 0.7 report: its refuted hypothesis says nothing of what refuted it.

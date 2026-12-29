@@ -5,6 +5,7 @@
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -44,7 +45,7 @@ fn never_asked(question: &Value) -> Value {
 fn two_worktrees_run_on_the_main_checkouts_switch_with_no_question() {
     let dir = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let base_dir = dir.path().canonicalize().unwrap();
+    let base_dir = dir.path().real().unwrap();
     let main = base_dir.join("main");
     std::fs::create_dir_all(main.join("src/auth")).unwrap();
     git(&main, &["init", "-q", "--initial-branch=main"]);
@@ -182,7 +183,7 @@ fn two_worktrees_run_on_the_main_checkouts_switch_with_no_question() {
 fn a_worktrees_devflow_folder_linked_elsewhere_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = dir.path().real().unwrap();
     let main = root.join("main");
     let other = root.join("other");
     for repo in [&main, &other] {

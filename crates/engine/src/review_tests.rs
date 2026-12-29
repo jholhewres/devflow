@@ -516,6 +516,10 @@ fn one_reviewer_answers_end_to_end_and_leaves_the_other_axes_to_the_session() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "cursor takes its prompt as an argument, which is refused on Windows"
+)]
 fn three_reviewers_run_at_once_and_the_problem_two_found_is_kept_once() {
     let dir = tempfile::tempdir().expect("tempdir");
     let root = dir.path();
@@ -1697,17 +1701,7 @@ fn a_turn_starts_its_cli_on_the_tiers_model() {
         "#!/bin/sh\necho \"$@\" > '{}'\ncat > /dev/null\n",
         seen.display()
     );
-    let done = std::process::Command::new("sh")
-        .args([
-            "-c",
-            "printf '%s' \"$1\" > \"$2\" && chmod 755 \"$2\"",
-            "sh",
-            &script,
-        ])
-        .arg(&cli)
-        .status()
-        .expect("sh");
-    assert!(done.success());
+    written_apart(&cli, &script);
     let program = cli.display().to_string();
     let reach = move |_: Agent| Ok(program.clone());
     let _ = turn(

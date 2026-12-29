@@ -5,6 +5,7 @@
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -96,7 +97,7 @@ fn handed_back(root: &Path, home: &Path) -> (Mcp, String, Value, Value) {
 fn a_security_retro_waits_only_on_security_and_reports_from_its_vault() {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     let (mut mcp, run, range, second) = handed_back(&root, home.path());
     let vault = second["vault"]
         .as_str()
@@ -133,7 +134,7 @@ fn a_security_retro_waits_only_on_security_and_reports_from_its_vault() {
 fn a_retro_whose_vault_would_be_inside_the_checkout_proves_nothing() {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     let inside = root.join("cache-inside");
     std::fs::create_dir_all(&inside).unwrap();
     common::linked(&inside, home.path().join("cache")).unwrap();

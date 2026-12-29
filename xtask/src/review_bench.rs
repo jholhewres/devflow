@@ -1090,6 +1090,8 @@ fn git_out(repo: &Path, args: &[&str]) -> Result<String, String> {
 pub fn checked_out(bench: &Path, case: &Case, repo: &Path, mirrors: &Path) -> Result<(), String> {
     std::fs::create_dir_all(repo).map_err(|e| format!("{}: {e}", repo.display()))?;
     git(repo, &["init", "-q", "--initial-branch=main"])?;
+    // The case's own bytes, whatever this machine's git would write.
+    git(repo, &["config", "core.autocrlf", "false"])?;
     let (base_tree, head_tree) = if case.repo == "local" {
         let trees = bench.join("cases").join(&case.id);
         let git_dir = repo.join(".git");

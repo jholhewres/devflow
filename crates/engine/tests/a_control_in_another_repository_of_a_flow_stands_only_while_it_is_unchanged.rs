@@ -9,6 +9,7 @@
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -51,7 +52,7 @@ struct World {
 
 fn world() -> World {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     for (repo, files) in [
         (
             "api",
@@ -211,6 +212,7 @@ fn carried(report: &Value) -> Vec<Value> {
 /// Named by its repository, the checkout's own guard is read as the
 /// checkout's file: carried while it stands, not once a commit deletes it.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_guard_of_the_checkout_named_by_its_repository_is_not_carried_once_deleted() {
     let mut world = world();
     world.answers(&[json!([refuted("api/src/guard.ts:1")])]);
@@ -238,6 +240,7 @@ fn a_guard_of_the_checkout_named_by_its_repository_is_not_carried_once_deleted()
 /// A guard of the worker edited or deleted since it was read refutes
 /// nothing any more: the next attack tries the hypothesis again.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_worker_guard_edited_or_deleted_since_it_was_read_is_not_carried() {
     for change in ["edited", "deleted"] {
         let mut world = world();
@@ -274,6 +277,7 @@ fn a_worker_guard_edited_or_deleted_since_it_was_read_is_not_carried() {
 /// with where it was read, whatever else the worker changed; an attack with
 /// no flow cannot tell, so it does not carry it.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn an_unchanged_worker_guard_is_carried_with_where_it_was_read_and_only_with_its_flow() {
     let mut world = world();
     world.answers(&[json!([refuted("worker/src/jobs_root.ts:1")])]);

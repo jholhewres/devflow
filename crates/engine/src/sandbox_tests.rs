@@ -43,6 +43,7 @@ fn words(command: &Command) -> Vec<String> {
 /// `go` is asked its version as each sandbox runs it: bwrap runs this
 /// machine's `go version`, docker `go version` inside its image.
 #[test]
+#[cfg_attr(windows, ignore = "the attack and its sandbox do not run on Windows")]
 fn go_is_asked_its_version_as_each_sandbox_runs_it() {
     let bwrap = Sandbox {
         kind: Kind::Bwrap,
@@ -99,6 +100,7 @@ fn repo() -> (tempfile::TempDir, PathBuf) {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack and its sandbox do not run on Windows")]
 fn a_sandbox_is_asked_for_by_name_or_found_and_says_why_not() {
     let empty = std::ffi::OsString::new();
     assert!(found(SandboxChoice::Off, None, &empty)
@@ -425,16 +427,16 @@ fn a_tree_of_a_detached_review_tree_gets_the_main_checkouts_dependencies() {
     let deps = dependencies_for(&review);
     assert_eq!(deps.len(), 1, "{deps:?}");
     assert_eq!(
-        deps[0].canonicalize().unwrap(),
-        root.join("node_modules").canonicalize().unwrap()
+        deps[0].real().unwrap(),
+        root.join("node_modules").real().unwrap()
     );
     let at = dir.path().join("exploit-tree");
     let tree = tree_at(&review, &head, &at).expect("tree");
     assert_eq!(tree.deps.len(), 1);
     assert_eq!(tree.deps[0].to, at.join("node_modules"));
     assert_eq!(
-        tree.deps[0].from.canonicalize().unwrap(),
-        root.join("node_modules").canonicalize().unwrap()
+        tree.deps[0].from.real().unwrap(),
+        root.join("node_modules").real().unwrap()
     );
     drop(tree);
     crate::git::remove_detached(&root, &review);
@@ -531,6 +533,7 @@ fn a_rust_run_starts_from_its_attacks_warm_build_read_only() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack and its sandbox do not run on Windows")]
 fn rust_sees_its_registry_and_go_its_modules_read_only_and_offline() {
     let dir = tempfile::tempdir().expect("dir");
     let home = dir.path().join("home");
@@ -650,6 +653,7 @@ fn finder_at(site: &Path, name: &str, folder: &Path) {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack and its sandbox do not run on Windows")]
 fn an_editable_finder_is_said_again_of_the_worktree_and_nothing_else_is_read() {
     let dir = tempfile::tempdir().expect("dir");
     let checkout = dir.path().join("checkout");
@@ -695,6 +699,7 @@ fn an_editable_finder_is_said_again_of_the_worktree_and_nothing_else_is_read() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack and its sandbox do not run on Windows")]
 fn a_checkout_inside_another_root_is_said_again_by_the_deepest() {
     let dir = tempfile::tempdir().expect("dir");
     let main = dir.path().join("main");
@@ -714,6 +719,7 @@ fn a_checkout_inside_another_root_is_said_again_by_the_deepest() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack and its sandbox do not run on Windows")]
 fn the_modules_said_again_stay_within_one_argument() {
     let dir = tempfile::tempdir().expect("dir");
     let checkout = dir.path().join("checkout");
@@ -733,6 +739,7 @@ fn the_modules_said_again_stay_within_one_argument() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack and its sandbox do not run on Windows")]
 fn a_python_venv_is_made_the_one_python_runs_with_the_worktrees_own_code() {
     let dir = tempfile::tempdir().expect("dir");
     let checkout = dir.path().join("checkout");
@@ -775,6 +782,7 @@ fn a_python_venv_is_made_the_one_python_runs_with_the_worktrees_own_code() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack and its sandbox do not run on Windows")]
 fn the_venv_made_runs_the_projects_packages_and_the_worktrees_code() {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let Some(python) = crate::env::found_on(&path, OsStr::new("python3")) else {

@@ -1,3 +1,4 @@
+use crate::paths::Real as _;
 use serde_json::json;
 
 use super::*;
@@ -33,7 +34,7 @@ fn a_vault_is_never_inside_the_checkout() {
     let checkout = dir.path().join("repo");
     std::fs::create_dir_all(&checkout).expect("repo");
     let kept = home(&dir.path().join("cache"), &checkout).expect("outside");
-    assert!(!kept.starts_with(checkout.canonicalize().expect("real")));
+    assert!(!kept.starts_with(checkout.real().expect("real")));
     let refused = home(&checkout.join(".cache"), &checkout).expect_err("inside");
     assert!(refused.contains("inside the checkout"), "{refused}");
     // A retro run's own exploits folder is held to the same.

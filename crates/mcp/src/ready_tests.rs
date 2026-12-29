@@ -524,6 +524,7 @@ fn an_image_bwrap_does_not_need_is_neither_asked_nor_counted_as_answered() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack and its sandbox do not run on Windows")]
 fn a_docker_sandbox_set_with_no_image_asks_for_one() {
     let yaml = devpits().replace(
         "    run: sensitive\n",

@@ -5,6 +5,7 @@
 //! called refuted, could not reproduce and missed, and what it confirmed in
 //! a twin that has nothing to find.
 
+use devflow_engine::paths::Real as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
 use std::time::Instant;
@@ -99,7 +100,7 @@ fn asked(args: &[String]) -> Result<Asked, String> {
 
 fn run(root: &Path, args: &[String]) -> Result<ExitCode, String> {
     let asked = asked(args)?;
-    let root = &root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let root = &root.real().unwrap_or_else(|_| root.to_path_buf());
     if let Some((first, second)) = &asked.compare {
         // The case folders kept beside each results.json, named by the manifest.
         let cases = cases(&folder(root)).unwrap_or_default();
@@ -137,9 +138,7 @@ fn run(root: &Path, args: &[String]) -> Result<ExitCode, String> {
     };
     // devflow runs in each case's folder: every path it is given is whole.
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
-    let out = out
-        .canonicalize()
-        .map_err(|e| format!("{}: {e}", out.display()))?;
+    let out = out.real().map_err(|e| format!("{}: {e}", out.display()))?;
     if asked.reference {
         return references(&bench, &chosen, &out.join("reference"));
     }
@@ -151,7 +150,7 @@ fn run(root: &Path, args: &[String]) -> Result<ExitCode, String> {
     }
     let devflow = match &asked.devflow {
         Some(named) => named
-            .canonicalize()
+            .real()
             .map_err(|e| format!("{}: {e}", named.display()))?,
         None => built(root)?,
     };
@@ -554,7 +553,7 @@ pub fn prepare(bench: &Path, case: &Case, at: &Path) -> Result<Prepared, String>
     git(&repo, &["commit", "-q", "-m", "Add the service"])?;
     let config = at.join("config");
     let canonical = repo
-        .canonicalize()
+        .real()
         .map_err(|e| format!("{}: {e}", repo.display()))?;
     write(
         &config.join("devflow/consent.json"),

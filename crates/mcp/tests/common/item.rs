@@ -1,6 +1,7 @@
 //! A project with devflow on and one work item started, for the tests of
 //! what an item's change may do to its own review.
 
+use devflow_engine::paths::Real as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -61,7 +62,7 @@ pub fn started(files: &[(&str, &str)]) -> Started {
 pub fn started_with(files: &[(&str, &str)], later: &[(&str, &str)]) -> Started {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     git(&root, &["init", "-q", "--initial-branch=main"]);
     git(&root, &["config", "user.email", "test@example.invalid"]);
     git(&root, &["config", "user.name", "Test"]);

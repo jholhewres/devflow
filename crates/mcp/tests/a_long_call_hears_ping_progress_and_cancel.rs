@@ -4,6 +4,7 @@
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -75,7 +76,7 @@ fn started(mcp: &mut Mcp, root: &Path, home: &Path, pid_at: &Path) -> String {
 fn a_long_call_answers_ping_says_its_progress_and_stops_when_cancelled() {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     let pid_at = home.path().join("stuck.pid");
     let mut mcp = Mcp::start(&root, home.path());
     let item = started(&mut mcp, &root, home.path(), &pid_at);

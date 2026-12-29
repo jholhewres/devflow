@@ -1,3 +1,4 @@
+use crate::paths::Real as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -456,7 +457,7 @@ fn git(repo: &Path, args: &[&str]) -> String {
 /// A repository of `files`, committed, and its HEAD.
 fn repo(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf, String) {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("real").join("checkout");
+    let root = dir.path().real().expect("real").join("checkout");
     for (name, body) in files {
         let path = root.join(name);
         std::fs::create_dir_all(path.parent().expect("parent")).expect("folder");
@@ -627,7 +628,7 @@ fn a_canary_path_that_leads_out_of_the_worktree_is_refused() {
             ("go.mod", "module example.test/app\n"),
             ("Cargo.toml", "[package]\nname = \"app\"\n"),
         ]);
-        let outside = dir.path().canonicalize().expect("real").join("outside");
+        let outside = dir.path().real().expect("real").join("outside");
         std::fs::create_dir_all(&outside).expect("outside");
         crate::agents::tests::linked(&outside, root.join(link)).expect("link");
         crate::git::fixture::commit(&root, "a link out");

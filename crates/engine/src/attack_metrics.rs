@@ -210,7 +210,13 @@ fn at_home(home: &Path) -> Option<PathBuf> {
 pub fn read_ledger(home: &Path) -> Result<Vec<Value>, String> {
     // A project's first attack: nothing ran yet.
     match std::fs::symlink_metadata(home) {
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        // Windows says so too of a path that goes through a file.
+        Err(err)
+            if err.kind() == std::io::ErrorKind::NotFound
+                && !home.ancestors().skip(1).any(Path::is_file) =>
+        {
+            return Ok(Vec::new())
+        }
         Err(err) => return Err(format!("{}: {err}", home.display())),
         Ok(_) => {}
     }

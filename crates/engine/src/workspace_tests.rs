@@ -1,3 +1,4 @@
+use crate::paths::Real as _;
 use serde_json::json;
 
 use super::*;
@@ -6,7 +7,7 @@ use super::*;
 /// them; the manifest in the project's folder.
 fn workspace() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     for (repo, file, text) in [
         (
             "api",

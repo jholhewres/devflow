@@ -5,6 +5,7 @@
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -46,7 +47,7 @@ fn repo() -> tempfile::TempDir {
 fn an_item_goes_from_brief_to_done_on_its_evidence() {
     let repo = repo();
     let home = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     let mut mcp = Mcp::start(&root, home.path());
     mcp.ask("initialize", json!({ "protocolVersion": "2025-06-18" }));
 

@@ -362,6 +362,10 @@ fn the_persons_own_update_is_not_held_by_the_switch() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "its signed release holds a script, which Windows does not run"
+)]
 fn a_newer_release_is_checked_run_and_swapped_in_keeping_the_old_one() {
     let dir = tempfile::tempdir().unwrap();
     let here = installed(dir.path(), "0.4.0");
@@ -455,6 +459,10 @@ fn an_archive_that_does_not_match_its_checksum_is_never_installed() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "its signed release holds a script, which Windows does not run"
+)]
 fn a_binary_that_does_not_say_the_release_is_never_installed() {
     let dir = tempfile::tempdir().unwrap();
     let here = installed(dir.path(), "0.4.0");
@@ -579,6 +587,55 @@ fn a_lock_that_cannot_be_made_says_why_never_that_another_update_runs() {
     }
 }
 
+/// As an update finds it on Windows: the server an agent CLI holds open runs
+/// from `bin`, and after a second update another one runs from `.prev`.
+#[cfg(windows)]
+#[test]
+fn a_binary_in_use_is_swapped_and_goes_on_running() {
+    let system = std::env::var_os("SystemRoot").unwrap();
+    let ping = Path::new(&system).join("System32").join("ping.exe");
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("devflow.exe");
+    fs::copy(&ping, &bin).unwrap();
+    let runs = || {
+        std::process::Command::new(&bin)
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap()
+    };
+    let mut running = vec![runs()];
+    for turn in 0..2 {
+        let staged = dir.path().join(format!("{STAGED}{turn}.exe"));
+        fs::copy(&ping, &staged).unwrap();
+        swap(&staged, &bin).unwrap();
+        assert!(bin.is_file() && prev_of(&bin).is_file());
+        running.push(runs());
+    }
+    for one in &mut running {
+        assert!(one.try_wait().unwrap().is_none(), "one stopped");
+        one.kill().unwrap();
+        one.wait().unwrap();
+    }
+}
+
+#[test]
+fn a_windows_zip_gives_its_one_binary_and_no_more_than_its_size() {
+    let zipped = |name: &str, body: &[u8]| {
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(body).unwrap();
+        zip.finish().unwrap().into_inner()
+    };
+    let good = zipped("devflow.exe", b"binary");
+    assert_eq!(binary_in_zip(&good, 6).unwrap(), b"binary");
+    assert!(binary_in_zip(&good, 5).unwrap_err().contains("more than"));
+    let elsewhere = zipped("../devflow.exe", b"binary");
+    assert!(binary_in_zip(&elsewhere, 6).is_err());
+    assert!(binary_in_zip(b"not a zip", 6).is_err());
+}
+
 #[test]
 fn the_swap_keeps_the_binary_in_place_and_the_old_one_beside_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -699,6 +756,10 @@ fn a_start_offline_says_so_once_and_changes_nothing() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "its signed release holds a script, which Windows does not run"
+)]
 fn a_start_updates_the_binary_then_the_plugin_to_the_same_version() {
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("state");
@@ -749,6 +810,10 @@ fn a_host_reads_what_the_update_did_as_one_json_line() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "its signed release holds a script, which Windows does not run"
+)]
 fn the_persons_update_installs_and_says_from_and_to() {
     let dir = tempfile::tempdir().unwrap();
     let here = installed(dir.path(), "0.4.0");

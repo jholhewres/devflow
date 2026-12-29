@@ -12,6 +12,7 @@ mod common;
 
 use devflow_engine::config::{self, Config};
 use devflow_engine::gate::{checked, Looked, Run};
+use devflow_engine::paths::Real as _;
 use serde_json::{json, Value};
 
 fn parsed(text: &str) -> Config {
@@ -169,7 +170,7 @@ fn sandboxed(more: &str) -> Option<String> {
 fn attacked(turns: &[Turn], yaml: &str) -> Attacked {
     use std::time::{Duration, SystemTime};
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let checkout = root.join("checkout");
     std::fs::create_dir_all(checkout.join("src/auth")).expect("checkout");
     git(&checkout, &["init", "-q"]);
@@ -349,6 +350,7 @@ fn an_exploit_green_at_first_and_red_once_rewritten_ends_confirmed_with_both_tri
 /// does): the attacker is called once, and the report says nobody was
 /// asked again.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn with_feedback_off_or_nothing_to_show_no_second_turn_is_started() {
     let again = || Turn::Answers(json!([tried("h1", FAILS_AS_SAID)]));
     let nobody_asked =

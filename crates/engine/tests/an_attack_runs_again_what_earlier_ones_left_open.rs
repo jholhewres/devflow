@@ -6,6 +6,7 @@
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -57,7 +58,7 @@ struct Project {
 /// A checkout of two commits; the runs' home outside it.
 fn project() -> Project {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let checkout = root.join("checkout");
     std::fs::create_dir_all(checkout.join("src/auth")).expect("checkout");
     git(&checkout, &["init", "-q"]);
@@ -235,6 +236,7 @@ fn short(sha: &str) -> String {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn an_exploit_left_open_is_run_again_and_the_attacker_told_without_a_sandbox() {
     let project = project();
     let card = "card_1";
@@ -313,6 +315,7 @@ fn an_exploit_left_open_is_run_again_and_the_attacker_told_without_a_sandbox() {
 /// The attacker's own exploit for a hole that ran again unsettled is kept:
 /// it may still show it.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn the_attackers_own_exploit_stands_beside_one_that_ran_again_unsettled() {
     let project = project();
     let card = "card_1";
@@ -343,6 +346,7 @@ fn the_attackers_own_exploit_stands_beside_one_that_ran_again_unsettled() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn an_exploit_kept_outside_its_run_is_never_read() {
     let project = project();
     let card = "card_1";
@@ -376,6 +380,7 @@ fn an_exploit_kept_outside_its_run_is_never_read() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_range_runs_again_what_a_range_its_history_holds_left_open() {
     let project = project();
     let earlier = format!("{}-{}", short(&project.first), short(&project.first));
@@ -412,6 +417,7 @@ fn a_range_runs_again_what_a_range_its_history_holds_left_open() {
 /// surface, a range or a head off its history kept beside it. It reads the
 /// code as it stands, asked by name, and what it confirms is followed up.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_surface_runs_again_what_the_same_paths_left_open_at_an_earlier_head() {
     let project = project();
     let paths = ["src/auth".to_owned()];
@@ -512,6 +518,7 @@ fn in_the_sandbox_an_exploit_kept_red_comes_back_confirmed_with_nothing_written(
 /// `ran` not_run (its test's name not read then), and a later run whose
 /// attacker wrote nothing does not hide it.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_red_run_filed_not_run_is_run_again_past_a_later_run_that_wrote_nothing() {
     let project = project();
     let card = "card_1";
@@ -541,6 +548,7 @@ fn a_red_run_filed_not_run_is_run_again_past_a_later_run_that_wrote_nothing() {
 /// One hole earlier runs each named their own way, with an exploit of
 /// their own, is run again once: from the run that confirmed it.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn one_hole_several_runs_kept_is_run_again_once() {
     let project = project();
     let card = "card_1";
@@ -611,6 +619,7 @@ fn one_hole_several_runs_kept_is_run_again_once() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_hole_one_run_names_crypto_and_another_tls_is_run_again_once() {
     let project = project();
     let card = "card_1";
@@ -714,6 +723,7 @@ fn a_hole_one_run_names_crypto_and_another_tls_is_run_again_once() {
 /// the id it was shown; a cause devflow does not name, or an id it never
 /// showed, is dropped. A cause an earlier run kept comes back with it.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn the_attacker_names_the_cause_of_what_ran_again_and_it_is_kept() {
     let project = project();
     let card = "card_1";
@@ -755,6 +765,7 @@ fn the_attacker_names_the_cause_of_what_ran_again_and_it_is_kept() {
 /// proof the attacker writes is run as its own, not folded into the timing
 /// one, and no clock is read in it.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_hole_proven_by_time_is_asked_again_by_count_and_the_count_is_run() {
     let project = project();
     let card = "card_1";
@@ -799,6 +810,7 @@ fn a_hole_proven_by_time_is_asked_again_by_count_and_the_count_is_run() {
 /// names again stays in `refuted_before`, and one an earlier attack did not
 /// run carries `again`. New code in the path tries it again.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn what_was_refuted_is_not_refuted_again_without_new_code_in_its_path() {
     let project = project();
     let card = "card_1";
@@ -892,6 +904,7 @@ fn what_was_refuted_is_not_refuted_again_without_new_code_in_its_path() {
 /// run that kept it; a hole an older run kept that it had already taken in
 /// is not said twice.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_hypothesis_run_again_keeps_what_it_took_in() {
     let project = project();
     let card = "card_1";
@@ -959,6 +972,7 @@ fn again_of(report: &Value) -> Vec<String> {
 /// again: the most severe run first, the two left are carried to the next
 /// run, said so in the report, and run first there. No hole is lost.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn fourteen_confirmed_with_a_cap_of_twelve_carry_two_that_come_back_next_run() {
     let project = project();
     let card = "card_1";
@@ -1069,6 +1083,7 @@ fn fourteen_confirmed_with_a_cap_of_twelve_carry_two_that_come_back_next_run() {
 /// name again, is carried with its run and id, and listed to the next
 /// attacker, where naming it carries `again` back to that run.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_not_run_hypothesis_not_named_again_is_carried_and_listed_next_run() {
     let project = project();
     let card = "card_1";
@@ -1122,6 +1137,7 @@ fn a_not_run_hypothesis_not_named_again_is_carried_and_listed_next_run() {
 /// One left unnamed by three attacks in a row is dropped by the third, which
 /// says so, and the next attacker is not told of it.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_not_run_hypothesis_three_attacks_leave_unnamed_is_dropped() {
     let project = project();
     let card = "card_1";
@@ -1183,6 +1199,7 @@ fn high_hole(n: u64) -> Value {
 /// A carried hole stays carried, holding, when what the attacker says at its
 /// place does not show it: only an attacker's confirmed exploit takes it in.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_carried_hole_is_taken_in_only_by_a_hypothesis_that_shows_it() {
     let project = project();
     let card = "card_1";
@@ -1207,6 +1224,7 @@ fn a_carried_hole_is_taken_in_only_by_a_hypothesis_that_shows_it() {
 /// A hole a newer run ran again green is shut: an older run that confirmed
 /// it does not bring it back, run again or carried.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_hole_a_newer_run_showed_shut_is_not_brought_back_by_an_older_one() {
     let project = project();
     let card = "card_1";
@@ -1239,6 +1257,7 @@ fn a_hole_a_newer_run_showed_shut_is_not_brought_back_by_an_older_one() {
 /// An earlier attack whose attackers gave no answer settles nothing: an
 /// attack again at its head is not told that nothing is left to look at.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn an_attack_that_failed_does_not_say_nothing_changed_since() {
     let project = project();
     let card = "card_1";
@@ -1269,6 +1288,7 @@ fn variant(line: u64, status: &str) -> Value {
 /// A variant shown shut beside a confirmed one of the same hole, in the same
 /// run, shuts only itself: the confirmed one is run again.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_variant_shown_shut_does_not_hide_a_confirmed_one_beside_it() {
     let project = project();
     let card = "card_1";
@@ -1294,6 +1314,7 @@ fn a_variant_shown_shut_does_not_hide_a_confirmed_one_beside_it() {
 /// A refutation in the attacker's word alone, though it names again what was
 /// not run, shuts nothing: what a newer run confirmed again is run again.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_refutation_no_run_showed_shuts_nothing() {
     let project = project();
     let card = "card_1";
@@ -1331,6 +1352,7 @@ fn a_refutation_no_run_showed_shuts_nothing() {
 /// A hole a sibling range's newer run showed shut is not brought back by
 /// this range's own older run: every folder's shut holes are known first.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_hole_a_sibling_range_showed_shut_stays_shut() {
     let project = project();
     let card = format!("{}-{}", short(&project.first), short(&project.second));
@@ -1364,6 +1386,7 @@ fn a_hole_a_sibling_range_showed_shut_stays_shut() {
 /// A proof shown shut that took in an older one, written another way (a
 /// count proof that took in a timing one), shuts that older one too.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_proof_shown_shut_shuts_what_it_took_in() {
     let project = project();
     let card = "card_1";
@@ -1400,6 +1423,7 @@ fn a_proof_shown_shut_shuts_what_it_took_in() {
 /// at its place, its exploit unrun. Each runs again, and the first no
 /// longer says it took the second in.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_confirmed_variant_beside_another_runs_again_with_its_own_exploit() {
     let project = project();
     let card = "card_1";
@@ -1472,6 +1496,7 @@ fn a_confirmed_variant_beside_another_runs_again_with_its_own_exploit() {
 /// One hole two runs named their own way at the very same line, of one
 /// cause, is still one: it runs again once.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_confirmed_hole_said_again_at_its_line_with_its_cause_runs_once() {
     let project = project();
     let card = "card_1";
@@ -1515,6 +1540,7 @@ fn a_confirmed_hole_said_again_at_its_line_with_its_cause_runs_once() {
 /// cause and root) or under the same title, is that one again: `again.was`
 /// not_run, and it is not carried.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_not_run_hole_proposed_again_in_another_file_by_its_fault_is_that_one() {
     for (title, root) in [
         (
@@ -1558,6 +1584,7 @@ fn a_not_run_hole_proposed_again_in_another_file_by_its_fault_is_that_one() {
 /// no root to tell, is another hole: the earlier one stays carried, never
 /// lost to it.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_not_run_hole_of_the_same_cause_elsewhere_but_no_same_root_stays_carried() {
     for root in [Some("PRIVATE_RANGES"), None] {
         let project = project();
@@ -1600,6 +1627,7 @@ fn not_run_ssrf() -> Value {
 /// A run that showed one of two confirmed variants shut, having taken the
 /// other in at its place, does not shut that other: its own exploit runs.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_variant_shown_shut_does_not_shut_one_it_took_in_at_its_place() {
     let project = project();
     let card = "card_1";
@@ -1653,6 +1681,7 @@ fn a_variant_shown_shut_does_not_shut_one_it_took_in_at_its_place() {
 /// their root and keep a draft. A class said otherwise is shown beside
 /// devflow's name in attack-report.json.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn two_holes_carried_past_the_cap_keep_their_place_draft_sarif_and_family() {
     let project = project();
     let card = "card_1";
@@ -1763,6 +1792,7 @@ fn two_holes_carried_past_the_cap_keep_their_place_draft_sarif_and_family() {
 /// apart from its last step at its very place: it keeps its own severity,
 /// and its run confirmed again holds the item at it.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_chain_run_again_beside_its_last_step_keeps_its_own_severity() {
     let project = project();
     let card = "card_1";

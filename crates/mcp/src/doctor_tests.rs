@@ -1,3 +1,4 @@
+use devflow_engine::paths::Real as _;
 use std::fs;
 use std::path::PathBuf;
 
@@ -313,6 +314,7 @@ fn only_a_plugin_named_devflow_without_its_server_hides_devflow() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn an_attack_with_no_sandbox_here_is_said_to_run_its_exploits_in_the_session() {
     let attack = devflow_engine::config::Attack::default();
     let said = sandbox(&attack, std::ffi::OsStr::new(""));
@@ -326,6 +328,7 @@ fn an_attack_with_no_sandbox_here_is_said_to_run_its_exploits_in_the_session() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_php_project_left_on_php_8_is_told_its_image_has_no_mbstring() {
     let bin = tempfile::tempdir().unwrap();
     let docker = bin.path().join("docker");
@@ -585,7 +588,7 @@ fn git(repo: &Path, args: &[&str]) -> String {
 /// stage on with `attack` under it.
 fn attacked(attack: &str) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap().join("checkout");
+    let root = dir.path().real().unwrap().join("checkout");
     fs::create_dir_all(root.join(".devflow")).unwrap();
     fs::write(root.join("go.mod"), "module example.test/app\n\ngo 1.22\n").unwrap();
     fs::write(root.join(".gitignore"), ".devflow/runs/\n").unwrap();
@@ -645,6 +648,7 @@ fn limits() -> devflow_engine::sandbox::Limits {
 /// red naming its test, the green one green. Nothing is to fix, and the
 /// checkout is as it was.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn doctor_attack_says_the_attack_is_ready_when_both_canaries_come_back_as_they_should() {
     let (dir, root) = attacked(GO_IN_DOCKER);
     let path = docker(dir.path(), AS_GO);
@@ -686,6 +690,7 @@ fn doctor_attack_says_the_attack_is_ready_when_both_canaries_come_back_as_they_s
 /// canary's line says the line that stopped it and the field to change,
 /// and nothing says the attack is ready.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn doctor_attack_says_the_line_that_stopped_a_canary_and_the_field_to_change() {
     // The stand-in's run, the line it stopped on, the field and its command.
     let cases = [
@@ -764,6 +769,7 @@ fn doctor_attack_says_the_line_that_stopped_a_canary_and_the_field_to_change() {
 /// With no sandbox here, it says so and that the session would run the
 /// exploits: nothing is to fix, and nothing ran.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn doctor_attack_with_no_sandbox_says_the_session_would_run_the_exploits() {
     let empty = std::ffi::OsString::new();
     let test = "    test: go test -run \"$DEVFLOW_EXPLOIT_TEST\" ./...\n";
@@ -806,6 +812,7 @@ fn doctor_attack_with_no_sandbox_says_the_session_would_run_the_exploits() {
 /// nothing is to fix: no devflow.yaml, the attack stage off, no exploit
 /// test command, a command of a runner the canary has no test for.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn doctor_attack_says_why_no_canary_ran_and_does_not_fail() {
     let none = tempfile::tempdir().unwrap();
     let said = proved(
@@ -867,6 +874,7 @@ fn doctor_attack_says_why_no_canary_ran_and_does_not_fail() {
 /// command, after the setup that sets one; with one and a sandbox, as what
 /// proves both.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn the_doctor_points_at_the_canary_that_proves_the_attacks_sandbox() {
     let home = tempfile::tempdir().unwrap();
     let consent = Consent::at(&home.path().join("devflow"));
@@ -969,6 +977,7 @@ fn doctor_attack_runs_nothing_of_a_project_the_person_did_not_switch_on() {
 /// escape sequences, cannot rewrite what doctor prints: every finding of
 /// the canary is plain text, and none says the attack is ready.
 #[test]
+#[cfg_attr(windows, ignore = "the attack and its sandbox do not run on Windows")]
 fn a_docker_line_the_test_prints_cannot_rewrite_what_doctor_says() {
     let (dir, root) = attacked(GO_IN_DOCKER);
     let path = docker(

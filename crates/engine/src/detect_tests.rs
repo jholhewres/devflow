@@ -1,4 +1,5 @@
 use super::*;
+use crate::paths::Real as _;
 
 fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -566,7 +567,7 @@ fn govulncheck_is_offered_by_the_projects_own_go_mod_never_by_a_nested_one() {
     assert_eq!(found.scanners[0].check.report, Report::Govulncheck);
     let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
-        .canonicalize()
+        .real()
         .expect("the repository");
     assert!(
         here.join("bench/attack/cases").is_dir(),

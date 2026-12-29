@@ -1,3 +1,4 @@
+use devflow_engine::paths::Real as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -281,7 +282,7 @@ fn a_case_is_prepared_as_a_range_over_a_base_of_devflows_setup_alone() {
     .unwrap();
     assert_eq!(
         consent,
-        json!({ "enabled": [prepared.repo.canonicalize().unwrap()] })
+        json!({ "enabled": [prepared.repo.real().unwrap()] })
     );
     assert!(
         prepare(&bench(), case, &at).is_err(),

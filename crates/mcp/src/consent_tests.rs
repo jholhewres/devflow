@@ -241,10 +241,7 @@ fn worktree_of_a_repository(dir: &Path) -> (PathBuf, PathBuf) {
             "wt",
         ],
     );
-    (
-        main.canonicalize().unwrap(),
-        worktree.canonicalize().unwrap(),
-    )
+    (main.real().unwrap(), worktree.real().unwrap())
 }
 
 /// A linked worktree with no decision of its own takes its main

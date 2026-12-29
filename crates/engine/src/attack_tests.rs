@@ -1,3 +1,4 @@
+use crate::paths::Real as _;
 use serde_json::json;
 
 use super::*;
@@ -2556,7 +2557,7 @@ struct FedBack {
 /// that answers `second`, or fails when it is `None`. Its config is `yaml`.
 fn fed_back_with(hypotheses: &mut Vec<Value>, second: Option<&str>, yaml: &str) -> FedBack {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let (checkout, bin, run) = (root.join("checkout"), root.join("bin"), root.join("run"));
     for folder in [&checkout, &bin, &run] {
         std::fs::create_dir_all(folder).expect("folder");
@@ -4720,9 +4721,10 @@ fn the_sessions_run_of_an_exploit_says_when_it_was_recorded() {
 /// on. It reaches the hypothesis's `ran.reason` redacted as the run's tail
 /// is, and with no control character a terminal would obey.
 #[test]
+#[cfg_attr(windows, ignore = "the attack and its sandbox do not run on Windows")]
 fn a_run_that_could_not_start_keeps_dockers_line_redacted_and_plain() {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let checkout = root.join("checkout");
     std::fs::create_dir_all(&checkout).expect("checkout");
     let git = |args: &[&str]| {
@@ -4857,9 +4859,10 @@ fn a_logging_hypothesis_on_its_own_is_held_at_medium_at_most() {
 /// A proof's side that could not start keeps docker's line as an attack's
 /// run keeps it: redacted, with no control character.
 #[test]
+#[cfg_attr(windows, ignore = "the attack and its sandbox do not run on Windows")]
 fn a_proofs_side_that_could_not_start_keeps_dockers_line_redacted_and_plain() {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let checkout = root.join("checkout");
     std::fs::create_dir_all(&checkout).expect("checkout");
     let git = |args: &[&str]| {

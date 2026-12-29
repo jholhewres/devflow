@@ -29,6 +29,7 @@
 //! (`preserve_order`). JSON is compared after sorting its keys, which is the
 //! one difference that is not words.
 
+use devflow_engine::paths::Real as _;
 use std::path::Path;
 use std::sync::Once;
 use std::time::{Duration, SystemTime};
@@ -492,7 +493,7 @@ fn a_review_hands_devpits_packet_prompt_and_variables() {
 fn a_whole_review_answers_records_and_comments_as_devpit_does() {
     pinned();
     let scratch = tempfile::tempdir().expect("scratch");
-    let root = scratch.path().canonicalize().expect("root").join("review");
+    let root = scratch.path().real().expect("root").join("review");
     std::fs::create_dir_all(&root).expect("root");
     let runs = b::runs::Runs {
         dialect: &DEVPIT,
@@ -549,7 +550,14 @@ fn a_whole_review_answers_records_and_comments_as_devpit_does() {
         retro: false,
     };
     let done = b::review::reviewed(&given).expect("reviewed");
-    let masked = |text: &str| text.replace(&root.display().to_string(), "<ROOT>");
+    let masked = |text: &str| {
+        let text = text.replace(&root.display().to_string(), "<ROOT>");
+        if cfg!(windows) {
+            text.replace('\\', "/")
+        } else {
+            text
+        }
+    };
     same(
         "review-first-next",
         &masked(b::review::summary(&done)["next"].as_str().expect("next")),

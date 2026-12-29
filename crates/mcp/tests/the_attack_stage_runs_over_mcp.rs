@@ -5,6 +5,7 @@
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -39,7 +40,7 @@ fn fake_claude(bin: &Path, answer: &serde_json::Value) {
 fn an_item_on_a_sensitive_path_is_held_until_its_attack_ran_and_its_hole_is_shut() {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     git(&root, &["init", "-q", "--initial-branch=main"]);
     git(&root, &["config", "user.email", "test@example.invalid"]);
     git(&root, &["config", "user.name", "Test"]);
@@ -263,7 +264,7 @@ fn lineage_of(home: &Path, item: &str) -> std::path::PathBuf {
 fn a_second_attack_of_an_item_runs_again_what_its_first_confirmed_and_keeps_what_it_refuted() {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     git(&root, &["init", "-q", "--initial-branch=main"]);
     git(&root, &["config", "user.email", "test@example.invalid"]);
     git(&root, &["config", "user.name", "Test"]);
@@ -409,9 +410,10 @@ fn a_second_attack_of_an_item_runs_again_what_its_first_confirmed_and_keeps_what
 /// lineage's home before anything is written there: the attack runs and
 /// says its run is not kept for the next one.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_cache_inside_the_checkout_is_refused_as_the_attacks_lineage() {
     let repo = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     let home = root.join("home");
     git(&root, &["init", "-q", "--initial-branch=main"]);
     git(&root, &["config", "user.email", "test@example.invalid"]);

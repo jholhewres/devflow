@@ -10,6 +10,7 @@
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -63,7 +64,7 @@ fn new_project(
 ) {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     git(&root, &["init", "-q", "--initial-branch=main"]);
     git(&root, &["config", "user.email", "test@example.invalid"]);
     git(&root, &["config", "user.name", "Test"]);
@@ -119,6 +120,7 @@ fn image() -> String {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack and its sandbox do not run on Windows")]
 fn a_new_project_is_attacked_after_one_question_and_no_terminal_command() {
     // No runner devflow knows: the command is asked.
     let (_repo, home, root, bin, base, _head) = new_project(false);
@@ -194,6 +196,7 @@ fn a_new_project_is_attacked_after_one_question_and_no_terminal_command() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack and its sandbox do not run on Windows")]
 fn a_no_leaves_everything_as_it_was_and_says_why() {
     let (_repo, home, root, bin, base, _head) = new_project(true);
     let range = json!({ "item": ITEM, "base": base });
@@ -235,6 +238,7 @@ fn a_no_leaves_everything_as_it_was_and_says_why() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn neither_arguments_nor_environment_nor_an_unasked_reply_switch_devflow_on() {
     let (_repo, home, root, bin, base, _head) = new_project(true);
     let pretending = [
