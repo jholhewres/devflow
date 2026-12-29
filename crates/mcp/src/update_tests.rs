@@ -286,6 +286,11 @@ fn the_install_script_verifies_with_the_key_the_binary_carries() {
         script.contains(&format!("\nRELEASE_KEY=\"{key}\"\n")),
         "install.sh's RELEASE_KEY is not release.pub's key"
     );
+    let windows = include_str!("../../../install.ps1");
+    assert!(
+        windows.contains(&format!("$ReleaseKey = '{key}'")),
+        "install.ps1's $ReleaseKey is not release.pub's key"
+    );
 }
 
 #[test]

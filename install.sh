@@ -106,6 +106,7 @@ platform() {
   case "$(uname -s)" in
     Linux) os=linux ;;
     Darwin) os=darwin ;;
+    MINGW* | MSYS* | CYGWIN*) fail "on Windows, install it from PowerShell: irm https://raw.githubusercontent.com/$REPO/main/install.ps1 | iex" ;;
     *) fail "no build for $(uname -s): install from source with cargo install --git https://github.com/$REPO devflow-mcp" ;;
   esac
   case "$(uname -m)" in

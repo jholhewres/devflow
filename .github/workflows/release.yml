@@ -41,6 +41,8 @@ jobs:
   # tie it to the runner's newer glibc ("GLIBC_2.34 not found").
   linux:
     needs: verify
+    # A `-windows` tag is a pre-release for Windows only.
+    if: ${{ !endsWith(github.ref_name, '-windows') }}
     runs-on: ubuntu-24.04
     strategy:
       matrix:
@@ -99,6 +101,7 @@ jobs:
 
   macos:
     needs: verify
+    if: ${{ !endsWith(github.ref_name, '-windows') }}
     runs-on: macos-15
     strategy:
       matrix:
@@ -136,10 +139,57 @@ jobs:
           path: ${{ env.ARCHIVE }}
           if-no-files-found: error
 
+  windows:
+    needs: verify
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@48b64ba94bc1a6fe819fd9afc0799a7647efdc65 # 1.93.0
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: "1.23"
+          cache: false
+
+      - run: cargo test --workspace --locked
+
+      # The C runtime goes in the binary: no Visual C++ package to install.
+      - name: Build
+        env:
+          DEVFLOW_RELEASE: "1"
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release --locked -p devflow-mcp --target x86_64-pc-windows-msvc
+
+      - name: Archive
+        run: |
+          VERSION=${GITHUB_REF_NAME#v}
+          ARCHIVE="devflow_${VERSION}_windows_amd64.zip"
+          mkdir dist
+          cp target/x86_64-pc-windows-msvc/release/devflow.exe LICENSE NOTICE README.md dist/
+          (cd dist && 7z a -tzip "../$ARCHIVE" devflow.exe LICENSE NOTICE README.md)
+          echo "ARCHIVE=$ARCHIVE" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ env.ARCHIVE }}
+          path: ${{ env.ARCHIVE }}
+          if-no-files-found: error
+
   # One checksums.txt over every archive, signed with devflow's release key,
   # and the release, in one place.
   publish:
-    needs: [linux, macos]
+    needs: [linux, macos, windows]
+    # Linux and macOS may be skipped only by a `-windows` tag, never failed.
+    if: >-
+      ${{ !cancelled() && needs.windows.result == 'success' &&
+      (endsWith(github.ref_name, '-windows') ||
+      (needs.linux.result == 'success' && needs.macos.result == 'success')) }}
     runs-on: ubuntu-24.04
     # Where MINISIGN_SECRET_KEY is to be kept: an environment secret of a
     # protected environment, its deployment tags limited to v* and with a
@@ -185,7 +235,7 @@ jobs:
       - name: Checksums
         run: |
           cd dist
-          sha256sum devflow_*.tar.gz > checksums.txt
+          sha256sum devflow_* > checksums.txt
           cat checksums.txt
 
       # A release is never published unsigned: an empty secret stops it here.
@@ -223,3 +273,21 @@ jobs:
           files: dist/*
           prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
+
+  # What people download, on a runner nothing was built on.
+  windows-installed:
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install the published zip
+        shell: powershell
+        run: ./install.ps1 -Version $env:GITHUB_REF_NAME -BinDir "$env:RUNNER_TEMP\with a space\bin"
+
+      - name: It works end to end
+        shell: bash
+        run: python .github/smoke.py "$RUNNER_TEMP/with a space/bin/devflow.exe" "${GITHUB_REF_NAME#v}"
