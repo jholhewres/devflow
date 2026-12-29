@@ -48,8 +48,7 @@ irm https://raw.githubusercontent.com/jholhewres/devflow/main/install.ps1 | iex
 devflow setup
 ```
 
-O Windows (x86_64) está em pré-lançamento. O fluxo, as checagens, as revisões
-e o gate rodam nele; o ataque ainda não, e o devflow avisa
+No Windows (x86_64) rodam o fluxo, as checagens, as revisões e o gate; o ataque ainda não, e o devflow avisa
 ([o que o Windows tem](docs/install.md#windows), em inglês).
 
 ## Uso

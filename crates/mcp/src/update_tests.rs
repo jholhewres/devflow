@@ -206,9 +206,6 @@ fn a_later_version_is_newer_and_a_release_beats_its_pre_releases() {
     assert!(!newer("0.4.0", "0.4.0"));
     assert!(!newer("0.3.9", "0.4.0"));
     assert!(!newer("1.0.0-rc.1", "1.0.0"));
-    // The first Windows release: it goes on to the 0.15.0 of every system.
-    assert!(newer("0.15.0", "0.15.0-windows"));
-    assert!(!newer("0.14.1", "0.15.0-windows"));
 }
 
 #[test]
@@ -222,8 +219,8 @@ fn the_archive_is_named_as_the_release_workflow_names_it() {
         Some("devflow_0.4.0_darwin_arm64.tar.gz")
     );
     assert_eq!(
-        archive("0.15.0-windows", "windows", "x86_64").as_deref(),
-        Some("devflow_0.15.0-windows_windows_amd64.zip")
+        archive("0.15.0", "windows", "x86_64").as_deref(),
+        Some("devflow_0.15.0_windows_amd64.zip")
     );
     assert_eq!(archive("0.15.0", "windows", "aarch64"), None);
     assert_eq!(archive("0.4.0", "freebsd", "x86_64"), None);
@@ -330,26 +327,6 @@ fn a_refused_update_never_reaches_the_network() {
         check(&nowhere(), &here, false).is_err(),
         "a check that may go on asks"
     );
-}
-
-/// A release for Windows alone is a pre-release, which GitHub's
-/// `releases/latest` never names: every other system stays where it is, and
-/// the Windows one waits for a release later than its own.
-#[test]
-fn a_windows_only_release_moves_no_other_system() {
-    let workflow = include_str!("../../../.github/workflows/release.yml");
-    assert!(workflow.contains("prerelease: ${{ contains(github.ref_name, '-') }}"));
-    let dir = tempfile::tempdir().unwrap();
-    for (version, os) in [
-        ("0.14.1", "linux"),
-        ("0.14.1", "macos"),
-        ("0.15.0-windows", "windows"),
-    ] {
-        let mut here = installed(dir.path(), version);
-        here.os = os;
-        let found = check(&release("0.14.1"), &here, true).unwrap();
-        assert_eq!(found.refused, Some(Refused::Current), "{version} on {os}");
-    }
 }
 
 #[test]

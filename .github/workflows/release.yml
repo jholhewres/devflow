@@ -41,8 +41,6 @@ jobs:
   # tie it to the runner's newer glibc ("GLIBC_2.34 not found").
   linux:
     needs: verify
-    # A `-windows` tag is a pre-release for Windows only.
-    if: ${{ !endsWith(github.ref_name, '-windows') }}
     runs-on: ubuntu-24.04
     strategy:
       matrix:
@@ -101,7 +99,6 @@ jobs:
 
   macos:
     needs: verify
-    if: ${{ !endsWith(github.ref_name, '-windows') }}
     runs-on: macos-15
     strategy:
       matrix:
@@ -185,11 +182,6 @@ jobs:
   # and the release, in one place.
   publish:
     needs: [linux, macos, windows]
-    # Linux and macOS may be skipped only by a `-windows` tag, never failed.
-    if: >-
-      ${{ !cancelled() && needs.windows.result == 'success' &&
-      (endsWith(github.ref_name, '-windows') ||
-      (needs.linux.result == 'success' && needs.macos.result == 'success')) }}
     runs-on: ubuntu-24.04
     # Where MINISIGN_SECRET_KEY is to be kept: an environment secret of a
     # protected environment, its deployment tags limited to v* and with a
@@ -273,15 +265,10 @@ jobs:
           files: dist/*
           prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
-          body: >-
-            ${{ endsWith(github.ref_name, '-windows') &&
-            'For Windows (x86_64) only: Linux and macOS stay on the latest release. The attack stage does not run on Windows yet and never counts as approved. What Windows has: https://github.com/jholhewres/devflow/blob/main/docs/install.md#windows'
-            || '' }}
 
   # What people download, on a runner nothing was built on.
   windows-installed:
     needs: publish
-    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

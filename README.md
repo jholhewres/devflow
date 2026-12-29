@@ -47,8 +47,7 @@ irm https://raw.githubusercontent.com/jholhewres/devflow/main/install.ps1 | iex
 devflow setup
 ```
 
-Windows (x86_64) is a pre-release. The flow, its checks, reviews and gate run
-there; the attack does not yet, and says so
+On Windows (x86_64) the flow, its checks, reviews and gate run; the attack does not yet, and says so
 ([what Windows has](docs/install.md#windows)).
 
 ## Use

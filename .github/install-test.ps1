@@ -18,7 +18,7 @@ function Check([bool]$Holds, [string]$What) {
     Write-Host "ok  $What"
 }
 
-$name = 'devflow_0.15.0-windows_windows_amd64.zip'
+$name = 'devflow_0.15.0_windows_amd64.zip'
 $staged = Join-Path $Here 'staged'
 New-Item -ItemType Directory -Force -Path $staged | Out-Null
 Copy-Item $Exe (Join-Path $staged 'devflow.exe')
@@ -26,12 +26,12 @@ Compress-Archive -Path (Join-Path $staged 'devflow.exe') -DestinationPath (Join-
 $script:Sum = (Get-FileHash -Algorithm SHA256 (Join-Path $Here $name)).Hash.ToLower()
 $script:Asked = @()
 
-# The newest is for another system, the stable one has no Windows zip.
+# The newest is a pre-release, the oldest has no Windows zip.
 function Invoke-RestMethod {
     ConvertFrom-Json @'
 [
   {"tag_name": "v0.16.0-rc.1", "draft": false, "prerelease": true, "assets": [{"name": "devflow_0.16.0-rc.1_linux_amd64.tar.gz"}]},
-  {"tag_name": "v0.15.0-windows", "draft": false, "prerelease": true, "assets": [{"name": "devflow_0.15.0-windows_windows_amd64.zip"}, {"name": "checksums.txt"}]},
+  {"tag_name": "v0.15.0", "draft": false, "prerelease": false, "assets": [{"name": "devflow_0.15.0_windows_amd64.zip"}, {"name": "checksums.txt"}]},
   {"tag_name": "v0.14.1", "draft": false, "prerelease": false, "assets": [{"name": "devflow_0.14.1_linux_amd64.tar.gz"}]}
 ]
 '@
@@ -46,7 +46,7 @@ function Invoke-WebRequest([switch]$UseBasicParsing, [string]$Uri, [string]$OutF
 $bin = Join-Path $env:USERPROFILE '.local\bin\devflow.exe'
 & $Installer -DryRun -NoRegister
 Check (-not (Test-Path $bin)) 'a dry run installs nothing'
-Check ($Asked[0] -like '*/v0.15.0-windows/devflow_0.15.0-windows_windows_amd64.zip') 'the newest release with a Windows zip is found'
+Check ($Asked[0] -like '*/v0.15.0/devflow_0.15.0_windows_amd64.zip') 'the newest release with a Windows zip is found'
 
 & $Installer -NoRegister
 Check (Test-Path $bin) 'it installs under the profile'

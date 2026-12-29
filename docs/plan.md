@@ -1139,14 +1139,13 @@ What an attack covered is read by content, never by date
 (`crates/engine/src/covers.rs`), from the copies kept outside the checkout.
 0.14.0 had no files published, since the release's checks failed on a test that
 needs a sandbox; 0.14.1 is the first version to install with these changes.
-0.14.2: devflow's Stop hook no longer sends an item's attacker back for the
-gate, which lost its JSON, and an attack that shows nothing approves nothing.
 
-**0.15.0-windows: Windows.** A pre-release for Windows x86_64 only; Linux and
-macOS stay on the latest release and are never offered this one. A check runs
-in Git for Windows' `sh`, in a job object that ends all it started
-(`crates/engine/src/runner/job.rs`). The attack is refused there, never run
-without a sandbox and never approved ([what Windows has](install.md#windows)).
+**0.15: Windows.** devflow runs on Windows x86_64 as it does on Linux and
+macOS. A check runs in Git for Windows' `sh`, in a job object that ends all it
+started (`crates/engine/src/runner/job.rs`). The attack is refused there, never
+run without a sandbox and never approved ([what Windows has](install.md#windows)).
+On every system, devflow's Stop hook no longer sends an item's attacker back for the
+gate, which lost its JSON, and an attack that shows nothing approves nothing.
 
 ## Release
 
@@ -1167,8 +1166,6 @@ runs it first. A `v*` tag then:
    checks the signature against `release.pub` before it publishes;
 6. `windows-installed`: the published zip installed on a clean runner and used
    end to end (`.github/smoke.py`).
-
-A tag that ends in `-windows` builds and publishes only the Windows zip.
 
 Every action is pinned by commit, with its version in a comment.
 `install.sh` and `install.ps1` take exactly these archives and check them against
