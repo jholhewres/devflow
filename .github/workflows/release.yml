@@ -139,6 +139,8 @@ jobs:
   windows:
     needs: verify
     runs-on: windows-2025
+    # A test that waits for ever ends here, with its log.
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
