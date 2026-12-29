@@ -514,3 +514,21 @@ fn switching_the_notes_off_weakens_and_on_does_not() {
             .knowledge
     );
 }
+
+#[test]
+fn more_rounds_before_the_person_decides_weakens_and_the_default_changes_no_digest() {
+    let of = |rounds: Option<u8>| {
+        let mut config = base();
+        config.stages.attack.rounds = rounds;
+        config
+    };
+    assert_eq!(
+        said(&base(), &of(Some(9))),
+        ["stages.attack.rounds went from 3 to 9"]
+    );
+    assert!(said(&base(), &of(Some(1))).is_empty());
+    assert!(said(&base(), &of(Some(3))).is_empty());
+    let digest = |config: &Config| Guarding::of(config, Texts::default()).digest();
+    assert_eq!(digest(&base()), digest(&of(Some(3))));
+    assert_ne!(digest(&base()), digest(&of(Some(9))));
+}

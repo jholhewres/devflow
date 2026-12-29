@@ -659,3 +659,24 @@ fn the_defender_is_off_unless_said_and_is_written_back() {
         assert_eq!(again.stages.attack.defender, said);
     }
 }
+
+/// Three rounds unless `rounds` says 1 to 10, kept when the file is written.
+#[test]
+fn an_item_has_three_rounds_unless_rounds_says() {
+    let yaml = |rounds: &str| {
+        format!("version: 1\nstages:\n  attack:\n    run: per-item\n    rounds: {rounds}\n")
+    };
+    let plain = parse("version: 1\nstages:\n  attack:\n    run: per-item\n").expect("reads");
+    assert_eq!(plain.stages.attack.rounds, None);
+    assert_eq!(plain.stages.attack.most_rounds(), 3);
+    for (said, rounds) in [("1", 1), ("10", 10)] {
+        let read = parse(&yaml(said)).expect("reads");
+        assert_eq!(read.stages.attack.most_rounds(), rounds);
+        let written = crate::render::render(&read);
+        let back = parse(&written).expect("written");
+        assert_eq!(back.stages.attack, read.stages.attack, "{written}");
+    }
+    for wrong in ["0", "11", "\"3\"", "none", "-1"] {
+        assert!(parse(&yaml(wrong)).is_err(), "{wrong}");
+    }
+}

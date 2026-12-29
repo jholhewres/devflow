@@ -265,3 +265,46 @@ fn a_proof_left_behind_by_the_code_is_said() {
     at.attacked(3, &fix, &moved, hole(&fix));
     assert_eq!(at.read(&base).stale, [fix]);
 }
+
+/// A round is counted once per commit it was open at, a clean attack ends
+/// the row, and the person's decision counts from where it was given.
+#[test]
+fn rounds_in_a_row_end_at_a_clean_attack_or_a_decision() {
+    let it = place();
+    let base = it.commit(&[]);
+    let head = it.commit(&[("src/a.rs", "one\n")]);
+    let counted = |decided: Option<&Decided>| {
+        rounds(
+            &Item {
+                root: &it.root,
+                runs: &it.runs,
+                lineage: Some(&it.copies),
+                card: "1",
+                base: &base,
+                head: &head,
+            },
+            decided,
+        )
+    };
+    let open = |at: &[&str]| json!({ "verdict": "request_changes", "round": { "blocked_at": at } });
+    assert_eq!(counted(None), Rounds::default());
+    // A report kept before rounds were counted counts none.
+    it.attacked(1, &base, &head, json!({ "verdict": "request_changes" }));
+    assert_eq!(counted(None).count, 0);
+    it.attacked(2, &base, &head, open(&["a"]));
+    it.attacked(3, &base, &head, open(&["a", "b"]));
+    let three = counted(None);
+    assert_eq!(three.count, 3);
+    let decided = three.now.expect("a round to go on from");
+    assert_eq!(decided.rounds, 2);
+    assert_eq!(counted(Some(&decided)).count, 0);
+    // The same run left open once more after the decision counts one.
+    it.attacked(3, &base, &head, open(&["a", "b", "c"]));
+    assert_eq!(counted(Some(&decided)).count, 1);
+    // Clean only in the checkout: the row goes on. Clean outside too: over.
+    it.kept(4, &base, &head, json!({ "verdict": "approve" }), &it.runs);
+    it.kept(4, &base, &head, open(&["d"]), &it.copies);
+    assert_eq!(counted(None).count, 5);
+    it.attacked(5, &base, &head, json!({ "verdict": "approve" }));
+    assert_eq!(counted(None).count, 0);
+}
