@@ -273,6 +273,7 @@ jobs:
           files: dist/*
           prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
+          body: ${{ endsWith(github.ref_name, '-windows') && 'For Windows (x86_64) only. Linux and macOS stay on the latest release. The attack stage does not run on Windows yet and never counts as approved; what Windows has: https://github.com/jholhewres/devflow/blob/main/docs/install.md#windows' || '' }}
 
   # What people download, on a runner nothing was built on.
   windows-installed:

@@ -23,6 +23,44 @@ one yes, switches devflow on and sets what the attack needs that it found
 where docker is here). It asks before each thing it does and never commits.
 `devflow doctor` checks the machine and the project.
 
+## Windows
+
+```powershell
+irm https://raw.githubusercontent.com/jholhewres/devflow/main/install.ps1 | iex
+devflow setup
+```
+
+`install.ps1` does what `install.sh` does: it takes the newest release with a
+Windows build, checks its signature when minisign is installed and its
+checksum, puts `devflow.exe` in `%USERPROFILE%\.local\bin`, adds that folder
+to your own `PATH` and registers devflow with the tools it finds. Its options
+are `-Tools`, `-Version`, `-BinDir`, `-From`, `-NoRegister`, `-DryRun` and
+`-Uninstall`:
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/jholhewres/devflow/main/install.ps1))) -DryRun
+```
+
+It is native, for x86_64, and runs from cmd, PowerShell and Git Bash. It needs
+[Git for Windows](https://git-scm.com/download/win): a check is a line of
+`sh` on every system, and runs in the `sh` that comes with it.
+
+| On Windows | |
+|---|---|
+| Work items, plan, checks, evidence, gate, the Stop hook | as elsewhere |
+| A check past its time | ended with everything it started |
+| Reviewers | `claude` and `codex`; the others take their prompt as an argument, which Windows cuts, so they are refused |
+| `devflow update` | as elsewhere; the version before stays as `devflow.exe.prev` |
+| The attack | does not run: there is no sandbox for it yet, and no exploit runs without one |
+
+The attack is refused with that reason, `doctor` and `status` say it, and it
+never counts as an approval. So an item it is due on (`stages.attack.run`)
+stays held on Windows until the attack runs on Linux, macOS or CI, or you
+change `stages.attack.run`.
+
+The key `devflow jev setup` keeps is guarded by your user profile's own
+permissions, not by a mode of its file.
+
 ## Updates
 
 devflow keeps itself current. Each time an agent CLI starts `devflow mcp`, a
@@ -34,7 +72,7 @@ one over the binary:
   read; a release with no signature, or another key's, is refused and the
   binary stays as it was;
 - the archive must match that `checksums.txt`, and the new binary must run
-  before it replaces the old one, which is kept as `devflow.prev`;
+  before it replaces the old one, which is kept beside it with `.prev`;
 - the Claude Code plugin is brought to the same version;
 - the server answers at once; offline, it logs one line and carries on, and
   the next start runs the new version.
