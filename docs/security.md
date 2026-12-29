@@ -256,7 +256,8 @@ stands. A change loosens its review when it:
 - switches `review.knowledge` or `review.impact` off;
 - moves `stages.attack.run` down `per-item` → `sensitive` → `release` →
   `off` (`release` sits below `sensitive` because only a person's call
-  starts it), or switches `stages.attack.feedback`, `bypass` or `control` off;
+  starts it), raises `stages.attack.rounds`, or switches
+  `stages.attack.feedback`, `bypass` or `control` off;
 - lowers `review.coverage` or `stages.attack.coverage` (`enforce` → `shadow`
   → `off`);
 - takes a line out of a rubric (`rubrics/*.json`), or removes the file;
@@ -386,7 +387,7 @@ exploits (see "The second turn").
   | Value | Runs |
   |---|---|
   | `sensitive` | after a review whose diff `review.scale` does not call small (past `small_lines`, touching a sensitive path, or adding a line that reaches a sink); what `devflow setup` writes for a new project, and a stage named with no `run` |
-  | `per-item` | after every review, and again after each change |
+  | `per-item` | after every review, and again on each change made since |
   | `release` | only when asked by name, once for a release |
   | `off` | never; what a devflow.yaml that names no attack stage has, as 0.5.x did |
 
@@ -400,17 +401,19 @@ exploits (see "The second turn").
   with no diff").
 - **What it keeps:** `attack.json` in a run of the item, each exploit's code
   in the run's `exploits/` folder, never the checkout, and the reports below.
-- **What holds the item:** where the attack is due, the gate waits for it to
-  have run, after the last change with `per-item`. An attack that failed to
-  run holds the item until it runs again. A hypothesis the sandbox confirmed,
+- **What holds the item:** where the attack is due, the gate waits for one to
+  have read the change (see "Rounds"). An attack that failed to run holds
+  the item until it runs again. A hypothesis the sandbox confirmed,
   with its severity in `review.block_on`, holds the item until it is proven:
   `attack` with `run` and `prove` (or `devflow attack <item> --prove <run>`)
   runs its exploit again at the commit it was confirmed on, where it must
-  fail, and at HEAD, where it must pass; one below `block_on` is followed
-  up. A hypothesis the session confirmed (`verified`) holds the item
-  whatever its severity, until its exploit test is green in the newest
+  fail, and at HEAD, where it must pass. A hypothesis the session confirmed
+  (`verified`) at `block_on` holds the item until its exploit test is green
+  in the newest
   evidence, and stays green from then on. A hypothesis no run confirmed is
-  followed up and holds nothing.
+  followed up and holds nothing. A hole confirmed below `block_on` is
+  **pending**: listed in the gate, on the item and in the report, it holds
+  nothing and asks for no other attack.
 
 ```yaml
 # devflow.yaml, version 2
@@ -422,6 +425,7 @@ stages:
     test: sh scripts/run-exploit.sh   # runs one exploit, given $DEVFLOW_EXPLOIT
     sandbox: auto                      # auto, bwrap, docker or off
     concurrency: 1                     # attackers at once, when several are declared
+    rounds: 3                          # attacks in a row that leave a hole open before the person decides
     feedback: on                       # on or off: the attackers' second turn
     bypass: on                         # on or off: a proven fix attacked once more
     defender: off                      # on or off: a confirmed hole gets a patch to read, never applied
@@ -762,6 +766,58 @@ such a one is `held_by: followed_up`.
 attack.json's `feedback` then also counts the holes `hunted` and the
 `variants` taken in; each attacker's `feedback` says its own.
 
+## Rounds
+
+An item is attacked whole once. After that the attack goes by what changed:
+
+1. **The fixes are proven first**, every one of the last run together. While
+   one does not hold, or the attacker gets past it, no attack is run.
+2. **Then only what no attack read is attacked**: the diff from where the
+   last attack ended, and, as leads, the code that calls it and that it
+   calls. The answer's `since` names the run it goes on from and the files.
+3. **When nothing changed, nobody is asked.** An attack that failed, was cut
+   short, or left exploits not run is still made again. `whole: true`
+   (`devflow attack <item> --whole`) attacks all of it again and counts as
+   any round.
+
+What this gives up: a narrow attack does not go back to look for holes in
+code already attacked, beyond running again every hole found there. A
+release's range is always attacked whole.
+
+What the gate promises, by `stages.attack.run`:
+
+- `per-item`: code no attack read never passes;
+- `sensitive`: what passes unread is only what would not have made the first
+  attack due. It is measured together, from the last attack, so small
+  changes add up.
+
+The attacks are followed by content, not by date: one from where the item
+began, then each from where a followed one ended. An attack given a `base` of
+its own counts only when it starts at one of those. A commit amended or
+rebased asks for what its content changed. With `sensitive`, what a merge
+brings from the default branch as it is there makes no attack due; a file the
+item had changed, or one the merge resolved by hand, does. A narrow attack
+counts only when its report matches the copy kept outside the checkout.
+
+A **round** is an attack that ends with a hole open at `block_on`, or a proof
+whose fix does not hold or is got past. After `stages.attack.rounds` in a row
+(3 unless said, 1 to 10) the item stops: the gate holds it, `next` says it is
+blocked, and no attacker is asked, for a proof either. A clean attack ends
+the row. Reports kept before rounds were counted count none.
+
+Then the person decides. devflow asks them through the client when the attack
+is called, or they run `devflow attack <item> --continue` on a terminal: both
+show what is open, and a yes grants as many rounds again. It accepts no hole:
+each still holds the item until its fix is proven. The yes is kept outside
+the checkout (`consent.json`), and raising `rounds` in the item's own change
+is held as any change that loosens its review.
+
+The agent is told to stop and call the person, never the command. That is no
+barrier by itself: the terminal's yes is the one described in "Only the
+person consents", with the same limit. An agent with an unrestricted shell
+can drive the command through a pseudo-terminal, or edit `consent.json` or
+the kept copies, and devflow cannot tell. Keep its shell sandboxed.
+
 ## A fix attacked again
 
 A proof shows a hole red at its base and green at HEAD, but a fix that
@@ -871,7 +927,7 @@ again is listed there too, with no steps and the run they were of
 
 | Status | Means | Effect |
 |---|---|---|
-| `confirmed` | the exploit test failed as the hypothesis said, in the sandbox or in the session's recorded run | holds the item when its severity is in `block_on`, until proven; its test must then stay green |
+| `confirmed` | the exploit test failed as the hypothesis said, in the sandbox or in the session's recorded run | holds the item when its severity is in `block_on`, until proven; its test must then stay green. Below `block_on` it is pending: listed, and holds nothing |
 | `confirmed`, `outside_diff: true` | a variant of a confirmed hole, found outside the diff, its exploit red as it said | holds nothing: reported under its hole and followed up apart |
 | `refuted` | the exploit ran and the hole is not there, or the attacker found the control that stops it | holds nothing; not tried again while no code in its path changed (`refuted_before`) |
 | `confirmed`, `bypass_of` | a way past a proven fix, its exploit red at HEAD as it said | holds the item as any sandbox-confirmed hole at its severity, never below its hole's, until its own fix is proven |
@@ -945,8 +1001,8 @@ its description starting `unconfirmed:`, is followed up as well.
 The attack runs on a large model and reads more than a reviewer. On one
 measured change of about 700 lines, one attack took 6 to 8 minutes and read
 0.7 to 0.9 million tokens ([measurements](measurements/2026-11-presets.md)).
-`per-item` spends that after every change, so `sensitive` or `release` is
-the usual choice.
+`per-item` spends part of that on every change after the first attack, so
+`sensitive` or `release` is the usual choice.
 
 devflow measures an attack by its time, its tokens and what it found, never
 by dollars: what a CLI prints of a turn's cost is never read, and no agent

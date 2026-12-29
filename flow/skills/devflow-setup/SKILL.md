@@ -210,7 +210,8 @@ one with no `run`, and what `devflow setup` writes; `per-item`; `release`),
 `model`, `test` (the command that runs one exploit test), `sandbox` and
 `image`, `regression`, `attackers` (each an `agent`, a `model` and a `lens`:
 `access`, `injection`, `model`, `supply` or `logic`, where its turn starts)
-and `concurrency`, `feedback` and `bypass` (`on` unless `off`: each attacker's
+and `concurrency`, `rounds` (how many attacks in a row may leave a hole open
+before the person decides, 3 unless said), `feedback` and `bypass` (`on` unless `off`: each attacker's
 second turn on what the sandbox showed, and one more turn to get past a
 proven fix). `budget` is no longer read: devflow measures an attack by time,
 tokens and outcome, and its turn is held by its timeout alone; one an older

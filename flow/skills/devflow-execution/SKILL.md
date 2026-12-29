@@ -80,7 +80,12 @@ exploit test, already seen red: that test is the regression test. Keep it at
 its path, fix the hole until it turns green, and pass it to
 {{tool:evidence}} in `red` with what it shows now. One the sandbox confirmed
 at `block_on` is closed by its proof once the fix is committed
-(`devflow-attack`, step 3), not by attacking again.
+(`devflow-attack`, step 3), not by attacking all of it again.
+
+**Fix every hole of the round before you commit and go back**: each fix handed
+in alone costs a round, and after a few the person has to decide. Leave the
+holes below `block_on` as pending. While fixing, run the exploit and the tests
+of what you changed; the whole suite runs once, when nothing is left to fix.
 
 Done when each criterion's test was seen red, with its failing line kept, and
 is now green, and the verify command passes.

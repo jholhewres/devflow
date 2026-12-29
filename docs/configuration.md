@@ -98,6 +98,17 @@ devflow config set stages.attack.feedback off   # no second turn, no hunt for va
 devflow config set stages.attack.bypass off     # a proven fix is not attacked again
 ```
 
+After its first attack an item is attacked by its changes: the fixes are
+proven, then only what changed is attacked. When three attacks in a row leave
+a hole open at `block_on`, the item stops until the person decides
+([security](security.md#rounds)):
+
+```sh
+devflow config set stages.attack.rounds 5      # 1 to 10; 3 unless said
+devflow attack <item> --continue               # on a terminal: let it go on
+devflow attack <item> --whole                  # attack all of its change again
+```
+
 A red exploit confirms only when its control, a test in the same file on the
 same path with a benign input, passes beside it (`stages.attack.control:
 required`, the default since 0.9.0). Switching it off confirms on red alone,

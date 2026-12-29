@@ -42,8 +42,12 @@ execution stage: it runs every configured check and [[keeps the reports in the r
 { [["item": "<item]] id>", "criteria": [{ "criterion": "<checkbox text>", "tests": ["<test id>"] }] }
 ```
 
-An exploit test the review or the attack confirmed is wanted green in this
-run too: pass it in `red`, with what it shows now, or among a criterion's
+This is the one time the whole suite is needed: after the last change, with no
+hole left to prove and no attack due. An answer with `early` says it ran too
+soon.
+
+An exploit test the review or the attack confirmed at `block_on` is wanted
+green in this run too: pass it in `red`, with what it shows now, or among a criterion's
 tests. Left out, the gate fails on it.
 
 Read the whole answer: each check, its counts, its exit. When [[devflow#2::devflow]] does not
@@ -64,7 +68,7 @@ the cleanup:
 | checks green | `<check>`: <n> passed, 0 failed | yes |
 | review clear | findings verdict `approve`, nothing in `block_on` | <review time> |
 | no debug left | `grep -rn "\[DEBUG-"` finds nothing | yes |
-| attack, where due | it ran on the [[item]] (after the last change with `per-item`); each exploit test it confirmed green; each sandbox-confirmed hypothesis at `block_on` proven | <attack run, proof time> |
+| attack, where due | its attacks read the change as it stands (with `sensitive`, all but what is not due one); each exploit test it confirmed at `block_on` green; each sandbox-confirmed hypothesis at `block_on` proven | <attack run, proof time> |
 
 What counts:
 
@@ -102,11 +106,13 @@ and answers `result` (`passed` or `failed`) with what is `missing`. When [[devfl
 does not offer the tool, post that comment yourself with {{tool:comment}}.
 
 The gate passes when n equals m, every check is green and no finding is in
-`review.block_on`; where the attack is due, also when it ran on the [[item]]
-(after the last change with `per-item`) and did not fail, each exploit test
-the review or the attack confirmed is green in the newest run, and each
+`review.block_on`; where the attack is due, also when its attacks read the
+change as it stands and did not fail, each exploit test the review or the
+attack confirmed at `block_on` is green in the newest run, and each
 hypothesis the sandbox confirmed at `block_on` is proven after the last
-change. When it fails, reply with what is missing and which stage fixes it
+change. What is open below `block_on` comes under `pending` and holds nothing.
+When it says the rounds are over, only the person decides: tell them what is
+open and end the turn. When it fails, reply with what is missing and which stage fixes it
 (execution, review or the attack, `devflow-attack`), and end the turn: no handoff as finished, no
 [[{{tool:finish}}, which devflow]] refuses anyway while the gate fails. Where
 [[devflow's]] hooks are on, a turn that ends with the gate failing is sent back
@@ -130,7 +136,7 @@ Call [[handoff call::{{tool:handoff}} with the item and a `note` of four lines:]
 ```
 
 **What security left open** goes under Left, read from the newest attack
-report's `attack-report.json`: each hole `carried` to the next run, each
+report's `attack-report.json`: each `pending` hole, each hole `carried` to the next run, each
 hypothesis not run (`not_run`, or still `tried` with no sandbox run that
 settled it), each one not reproduced (`refutation: run`), each variant
 confirmed outside the diff (`outside_diff`), and each confirmed hole and

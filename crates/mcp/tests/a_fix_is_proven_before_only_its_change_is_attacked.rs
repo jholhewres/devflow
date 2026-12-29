@@ -43,6 +43,12 @@ fn two_holes_fixed_together_take_one_more_attack_of_that_change_only() {
         "{half}"
     );
     assert_eq!(it.turns("attack"), 1);
+    // The whole suite between rounds is said to be early, never refused.
+    let early = it.at.evidence();
+    assert!(
+        early["early"].as_str().unwrap().contains("holes to prove"),
+        "{early}"
+    );
     assert_eq!(it.gate()["result"], "failed");
 
     it.commit(&[(TOKEN, "expires\n")]);
@@ -57,6 +63,7 @@ fn two_holes_fixed_together_take_one_more_attack_of_that_change_only() {
         "{prompt}"
     );
     assert!(!prompt.contains("a label nobody attacks twice"), "{prompt}");
+    assert!(it.at.evidence()["early"].is_null());
     let passed = it.gate();
     assert_eq!(passed["result"], "passed", "{passed}");
 
