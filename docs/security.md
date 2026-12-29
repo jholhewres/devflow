@@ -24,7 +24,6 @@ confirmed) as follow-ups, never as fixed.
 This page describes the security reviewer and the attack as they work in
 0.13, limits included.
 
-
 **On Windows the attack does not run.** There is no sandbox for it there yet,
 and devflow runs no exploit without one: the `attack` tool and command refuse,
 `doctor` and `status` say so, and the gate holds what the attack is due on.

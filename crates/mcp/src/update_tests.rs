@@ -332,6 +332,26 @@ fn a_refused_update_never_reaches_the_network() {
     );
 }
 
+/// A release for Windows alone is a pre-release, which GitHub's
+/// `releases/latest` never names: every other system stays where it is, and
+/// the Windows one waits for a release later than its own.
+#[test]
+fn a_windows_only_release_moves_no_other_system() {
+    let workflow = include_str!("../../../.github/workflows/release.yml");
+    assert!(workflow.contains("prerelease: ${{ contains(github.ref_name, '-') }}"));
+    let dir = tempfile::tempdir().unwrap();
+    for (version, os) in [
+        ("0.14.1", "linux"),
+        ("0.14.1", "macos"),
+        ("0.15.0-windows", "windows"),
+    ] {
+        let mut here = installed(dir.path(), version);
+        here.os = os;
+        let found = check(&release("0.14.1"), &here, true).unwrap();
+        assert_eq!(found.refused, Some(Refused::Current), "{version} on {os}");
+    }
+}
+
 #[test]
 fn the_persons_own_update_is_not_held_by_the_switch() {
     let dir = tempfile::tempdir().unwrap();

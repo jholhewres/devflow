@@ -96,6 +96,15 @@ jobs:
       - name: The tests that did not run, and why
         run: cargo xtask sandbox-check
 
+      - name: Windows PowerShell installs, replaces and removes it
+        shell: powershell
+        run: |
+          cargo build --locked -p devflow-mcp
+          ./.github/install-test.ps1 -Exe target/debug/devflow.exe
+
+      - name: The binary works end to end
+        run: python .github/smoke.py target/debug/devflow.exe "$(cat VERSION)"
+
   manifests:
     runs-on: ubuntu-24.04
     steps:
