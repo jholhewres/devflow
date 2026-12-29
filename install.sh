@@ -60,6 +60,14 @@ latest_version() {
   esac
 }
 
+# The newest release with an archive for $1: macOS joins a release after the
+# others, and until then the one before is what a Mac installs.
+newest_for() {
+  fetch "https://api.github.com/repos/$REPO/releases?per_page=20" |
+    grep -o "/releases/download/v[0-9][0-9.]*/devflow_[0-9.]*_$1\.tar\.gz" |
+    head -n 1 | sed 's|.*/download/v||; s|/.*||'
+}
+
 sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "$1" | awk '{ print $1 }'
@@ -132,10 +140,19 @@ obtain() {
   if [ -z "$version" ]; then
     version=$(latest_version) || fail "could not tell the latest release; pass --version"
   fi
-  archive="devflow_${version}_$(platform).tar.gz"
+  machine=$(platform) || exit 1
+  archive="devflow_${version}_$machine.tar.gz"
   base="https://github.com/$REPO/releases/download/v$version"
   say "downloading $archive"
-  fetch "$base/$archive" -o "$into/$archive" || fail "no $archive in release v$version"
+  if [ -z "$pinned" ] && ! fetch "$base/$archive" -o "$into/$archive"; then
+    before=$(newest_for "$machine")
+    [ -n "$before" ] || fail "no $archive in release v$version"
+    say "v$version has no build for $machine yet: taking v$before"
+    version=$before
+    archive="devflow_${version}_$machine.tar.gz"
+    base="https://github.com/$REPO/releases/download/v$version"
+  fi
+  [ -f "$into/$archive" ] || fetch "$base/$archive" -o "$into/$archive" || fail "no $archive in release v$version"
   fetch "$base/checksums.txt" -o "$into/checksums.txt" || fail "release v$version has no checksums.txt"
   verify_signature "$into" "$base"
   want=$(awk -v name="$archive" '$2 == name || $2 == "*" name { print $1 }' "$into/checksums.txt")
