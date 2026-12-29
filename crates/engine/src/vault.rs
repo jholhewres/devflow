@@ -3,6 +3,7 @@
 //! of code already merged is never left in the repository. `devflow attack
 //! promote` copies one in, at its path, when the person wants it there.
 
+use crate::paths::Real;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -26,9 +27,7 @@ pub fn outside(folder: &Path, checkout: &Path) -> Result<PathBuf, String> {
 
 /// [`outside`], the folder told as `what` when it is refused.
 pub(crate) fn outside_as(folder: &Path, checkout: &Path, what: &str) -> Result<PathBuf, String> {
-    let tree = checkout
-        .canonicalize()
-        .unwrap_or_else(|_| checkout.to_path_buf());
+    let tree = checkout.real().unwrap_or_else(|_| checkout.to_path_buf());
     let inside = |real: &Path| {
         Err(format!(
             "{what} {} is inside the checkout: an exploit is never kept in the repository; set XDG_CACHE_HOME outside it",
@@ -46,7 +45,7 @@ pub(crate) fn outside_as(folder: &Path, checkout: &Path, what: &str) -> Result<P
         rest.push(name);
         existing = parent;
     }
-    if let Ok(real) = existing.canonicalize() {
+    if let Ok(real) = existing.real() {
         let would = rest.iter().rev().fold(real, |at, name| at.join(name));
         if would.starts_with(&tree) {
             return inside(&would);
@@ -54,7 +53,7 @@ pub(crate) fn outside_as(folder: &Path, checkout: &Path, what: &str) -> Result<P
     }
     std::fs::create_dir_all(folder).map_err(|err| format!("{}: {err}", folder.display()))?;
     let real = folder
-        .canonicalize()
+        .real()
         .map_err(|err| format!("{}: {err}", folder.display()))?;
     if real.starts_with(&tree) {
         return inside(&real);

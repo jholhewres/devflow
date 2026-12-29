@@ -2,7 +2,6 @@ use std::fs;
 use std::path::PathBuf;
 
 use super::*;
-#[cfg(unix)]
 use crate::ready::tests::written_apart;
 
 fn machine(home: &Path) -> Machine {
@@ -13,6 +12,7 @@ fn machine(home: &Path) -> Machine {
         codex: home.join(".codex"),
         project: None,
         mac: false,
+        app_data: None,
         has: Box::new(|_| false),
         ask: Box::new(|_| None),
     }
@@ -325,7 +325,6 @@ fn an_attack_with_no_sandbox_here_is_said_to_run_its_exploits_in_the_session() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn a_php_project_left_on_php_8_is_told_its_image_has_no_mbstring() {
     let bin = tempfile::tempdir().unwrap();
@@ -616,7 +615,6 @@ fn switched_on(dir: &Path, root: &Path) -> Consent {
 }
 
 /// A stand-in for docker in a folder for `PATH`, whose run is `script`.
-#[cfg(unix)]
 fn docker(dir: &Path, script: &str) -> std::ffi::OsString {
     let bin = dir.join("bin");
     fs::create_dir_all(&bin).unwrap();
@@ -626,7 +624,6 @@ fn docker(dir: &Path, script: &str) -> std::ffi::OsString {
 }
 
 /// A stand-in that answers as `go test -v` does of the two canaries.
-#[cfg(unix)]
 const AS_GO: &str = "case \"$DEVFLOW_EXPLOIT_TEST\" in\n\
     *Fails) echo '    devflow_canary_test.go:11: devflow canary: 1 + 1 is 2, not 3'; echo \"--- FAIL: $DEVFLOW_EXPLOIT_TEST (0.00s)\"; echo FAIL; exit 1 ;;\n\
     *) echo \"--- PASS: $DEVFLOW_EXPLOIT_TEST (0.00s)\"; echo \"ok  example.test/app 0.01s\"; exit 0 ;;\n\
@@ -634,7 +631,6 @@ const AS_GO: &str = "case \"$DEVFLOW_EXPLOIT_TEST\" in\n\
 
 /// The attack's stage as `devflow setup` writes it for a Go project where
 /// docker is the sandbox.
-#[cfg(unix)]
 const GO_IN_DOCKER: &str = "    test: go test -v -run \"$DEVFLOW_EXPLOIT_TEST\" \"./$(dirname \"$DEVFLOW_EXPLOIT\")\"\n    sandbox: docker\n    image: golang:1\n";
 
 fn limits() -> devflow_engine::sandbox::Limits {
@@ -648,7 +644,6 @@ fn limits() -> devflow_engine::sandbox::Limits {
 /// attack is ready: the sandbox and the command it used, the red canary
 /// red naming its test, the green one green. Nothing is to fix, and the
 /// checkout is as it was.
-#[cfg(unix)]
 #[test]
 fn doctor_attack_says_the_attack_is_ready_when_both_canaries_come_back_as_they_should() {
     let (dir, root) = attacked(GO_IN_DOCKER);
@@ -690,7 +685,6 @@ fn doctor_attack_says_the_attack_is_ready_when_both_canaries_come_back_as_they_s
 /// With a command whose build or environment fails, it is to fix: each
 /// canary's line says the line that stopped it and the field to change,
 /// and nothing says the attack is ready.
-#[cfg(unix)]
 #[test]
 fn doctor_attack_says_the_line_that_stopped_a_canary_and_the_field_to_change() {
     // The stand-in's run, the line it stopped on, the field and its command.
@@ -811,7 +805,6 @@ fn doctor_attack_with_no_sandbox_says_the_session_would_run_the_exploits() {
 /// Where there is no canary to run, it says why and how to have one, and
 /// nothing is to fix: no devflow.yaml, the attack stage off, no exploit
 /// test command, a command of a runner the canary has no test for.
-#[cfg(unix)]
 #[test]
 fn doctor_attack_says_why_no_canary_ran_and_does_not_fail() {
     let none = tempfile::tempdir().unwrap();
@@ -873,7 +866,6 @@ fn doctor_attack_says_why_no_canary_ran_and_does_not_fail() {
 /// The plain doctor names `devflow doctor --attack`: with no exploit test
 /// command, after the setup that sets one; with one and a sandbox, as what
 /// proves both.
-#[cfg(unix)]
 #[test]
 fn the_doctor_points_at_the_canary_that_proves_the_attacks_sandbox() {
     let home = tempfile::tempdir().unwrap();
@@ -935,7 +927,6 @@ fn the_doctor_points_at_the_canary_that_proves_the_attacks_sandbox() {
 /// Abuse case: a devflow.yaml the person did not switch on here names a
 /// command and an image all the same. Nothing of it runs: the doctor says
 /// devflow is not on, and how the person switches it on.
-#[cfg(unix)]
 #[test]
 fn doctor_attack_runs_nothing_of_a_project_the_person_did_not_switch_on() {
     let (dir, root) = attacked(GO_IN_DOCKER);
@@ -977,7 +968,6 @@ fn doctor_attack_runs_nothing_of_a_project_the_person_did_not_switch_on() {
 /// Abuse case: a `docker:` line the code under test prints itself, with
 /// escape sequences, cannot rewrite what doctor prints: every finding of
 /// the canary is plain text, and none says the attack is ready.
-#[cfg(unix)]
 #[test]
 fn a_docker_line_the_test_prints_cannot_rewrite_what_doctor_says() {
     let (dir, root) = attacked(GO_IN_DOCKER);
@@ -1001,7 +991,6 @@ fn a_docker_line_the_test_prints_cannot_rewrite_what_doctor_says() {
 
 /// Codex's sandbox that cannot open is said, with its own words in plain
 /// text; one that opens, or a Codex that knows no such command, is not.
-#[cfg(unix)]
 #[test]
 fn codexs_sandbox_that_cannot_open_is_said_before_a_turn_is_spent() {
     let dir = tempfile::tempdir().unwrap();

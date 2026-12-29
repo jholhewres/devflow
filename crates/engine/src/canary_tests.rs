@@ -3,7 +3,6 @@ use std::process::Command;
 use std::time::Duration;
 
 use super::*;
-#[cfg(unix)]
 use crate::agents::tests::written_apart;
 use crate::sandbox::{Kind, Limits, Outcome, Ran, Sandbox};
 
@@ -472,7 +471,6 @@ fn repo(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf, String) {
 /// A stand-in for docker at `at`: it wants the canary in the worktree it is
 /// given (`-w`), writes that worktree's path to `at`.log, and answers as a
 /// runner would, red for the canary that fails and green for the other.
-#[cfg(unix)]
 fn stand_in(at: &Path) -> Sandbox {
     stand_in_saying(
         at,
@@ -481,7 +479,6 @@ fn stand_in(at: &Path) -> Sandbox {
 }
 
 /// [`stand_in`], printing `failed` above the red canary's FAIL line.
-#[cfg(unix)]
 fn stand_in_saying(at: &Path, failed: &str) -> Sandbox {
     let script = format!(
         "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = -w ] && tree=$2; shift; done\n\
@@ -532,7 +529,6 @@ fn short() -> Limits {
 /// Abuse case: the canary is written in a throwaway worktree of HEAD and
 /// run there. The checkout has no new or changed file afterwards, and the
 /// worktree is gone.
-#[cfg(unix)]
 #[test]
 fn the_canary_lives_only_in_a_throwaway_worktree() {
     let (dir, root, head) = repo(&[
@@ -587,7 +583,6 @@ fn the_canary_lives_only_in_a_throwaway_worktree() {
 /// exploit is to its `fails_with`: a command whose runner never shows the
 /// assertion's message (a reporter that prints only names) would leave
 /// every exploit "not as said", and the canary says so before an attack.
-#[cfg(unix)]
 #[test]
 fn a_red_canary_that_fails_without_its_words_is_not_ready() {
     let (dir, root, head) = repo(&[
@@ -616,7 +611,6 @@ fn a_red_canary_that_fails_without_its_words_is_not_ready() {
 /// Abuse case: a commit that holds a link where the canary goes, leading
 /// out of the worktree, gets no canary: it is refused and nothing is
 /// written where the link leads.
-#[cfg(unix)]
 #[test]
 fn a_canary_path_that_leads_out_of_the_worktree_is_refused() {
     let cases = [
@@ -635,7 +629,7 @@ fn a_canary_path_that_leads_out_of_the_worktree_is_refused() {
         ]);
         let outside = dir.path().canonicalize().expect("real").join("outside");
         std::fs::create_dir_all(&outside).expect("outside");
-        std::os::unix::fs::symlink(&outside, root.join(link)).expect("link");
+        crate::agents::tests::linked(&outside, root.join(link)).expect("link");
         crate::git::fixture::commit(&root, "a link out");
         let head = git(&root, &["rev-parse", "HEAD"]).trim().to_owned();
         let sandbox = stand_in(&dir.path().join("docker"));
@@ -665,7 +659,6 @@ fn a_canary_path_that_leads_out_of_the_worktree_is_refused() {
 /// first package of a Rust workspace, in the Go module, beside a
 /// JavaScript project's own tests and named as they are. What the project
 /// installs or builds is not searched, and no link is followed.
-#[cfg(unix)]
 #[test]
 fn the_canary_goes_beside_the_projects_own_tests() {
     let place = |files: &[(&str, &str)], runner: Runner| {
@@ -732,7 +725,7 @@ fn the_canary_goes_beside_the_projects_own_tests() {
     // A folder that is a link is not the project's own.
     let linked = project(&[("package.json", "{}")]);
     let outside = project(&[("app.test.js", "")]);
-    std::os::unix::fs::symlink(outside.path(), linked.path().join("src")).expect("link");
+    crate::agents::tests::linked(outside.path(), linked.path().join("src")).expect("link");
     assert_eq!(place_in(linked.path(), Runner::Jest), Place::usual());
 }
 
@@ -862,7 +855,6 @@ fn the_pytest_canary_fails_and_passes_as_pytest_says() {
 /// the canary of a Go project comes back ready from the real sandbox, and
 /// one whose command does not build says the line that stopped it; the
 /// checkout is as it was.
-#[cfg(unix)]
 #[test]
 fn the_canary_proves_a_real_sandbox() {
     let Some(sandbox) = crate::sandbox::for_test() else {

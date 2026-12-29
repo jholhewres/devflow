@@ -11,7 +11,6 @@ use serde_json::{json, Value};
 
 /// A devflow that says its version, and for an attack keeps `report` in a
 /// vault beside the case and answers where, as `attack --range` does.
-#[cfg(unix)]
 fn stand_in(dir: &Path, report: &Value) -> std::path::PathBuf {
     std::fs::write(dir.join("report.json"), report.to_string()).unwrap();
     let script = dir.join("devflow");
@@ -25,7 +24,6 @@ fn stand_in(dir: &Path, report: &Value) -> std::path::PathBuf {
 /// A script written by a child process: a file this process held open for
 /// writing is inherited by whatever another test forks meanwhile, and
 /// running it then fails with "text file busy".
-#[cfg(unix)]
 fn written_apart(path: &Path, text: &str) {
     let done = Command::new("sh")
         .args([
@@ -51,7 +49,6 @@ fn bench(args: &[&str]) -> Output {
         .unwrap()
 }
 
-#[cfg(unix)]
 #[test]
 fn the_attack_bench_scores_what_a_devflow_binary_reports() {
     let dir = tempfile::tempdir().unwrap();

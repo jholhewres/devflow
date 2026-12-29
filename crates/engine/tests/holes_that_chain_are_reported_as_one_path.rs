@@ -3,8 +3,6 @@
 //! them, is listed in the reports with each step's id, file and class, and
 //! is confirmed only by its own exploit's run.
 
-#![cfg(unix)]
-
 mod common;
 
 use devflow_engine::config::{self, Config};

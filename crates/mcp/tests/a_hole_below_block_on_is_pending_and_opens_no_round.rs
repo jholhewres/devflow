@@ -1,6 +1,5 @@
 //! A hole below `block_on` is kept as pending in the gate, the item and the
 //! report: it holds nothing, counts no round and asks for no other attack.
-#![cfg(unix)]
 
 mod common;
 

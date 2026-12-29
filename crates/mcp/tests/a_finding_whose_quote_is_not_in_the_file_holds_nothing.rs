@@ -9,7 +9,6 @@ use serde_json::json;
 
 const CODE: &str = "fn rename(title: &str) -> String {\n    let kept = title.to_owned();\n    kept\n}\n\nfn trim(title: &str) -> &str {\n    title.trim()\n}\n";
 
-#[cfg(unix)]
 #[test]
 fn a_quote_the_file_does_not_have_holds_nothing() {
     let mut project = started(&[(
@@ -37,7 +36,6 @@ fn a_quote_the_file_does_not_have_holds_nothing() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn the_same_finding_quoting_what_is_there_holds_the_item() {
     let mut project = started(&[(

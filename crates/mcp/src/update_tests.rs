@@ -206,6 +206,9 @@ fn a_later_version_is_newer_and_a_release_beats_its_pre_releases() {
     assert!(!newer("0.4.0", "0.4.0"));
     assert!(!newer("0.3.9", "0.4.0"));
     assert!(!newer("1.0.0-rc.1", "1.0.0"));
+    // The first Windows release: it goes on to the 0.15.0 of every system.
+    assert!(newer("0.15.0", "0.15.0-windows"));
+    assert!(!newer("0.14.1", "0.15.0-windows"));
 }
 
 #[test]
@@ -218,7 +221,12 @@ fn the_archive_is_named_as_the_release_workflow_names_it() {
         archive("0.4.0", "macos", "aarch64").as_deref(),
         Some("devflow_0.4.0_darwin_arm64.tar.gz")
     );
-    assert_eq!(archive("0.4.0", "windows", "x86_64"), None);
+    assert_eq!(
+        archive("0.15.0-windows", "windows", "x86_64").as_deref(),
+        Some("devflow_0.15.0-windows_windows_amd64.zip")
+    );
+    assert_eq!(archive("0.15.0", "windows", "aarch64"), None);
+    assert_eq!(archive("0.4.0", "freebsd", "x86_64"), None);
 }
 
 #[test]
@@ -307,7 +315,7 @@ fn a_refused_update_never_reaches_the_network() {
         Some(Refused::Checkout)
     );
     here.released = true;
-    here.os = "windows";
+    here.os = "freebsd";
     assert_eq!(
         check(&nowhere(), &here, false).unwrap().refused,
         Some(Refused::Unsupported)
@@ -524,6 +532,7 @@ fn a_lock_whose_holder_is_gone_or_dated_ahead_is_taken_over_at_once() {
     assert_eq!(Lock::take(&young).err(), Some(Untaken::Busy));
 }
 
+/// Not on Windows: a folder there takes no mode that refuses a new file.
 #[cfg(unix)]
 #[test]
 fn a_lock_that_cannot_be_made_says_why_never_that_another_update_runs() {
@@ -586,6 +595,7 @@ fn claude(listings: Vec<&'static str>) -> (Machine, Rc<RefCell<Vec<String>>>) {
         codex: PathBuf::new(),
         project: None,
         mac: false,
+        app_data: None,
         has: Box::new(|program| program == "claude"),
         ask: Box::new(move |argv| {
             let line = argv.join(" ");
@@ -767,6 +777,7 @@ fn a_plugin_that_did_not_update_is_asked_about_again() {
         codex: PathBuf::new(),
         project: None,
         mac: false,
+        app_data: None,
         has: Box::new(|program| program == "claude"),
         ask: Box::new(move |argv| {
             *seen.borrow_mut() += 1;

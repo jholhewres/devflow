@@ -62,10 +62,26 @@ fn echo(on: bool) -> bool {
             .status()
             .is_ok_and(|status| status.success())
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        let _ = on;
-        false
+        use windows_sys::Win32::System::Console::{
+            GetConsoleMode, GetStdHandle, SetConsoleMode, ENABLE_ECHO_INPUT, STD_INPUT_HANDLE,
+        };
+        // SAFETY: this process's own console input; the mode's place is a
+        // local. With no console the first call fails and nothing is set.
+        unsafe {
+            let input = GetStdHandle(STD_INPUT_HANDLE);
+            let mut mode = 0;
+            if GetConsoleMode(input, &mut mode) == 0 {
+                return false;
+            }
+            let mode = if on {
+                mode | ENABLE_ECHO_INPUT
+            } else {
+                mode & !ENABLE_ECHO_INPUT
+            };
+            SetConsoleMode(input, mode) != 0
+        }
     }
 }
 

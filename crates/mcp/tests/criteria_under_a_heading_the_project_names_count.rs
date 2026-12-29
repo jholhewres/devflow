@@ -22,7 +22,6 @@ fn git(repo: &Path, args: &[&str]) {
     assert!(ok, "git {args:?}");
 }
 
-#[cfg(unix)]
 #[test]
 fn criteria_under_a_heading_the_project_names_count() {
     let repo = tempfile::tempdir().unwrap();

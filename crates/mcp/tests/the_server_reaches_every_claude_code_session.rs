@@ -13,7 +13,6 @@ use common::Mcp;
 use serde_json::{json, Value};
 
 /// A fake `claude` in `bin` that only writes down how it was run.
-#[cfg(unix)]
 fn fake_claude(bin: &Path) -> PathBuf {
     std::fs::create_dir_all(bin).unwrap();
     let log = bin.join("claude.log");
@@ -35,7 +34,6 @@ fn hello(asks: bool) -> Value {
         "clientInfo": { "name": "claude-code", "title": "Claude Code", "version": "2.1.329" } })
 }
 
-#[cfg(unix)]
 #[test]
 fn a_yes_puts_devflows_server_in_claude_codes_user_config_once() {
     let repo = tempfile::tempdir().unwrap();
@@ -84,7 +82,6 @@ fn a_yes_puts_devflows_server_in_claude_codes_user_config_once() {
     assert!(status.get("claude_code").is_none(), "{status}");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_tools_arguments_never_put_it_there() {
     let repo = tempfile::tempdir().unwrap();

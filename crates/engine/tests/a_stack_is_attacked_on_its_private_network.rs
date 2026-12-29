@@ -182,7 +182,6 @@ fn git(root: &std::path::Path, args: &[&str]) -> String {
 /// A hypothesis that wants a target runs against the stack: its exploit,
 /// attached to the stack's network, reaches the service and comes back
 /// confirmed.
-#[cfg(unix)]
 #[test]
 fn an_exploit_that_wants_a_target_runs_against_the_stack() {
     use std::time::{Duration, SystemTime};

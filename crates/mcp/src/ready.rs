@@ -340,7 +340,8 @@ pub fn wanted(
     };
     let attack = &config.stages.attack;
     let exploit = detect::exploit_test_at(root, &detected);
-    let docker = devflow_engine::env::found_on(path, OsStr::new("docker")).is_some();
+    let docker = sandbox::attacks_here().is_ok()
+        && devflow_engine::env::found_on(path, OsStr::new("docker")).is_some();
     let suggested = exploit.as_ref().map(|found| found.image.clone());
     let here = match sandbox::found(SandboxChoice::Auto, suggested.as_deref(), path) {
         Ok(found) => found.kind.word(),
@@ -526,7 +527,7 @@ fn minutes(span: std::time::Duration) -> String {
     }
 }
 
-fn capitalized(text: &str) -> String {
+pub(crate) fn capitalized(text: &str) -> String {
     let mut chars = text.chars();
     match chars.next() {
         Some(first) => first.to_uppercase().chain(chars).collect(),

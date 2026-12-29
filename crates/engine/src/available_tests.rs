@@ -49,14 +49,10 @@ fn a_make_lint_whose_first_command_is_missing_is_unavailable_and_not_recommended
 fn a_program_in_the_projects_own_vendor_bin_is_found() {
     let dir = project(&[
         ("Makefile", "lint:\n\tphpstan analyse\n"),
-        ("vendor/bin/phpstan", "#!/bin/sh\n"),
+        ("vendor/bin/.keep", ""),
     ]);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let script = dir.path().join("vendor/bin/phpstan");
-        std::fs::set_permissions(script, std::fs::Permissions::from_mode(0o755)).expect("mode");
-    }
+    let script = dir.path().join("vendor/bin/phpstan");
+    crate::agents::tests::written_apart(&script, "#!/bin/sh\n");
     let found = detected(dir.path(), here());
     assert_eq!(found.lint[0].unavailable, None);
 }

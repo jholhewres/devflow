@@ -3,7 +3,6 @@
 //! name its test among them). A hole once shown is shown again whether or
 //! not the attacker finds it this time, and the attacker is told what was
 //! settled so it covers the rest.
-#![cfg(unix)]
 
 mod common;
 

@@ -98,7 +98,6 @@ fn a_ledger_past_its_ceiling_still_counts_its_newest_runs() {
     assert_eq!(runs[0]["metrics"]["tokens"]["output"], 9);
 }
 
-#[cfg(unix)]
 #[test]
 fn the_ledger_is_never_reached_through_a_link_out_of_its_home() {
     let dir = tempfile::tempdir().expect("dir");
@@ -106,7 +105,7 @@ fn the_ledger_is_never_reached_through_a_link_out_of_its_home() {
     std::fs::create_dir_all(&home).expect("home");
     let outside = dir.path().join("outside.jsonl");
     std::fs::write(&outside, "").expect("outside");
-    std::os::unix::fs::symlink(&outside, home.join(LEDGER)).expect("link");
+    crate::agents::tests::linked(&outside, home.join(LEDGER)).expect("link");
     assert!(record(&home, "card_1", "20261119T100000Z", &report(1, &[])).is_err());
     assert_eq!(
         std::fs::read_to_string(&outside).expect("outside"),

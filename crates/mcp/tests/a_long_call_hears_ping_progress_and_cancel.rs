@@ -71,7 +71,6 @@ fn started(mcp: &mut Mcp, root: &Path, home: &Path, pid_at: &Path) -> String {
     item
 }
 
-#[cfg(unix)]
 #[test]
 fn a_long_call_answers_ping_says_its_progress_and_stops_when_cancelled() {
     let repo = tempfile::tempdir().unwrap();

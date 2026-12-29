@@ -8,7 +8,6 @@ mod common;
 use common::item::{started, yaml, ITEM};
 use serde_json::{json, Value};
 
-#[cfg(unix)]
 #[test]
 fn the_gate_holds_a_green_item_whose_change_loosens_the_review() {
     let mut project = started(&[(

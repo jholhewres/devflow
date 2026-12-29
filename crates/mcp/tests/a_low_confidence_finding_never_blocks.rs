@@ -6,7 +6,6 @@ mod common;
 use common::item::{finding_on, findings_of, started, yaml, ITEM};
 use serde_json::json;
 
-#[cfg(unix)]
 #[test]
 fn a_critical_the_reader_is_not_sure_of_holds_nothing() {
     let mut project = started(&[(

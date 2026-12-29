@@ -3,7 +3,6 @@
 //! moves a quote a few lines off to where it is, and a finding whose quote is
 //! not in the file, one said `low` in confidence and one that was there
 //! before the change hold nothing; the one left holds the verdict.
-#![cfg(unix)]
 
 mod common;
 

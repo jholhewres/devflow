@@ -4,7 +4,6 @@
 //! attack of the same surface runs again what this one left open. A path
 //! that leads out of the repository, through a link, into a hidden folder,
 //! or past the file ceiling is refused before any attacker is called.
-#![cfg(unix)]
 
 mod common;
 
@@ -112,6 +111,7 @@ impl Project {
             .args(args)
             .env("PATH", std::env::join_paths(paths).unwrap())
             .env("HOME", self.home.path())
+            .env("USERPROFILE", self.home.path())
             .env("XDG_CONFIG_HOME", self.home.path().join("config"))
             .env("XDG_CACHE_HOME", self.home.path().join("cache"))
             .env("DEVFLOW_NO_UPDATE", "1")
@@ -320,8 +320,8 @@ fn a_surface_path_out_of_the_repository_or_through_a_link_is_refused_before_anyt
     let root = &project.root;
     let outside = tempfile::tempdir().unwrap();
     std::fs::write(outside.path().join("secret.rs"), "fn leak() {}\n").unwrap();
-    std::os::unix::fs::symlink(outside.path(), root.join("out")).unwrap();
-    std::os::unix::fs::symlink(root.join("src/auth"), root.join("auth")).unwrap();
+    common::linked(outside.path(), root.join("out")).unwrap();
+    common::linked(root.join("src/auth"), root.join("auth")).unwrap();
     let mut mcp = project.mcp();
     for (surface, said) in [
         (json!(["out"]), "out of the repository"),

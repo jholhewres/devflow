@@ -81,6 +81,7 @@ fn devflow(root: &Path, home: &Path, args: &[&str]) -> String {
         .arg(root)
         .args(args)
         .env("HOME", home)
+        .env("USERPROFILE", home)
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env("XDG_STATE_HOME", home.join("state"))
         .env("XDG_CACHE_HOME", home.join("cache"))

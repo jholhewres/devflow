@@ -66,6 +66,36 @@ jobs:
 
       - run: make test
 
+  # The whole suite where paths, line ends and processes differ. No sandbox is
+  # there: each test that needs one says why it did not run.
+  windows:
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@48b64ba94bc1a6fe819fd9afc0799a7647efdc65 # 1.93.0
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: "1.23"
+          cache: false
+
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - run: cargo test --workspace --locked --no-fail-fast
+
+      - name: The tests that did not run, and why
+        run: cargo xtask sandbox-check
+
   manifests:
     runs-on: ubuntu-24.04
     steps:

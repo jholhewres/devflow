@@ -10,6 +10,7 @@ fn machine(home: &Path, said: Option<&'static str>) -> Machine {
         codex: home.join(".codex"),
         project: None,
         mac: false,
+        app_data: None,
         has: Box::new(|_| true),
         ask: Box::new(move |_| said.map(str::to_owned)),
     }
@@ -499,7 +500,6 @@ fn an_end_marker_before_devflows_section_is_the_persons_text() {
     assert_eq!(block_drop(&new).unwrap(), "see <!-- /devflow --> above\n");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_config_behind_a_link_is_written_where_the_link_points() {
     let dir = tempfile::tempdir().unwrap();
@@ -507,7 +507,7 @@ fn a_config_behind_a_link_is_written_where_the_link_points() {
     fs::create_dir_all(real.parent().unwrap()).unwrap();
     fs::write(&real, "{}").unwrap();
     let link = dir.path().join("mcp.json");
-    std::os::unix::fs::symlink(&real, &link).unwrap();
+    crate::ready::tests::linked(&real, &link).unwrap();
     let step = Step::Put {
         file: link.clone(),
         under: "mcpServers",

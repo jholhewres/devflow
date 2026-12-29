@@ -109,21 +109,9 @@ fn runs(root: &Path, path: &OsStr, program: &str) -> bool {
         } else {
             root.join(program)
         };
-        return executable(&at);
+        return crate::env::runnable(&at).is_some();
     }
     crate::env::found_on(path, OsStr::new(program)).is_some()
-}
-
-#[cfg(unix)]
-fn executable(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    path.metadata()
-        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-}
-
-#[cfg(not(unix))]
-fn executable(path: &Path) -> bool {
-    path.is_file()
 }
 
 /// What `make -n target` prints, run from `root` with `path` and none of a

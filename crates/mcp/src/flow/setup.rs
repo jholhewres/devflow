@@ -154,10 +154,22 @@ pub fn status_of(project: &Project, server: &Server) -> Value {
                      in a terminal. No tool argument does it for them."
                 )
             });
-            [waiting, unattacked_note(&unattacked), unread_note(&unread)]
-                .into_iter()
-                .flatten()
-                .reduce(|one, other| format!("{one} {other}"))
+            let never = devflow_engine::sandbox::attacks_here()
+                .err()
+                .filter(|_| config.stages.attack.run != devflow_engine::config::AttackRun::Off)
+                .map(|why| {
+                    said["attack"]["runs_here"] = json!(false);
+                    format!("{}: it has not run here.", crate::ready::capitalized(&why))
+                });
+            [
+                waiting,
+                never,
+                unattacked_note(&unattacked),
+                unread_note(&unread),
+            ]
+            .into_iter()
+            .flatten()
+            .reduce(|one, other| format!("{one} {other}"))
         }
     };
     said["note"] = json!(note);

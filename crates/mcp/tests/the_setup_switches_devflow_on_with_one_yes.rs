@@ -84,7 +84,6 @@ fn applied(
     (said.clone(), questions)
 }
 
-#[cfg(unix)]
 #[test]
 fn one_apply_and_the_persons_yes_leave_devflow_on_with_no_terminal_command() {
     let (_repo, home, root) = new_project();
@@ -121,7 +120,6 @@ fn one_apply_and_the_persons_yes_leave_devflow_on_with_no_terminal_command() {
     assert!(yaml.contains("npx jest"), "{yaml}");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_client_that_cannot_ask_names_devflow_setup_as_the_one_command() {
     let (_repo, home, root) = new_project();
@@ -150,7 +148,6 @@ fn a_client_that_cannot_ask_names_devflow_setup_as_the_one_command() {
     assert!(!described.contains("config set enabled"), "{described}");
 }
 
-#[cfg(unix)]
 #[test]
 fn the_yes_is_kept_as_an_elicitation_with_what_it_was_asked_for() {
     let (_repo, home, root) = new_project();
@@ -207,7 +204,6 @@ fn still_off(mcp: &mut Mcp, root: &Path, home: &Path) {
     assert!(!consent.contains("enabled"), "{consent}");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_yes_in_the_tools_arguments_switches_nothing_on() {
     // A client that cannot ask: the arguments are all there is.
@@ -242,7 +238,6 @@ fn a_yes_in_the_tools_arguments_switches_nothing_on() {
     still_off(&mut mcp, &root, home.path());
 }
 
-#[cfg(unix)]
 #[test]
 fn a_reply_written_before_the_question_was_sent_switches_nothing_on() {
     let (_repo, home, root) = new_project();
@@ -278,7 +273,6 @@ fn a_reply_written_before_the_question_was_sent_switches_nothing_on() {
     still_off(&mut mcp, &root, home.path());
 }
 
-#[cfg(unix)]
 #[test]
 fn after_a_no_a_second_call_does_not_ask_again_and_writes_nothing() {
     let replies = [
@@ -321,7 +315,6 @@ fn after_a_no_a_second_call_does_not_ask_again_and_writes_nothing() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn the_persons_yes_leaves_no_command_even_when_the_arguments_asked_for_the_switch() {
     let (_repo, home, root) = new_project();
@@ -345,7 +338,6 @@ fn the_persons_yes_leaves_no_command_even_when_the_arguments_asked_for_the_switc
 /// A project that tests with `make test` and no runner devflow knows: the
 /// yes switches devflow on with no exploit test command to write, and the
 /// answer says so, with the command that sets it, as the terminal does.
-#[cfg(unix)]
 #[test]
 fn the_setup_says_the_exploit_test_command_it_could_not_find() {
     let (_repo, home, root) = new_project();

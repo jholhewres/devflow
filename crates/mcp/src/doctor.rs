@@ -3,7 +3,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
 use devflow_engine::folder::State;
@@ -62,7 +62,7 @@ pub fn findings(
     match register::on_path(register::NAME) {
         Some(found) => said.push(ok(format!("devflow is on PATH at {}", found.display()))),
         None => said.push(bad(
-            "devflow is not on PATH: add its folder (install.sh puts it in ~/.local/bin) to your shell's profile",
+            "devflow is not on PATH: add its folder (the installer puts it in ~/.local/bin) to your PATH",
         )),
     }
     if register::on_path("git").is_some() {
@@ -191,7 +191,7 @@ const CODEX_WAIT: Duration = Duration::from_secs(10);
 /// where it cannot open every such turn is spent for nothing. `None` when it
 /// opens, or when this Codex cannot be asked.
 fn codex_sandbox(codex: &Path) -> Option<Said> {
-    let mut child = Command::new(codex)
+    let mut child = devflow_engine::env::command(codex)
         .args(["sandbox", "--", "true"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -301,6 +301,7 @@ fn hides_devflow(dir: &Path) -> bool {
 }
 
 /// The most processes walked up from this one.
+#[cfg(unix)]
 const MOST_ANCESTORS: usize = 32;
 
 /// The command line of each process this one runs under, nearest first.
@@ -605,9 +606,14 @@ fn sandbox(attack: &devflow_engine::config::Attack, path: &std::ffi::OsStr) -> S
             }
             ok(what)
         }
-        Err(why) => maybe(format!(
-            "the attack has no sandbox here ({why}): the session runs each exploit itself"
-        )),
+        Err(why) => maybe(match sandbox::attacks_here() {
+            Err(never) => format!(
+                "{never}: a change it is due on stays held here, and no attack counts as approved"
+            ),
+            Ok(()) => format!(
+                "the attack has no sandbox here ({why}): the session runs each exploit itself"
+            ),
+        }),
     }
 }
 
@@ -883,10 +889,7 @@ pub fn run(root: &Path, attack: bool) -> ExitCode {
         )
     } else {
         let machine = Machine::here();
-        let bin = std::env::current_exe()
-            .and_then(|path| path.canonicalize().or(Ok(path)))
-            .map(|path| path.display().to_string())
-            .unwrap_or_else(|_| register::NAME.to_owned());
+        let bin = register::named(std::env::current_exe());
         let said = findings(root, &machine, &Consent::of_user(), &bin, &ancestors());
         said.iter().for_each(printed);
         said

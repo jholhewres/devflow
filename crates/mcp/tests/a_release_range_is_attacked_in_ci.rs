@@ -19,7 +19,6 @@ fn git(repo: &Path, args: &[&str]) {
     assert!(ok, "git {args:?}");
 }
 
-#[cfg(unix)]
 fn fake_claude(bin: &Path, answer: &serde_json::Value) {
     std::fs::create_dir_all(bin).unwrap();
     let envelope = json!({ "type": "result", "result": answer.to_string(), "total_cost_usd": 0.5 });
@@ -82,6 +81,7 @@ fn devflow(root: &Path, home: &Path, out: &Path, args: &[&str]) -> Output {
         .current_dir(out)
         .env("PATH", std::env::join_paths(paths).unwrap())
         .env("HOME", home)
+        .env("USERPROFILE", home)
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env("XDG_CACHE_HOME", home.join("cache"))
         .env("DEVFLOW_NO_UPDATE", "1")
@@ -91,7 +91,6 @@ fn devflow(root: &Path, home: &Path, out: &Path, args: &[&str]) -> Output {
         .unwrap()
 }
 
-#[cfg(unix)]
 #[test]
 fn a_release_range_is_attacked_headless_with_its_sarif_and_junit_written() {
     let (repo, home) = project(50.0);
@@ -162,7 +161,7 @@ fn a_release_range_is_attacked_headless_with_its_sarif_and_junit_written() {
     // A link planted where the SARIF goes carries no write elsewhere.
     let elsewhere = out.path().join("elsewhere.sarif");
     std::fs::write(&elsewhere, "kept").unwrap();
-    std::os::unix::fs::symlink(&elsewhere, out.path().join("linked.sarif")).unwrap();
+    common::linked(&elsewhere, out.path().join("linked.sarif")).unwrap();
     let linked = devflow(
         &root,
         home.path(),
@@ -211,7 +210,6 @@ fn a_release_range_is_attacked_headless_with_its_sarif_and_junit_written() {
 /// The ledger's older lines say the month spent past the older budget:
 /// the range is attacked all the same, and what CI reads says no dollar
 /// figure.
-#[cfg(unix)]
 #[test]
 fn a_release_range_is_attacked_whatever_an_older_budget_and_the_ledger_say() {
     let (repo, home) = project(1.0);

@@ -67,7 +67,6 @@ fn proof(fix: &str, yaml: &str) -> Value {
     report["hypotheses"][0]["proof"].clone()
 }
 
-#[cfg(unix)]
 #[test]
 fn a_fix_is_proven_only_with_its_control_green_too() {
     let Some(sandbox) = devflow_engine::sandbox::for_test() else {

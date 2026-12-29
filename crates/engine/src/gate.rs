@@ -670,9 +670,14 @@ fn attacked(looked: &Looked, missing: &mut Vec<String>) {
                 run.unwrap_or_default()
             ));
         }
-        None => missing.push(format!(
-            "the attack stage has not run on this {item}: run it (devflow-attack), which keeps attack.json"
-        )),
+        None => missing.push(match crate::sandbox::attacks_here() {
+            Ok(()) => format!(
+                "the attack stage has not run on this {item}: run it (devflow-attack), which keeps attack.json"
+            ),
+            Err(why) => format!(
+                "the attack stage has not run on this {item}, and it is due: {why}, or the person sets stages.attack.run"
+            ),
+        }),
         Some((run, report)) => {
             if let Some(why) = crate::attack::failed(report) {
                 missing.push(format!(

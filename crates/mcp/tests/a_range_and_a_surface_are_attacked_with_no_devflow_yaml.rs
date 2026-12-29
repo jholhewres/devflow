@@ -4,7 +4,6 @@
 //! person's layer and what devflow detects, asks the person nothing, and
 //! leaves the repository as it was: its run and exploits are in the vault,
 //! its numbers in devflow's cache. An item's attack still wants devflow on.
-#![cfg(unix)]
 
 mod common;
 
@@ -109,6 +108,7 @@ impl Bare {
             .args(args)
             .env("PATH", std::env::join_paths(paths).unwrap())
             .env("HOME", self.home.path())
+            .env("USERPROFILE", self.home.path())
             .env("XDG_CONFIG_HOME", self.home.path().join("config"))
             .env("XDG_CACHE_HOME", self.home.path().join("cache"))
             .env("DEVFLOW_NO_UPDATE", "1")

@@ -42,7 +42,6 @@ fn repo() -> tempfile::TempDir {
     dir
 }
 
-#[cfg(unix)]
 #[test]
 fn an_item_goes_from_brief_to_done_on_its_evidence() {
     let repo = repo();

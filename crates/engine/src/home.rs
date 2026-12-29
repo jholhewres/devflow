@@ -27,11 +27,20 @@ fn xdg(variable: &str, fallback: &str) -> Option<PathBuf> {
     Some(base.join("devflow"))
 }
 
-fn user_home() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
+/// The person's home folder. On Windows its own `USERPROFILE` first: a
+/// `HOME` Git Bash sets may be another folder than the one cmd and
+/// PowerShell see, and a session in each reads the same consent.
+pub fn user_home() -> Option<PathBuf> {
+    let names = if cfg!(windows) {
+        ["USERPROFILE", "HOME"]
+    } else {
+        ["HOME", "USERPROFILE"]
+    };
+    names
+        .iter()
+        .filter_map(std::env::var_os)
         .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
+        .find(|path| path.is_absolute())
 }
 
 /// The person's own layer: a `devflow.yaml` read under every project's.

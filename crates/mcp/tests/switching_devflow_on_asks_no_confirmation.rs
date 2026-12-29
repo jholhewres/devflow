@@ -8,7 +8,6 @@ mod common;
 use common::item::{started_with, yaml, ITEM};
 use serde_json::json;
 
-#[cfg(unix)]
 #[test]
 fn the_change_that_brings_devflow_yaml_is_not_held_for_it() {
     let loose = yaml("  block_on: [critical]\n");

@@ -7,8 +7,6 @@
 //! path, so what changes in the checkout reaches it. The second turn reads
 //! a control as the first does.
 
-#![cfg(unix)]
-
 mod common;
 
 use std::path::{Path, PathBuf};

@@ -112,14 +112,13 @@ fn what_the_folder_cannot_hold_is_refused() {
     assert!(items.comment(&item.id, "agent", "  ", at(1)).is_err());
 }
 
-#[cfg(unix)]
 #[test]
 fn a_link_in_the_folder_is_not_an_item() {
     let root = tempfile::tempdir().expect("root");
     let elsewhere = tempfile::tempdir().expect("elsewhere");
     std::fs::write(elsewhere.path().join("1.md"), "---\ntitle: x\n---\n").expect("write");
     std::fs::create_dir_all(root.path().join(".devflow/work")).expect("folder");
-    std::os::unix::fs::symlink(
+    crate::agents::tests::linked(
         elsewhere.path().join("1.md"),
         root.path().join(".devflow/work/1.md"),
     )

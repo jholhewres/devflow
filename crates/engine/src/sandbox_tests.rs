@@ -236,9 +236,8 @@ fn an_exploit_is_placed_only_inside_its_worktree() {
     );
     let again = place(&tree, "tests/a.test.sh", "x").expect_err("the project's own file");
     assert!(again.contains("new file"), "{again}");
-    #[cfg(unix)]
     {
-        std::os::unix::fs::symlink(dir.path(), tree.join("out")).expect("link");
+        crate::agents::tests::linked(dir.path(), tree.join("out")).expect("link");
         assert!(
             place(&tree, "out/a.test.sh", "x").is_err(),
             "a link out of it"
@@ -248,7 +247,6 @@ fn an_exploit_is_placed_only_inside_its_worktree() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn an_exploit_runs_red_or_green_in_a_throwaway_worktree_and_reaches_no_network() {
     let Some(sandbox) = for_test() else {
@@ -776,7 +774,6 @@ fn a_python_venv_is_made_the_one_python_runs_with_the_worktrees_own_code() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn the_venv_made_runs_the_projects_packages_and_the_worktrees_code() {
     let path = std::env::var_os("PATH").unwrap_or_default();
@@ -878,7 +875,6 @@ fn under_bwrap_a_venvs_python_under_the_home_is_shown_but_never_local_whole() {
 
 /// A script written by a child process, so no test that forks meanwhile
 /// holds it open ("text file busy").
-#[cfg(unix)]
 fn script_apart(path: &Path, text: &str) {
     let done = Command::new("sh")
         .args([
@@ -896,7 +892,6 @@ fn script_apart(path: &Path, text: &str) {
 /// Docker that could not start its image (its own exit 125, its own
 /// `docker:` line) ran no test: the run could not start, docker's line
 /// saying why, never red. A test of its own that exits 125 is red.
-#[cfg(unix)]
 #[test]
 fn an_image_docker_cannot_start_is_a_run_that_could_not_start() {
     let dir = tempfile::tempdir().expect("dir");
@@ -942,7 +937,6 @@ fn an_image_docker_cannot_start_is_a_run_that_could_not_start() {
 /// line of its own on stdout and exits 125 is red, not a run that could
 /// not start; one docker's stderr carries is kept with a space for each
 /// control character, which a terminal would obey.
-#[cfg(unix)]
 #[test]
 fn dockers_own_line_is_read_from_its_stderr_alone_and_holds_no_control_character() {
     let dir = tempfile::tempdir().expect("dir");

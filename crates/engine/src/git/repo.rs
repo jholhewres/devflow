@@ -637,8 +637,18 @@ pub fn text_at(
         .map_err(|_| GitError::Refused(format!("{path} is not UTF-8 text")))
 }
 
+/// `bytes` with each CRLF as a LF.
+fn without_cr(bytes: &[u8]) -> Vec<u8> {
+    let ends = |at: usize| bytes[at] == b'\r' && bytes.get(at + 1) == Some(&b'\n');
+    (0..bytes.len())
+        .filter(|at| !ends(*at))
+        .map(|at| bytes[at])
+        .collect()
+}
+
 /// Whether the checkout holds `path` byte for byte as `commit` does, asked of
-/// the file itself: the index may be told not to look.
+/// the file itself: the index may be told not to look. On Windows git may
+/// write each line's end as CRLF, which is the same file.
 pub fn holds_as_at(root: &Path, commit: &str, path: &str) -> Result<bool, GitError> {
     let at = root.join(path);
     let here = match std::fs::symlink_metadata(&at) {
@@ -661,7 +671,10 @@ pub fn holds_as_at(root: &Path, commit: &str, path: &str) -> Result<bool, GitErr
             command: "cat-file blob".to_owned(),
             stderr: err.to_string(),
         })?;
-    Ok(output.status.success() && here.is_some_and(|here| here == output.stdout))
+    let same = |here: Vec<u8>| {
+        here == output.stdout || (cfg!(windows) && without_cr(&here) == output.stdout)
+    };
+    Ok(output.status.success() && here.is_some_and(same))
 }
 
 /// Whether anything git keeps under `paths` differs between `commit` and

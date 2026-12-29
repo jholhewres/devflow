@@ -11,7 +11,7 @@ use std::process::Stdio;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use super::descendants::{end_it_all, in_a_session_of_its_own};
+use super::descendants::started as started_together;
 use super::ended::{Ended, RunError};
 use super::said::{each_line, Ceiling, Channel, Said};
 use super::Context;
@@ -46,30 +46,27 @@ pub fn run(
     }
 
     let started = Instant::now();
-    let mut spawning = crate::env::command("sh");
+    let mut spawning = crate::env::shell(command).map_err(RunError::NotStarted)?;
     spawning
-        .arg("-c")
-        .arg(command)
         .current_dir(cwd)
         .envs(context.environment())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = in_a_session_of_its_own(&mut spawning)
-        .spawn()
-        .map_err(|err| RunError::NotStarted(err.to_string()))?;
-    on_pid(child.id());
+    let mut tree =
+        started_together(&mut spawning).map_err(|err| RunError::NotStarted(err.to_string()))?;
+    on_pid(tree.child.id());
 
     // stderr matters as much as stdout for a failing build, and interleaving
     // them keeps the order a person would have seen in a terminal — with the
     // channel on each line, so the order costs nothing to read back.
     let (tx, rx) = mpsc::channel::<Said>();
     let streams = [
-        child
+        tree.child
             .stdout
             .take()
             .map(|s| (Channel::Out, Box::new(s) as Box<dyn std::io::Read + Send>)),
-        child
+        tree.child
             .stderr
             .take()
             .map(|s| (Channel::Err, Box::new(s) as Box<dyn std::io::Read + Send>)),
@@ -99,12 +96,12 @@ pub fn run(
         }
         // Past its time, or its call cancelled by the client.
         if timeout.is_some_and(|limit| started.elapsed() > limit) || crate::call::cancelled() {
-            end_it_all(&mut child);
+            tree.end();
             timed_out = true;
             break;
         }
         if !timed_out {
-            if let Ok(Some(_)) = child.try_wait() {
+            if let Ok(Some(_)) = tree.child.try_wait() {
                 // The process is gone, but the reader threads may still be
                 // holding lines: `try_wait` racing `try_recv` dropped the last
                 // line of stderr often enough to show up as a flaky test.
@@ -125,7 +122,7 @@ pub fn run(
         }
     }
 
-    let status = child.wait().ok();
+    let status = tree.child.wait().ok();
     Ok(Ended {
         exit_code: if timed_out {
             None

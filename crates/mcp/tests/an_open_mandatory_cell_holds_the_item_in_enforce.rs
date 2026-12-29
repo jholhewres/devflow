@@ -42,7 +42,6 @@ fn reviewed(project: &mut Started, extra: impl Fn(&str) -> Value) {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn an_open_mandatory_cell_holds_the_item_in_enforce() {
     let mut project = started(&[(".devflow/devflow.yaml", &yaml("  coverage: enforce\n"))]);

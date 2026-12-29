@@ -8,6 +8,7 @@
 //! repository is a git repository under the root, and each side of a flow a
 //! file inside its repository, never hidden and never through a link out.
 
+use crate::paths::Real;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -108,10 +109,10 @@ pub fn parsed(project: &Path, text: &str) -> Result<Workspace, String> {
     }
     let root = project
         .join(&said.root)
-        .canonicalize()
+        .real()
         .map_err(|err| format!("root `{}`: {err}", said.root))?;
     let here = project
-        .canonicalize()
+        .real()
         .map_err(|err| format!("{}: {err}", project.display()))?;
     if root != here && Some(root.as_path()) != here.parent() {
         return Err(format!(

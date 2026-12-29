@@ -40,9 +40,8 @@ fn a_vault_is_never_inside_the_checkout() {
     assert!(outside(&checkout.join(".cache/reviews/r/exploits"), &checkout).is_err());
     assert!(outside(&dir.path().join("cache/reviews/r/exploits"), &checkout).is_ok());
     // Nor through a link that leads into it.
-    #[cfg(unix)]
     {
-        std::os::unix::fs::symlink(&checkout, dir.path().join("linked-cache")).expect("link");
+        crate::agents::tests::linked(&checkout, dir.path().join("linked-cache")).expect("link");
         assert!(home(&dir.path().join("linked-cache"), &checkout).is_err());
     }
 }
@@ -74,11 +73,10 @@ fn promote_refuses_a_path_or_a_link_out_of_the_repository() {
     run_with_exploits(&folder);
     assert!(promote(&root, &folder, &report(), "h2").is_err(), "../");
     assert!(!dir.path().join("outside.rs").exists());
-    #[cfg(unix)]
     {
         let away = dir.path().join("away");
         std::fs::create_dir_all(&away).expect("away");
-        std::os::unix::fs::symlink(&away, root.join("linked")).expect("link");
+        crate::agents::tests::linked(&away, root.join("linked")).expect("link");
         let refused = promote(&root, &folder, &report(), "h3").expect_err("link out");
         assert!(refused.contains("leads out"), "{refused}");
         assert!(
@@ -99,13 +97,12 @@ fn promote_refuses_a_path_or_a_link_out_of_the_repository() {
 
 /// A vault that would resolve inside the checkout is refused before any
 /// folder of it is made there.
-#[cfg(unix)]
 #[test]
 fn a_vault_inside_the_checkout_is_refused_before_it_is_made() {
     let checkout = tempfile::tempdir().expect("checkout");
     let cache = tempfile::tempdir().expect("cache");
     let linked = cache.path().join("linked");
-    std::os::unix::fs::symlink(checkout.path(), &linked).expect("link");
+    crate::agents::tests::linked(checkout.path(), &linked).expect("link");
     let refused = home(&linked.join("project"), checkout.path()).expect_err("inside");
     assert!(refused.contains("inside the checkout"), "{refused}");
     assert!(!checkout.path().join("project").exists(), "nothing made");

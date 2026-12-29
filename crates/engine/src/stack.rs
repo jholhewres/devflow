@@ -9,6 +9,7 @@
 //! added capabilities, the host's pid or ipc, a bind mount from outside the
 //! project, and a network that is not internal.
 
+use crate::paths::Real;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -54,7 +55,7 @@ const SERVICE_KEYS: [&str; 19] = [
 /// refused too.
 pub fn checked(config: &Value, project: &Path) -> Result<Vec<Service>, String> {
     let project = project
-        .canonicalize()
+        .real()
         .map_err(|err| format!("{}: {err}", project.display()))?;
     let fields = config
         .as_object()
@@ -118,7 +119,7 @@ pub fn checked(config: &Value, project: &Path) -> Result<Vec<Service>, String> {
                 Some("bind") => {
                     let source = volume["source"].as_str().unwrap_or_default();
                     let inside = Path::new(source)
-                        .canonicalize()
+                        .real()
                         .is_ok_and(|real| real.starts_with(&project));
                     if !inside {
                         return refuse(format!("binds {source}, which is outside the project"));

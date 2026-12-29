@@ -49,14 +49,13 @@ fn a_second_run_in_the_same_second_gets_a_folder_of_its_own() {
     assert!(runs.fresh("../card", at(0)).is_err());
 }
 
-#[cfg(unix)]
 #[test]
 fn a_cards_folder_that_leads_outside_devpits_is_refused() {
     let base = tempfile::tempdir().expect("base");
     let elsewhere = tempfile::tempdir().expect("elsewhere");
     let runs = runs_in(base.path());
     std::fs::create_dir_all(&runs.home).expect("home");
-    std::os::unix::fs::symlink(elsewhere.path(), runs.home.join("card_1")).expect("link");
+    crate::agents::tests::linked(elsewhere.path(), runs.home.join("card_1")).expect("link");
     assert!(runs.fresh("card_1", at(0)).is_err());
     assert!(names_in(elsewhere.path()).is_empty());
 }

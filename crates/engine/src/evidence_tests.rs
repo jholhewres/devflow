@@ -730,7 +730,6 @@ fn the_gate_looks_for_a_proof_again_and_says_the_criterion_green_by_the_same_rul
     assert_eq!(rechecked(&before, &folder, root.path()), before);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_link_in_a_reused_runs_folder_is_never_followed() {
     let root = committed();
@@ -740,8 +739,8 @@ fn a_link_in_a_reused_runs_folder_is_never_followed() {
     )]);
     let first = run_of(root.path(), &config, &nothing_asked(), "Rename", 0);
     let unit = root.path().join(&first.folder).join("unit");
-    std::os::unix::fs::symlink("..", unit.join("up")).expect("a loop");
-    std::os::unix::fs::symlink("/", unit.join("everything")).expect("out");
+    crate::agents::tests::linked("..", unit.join("up")).expect("a loop");
+    crate::agents::tests::linked("/", unit.join("everything")).expect("out");
     let again = run_of(root.path(), &config, &nothing_asked(), "Rename", 1);
     assert_eq!(again.reused_from.as_deref(), Some(first.stamp.as_str()));
     let copied = root.path().join(&again.folder).join("unit");

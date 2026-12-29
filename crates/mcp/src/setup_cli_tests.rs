@@ -6,7 +6,6 @@ use super::*;
 use crate::consent::How;
 
 use crate::ready::tests::devpits;
-#[cfg(unix)]
 use crate::ready::tests::written_apart;
 
 /// No sandbox and no docker on this PATH: the same on every machine.
@@ -176,12 +175,7 @@ fn the_switchs_yes_readies_the_attack_too() {
 fn gitleaks_here() -> tempfile::TempDir {
     let bin = tempfile::tempdir().unwrap();
     let program = bin.path().join("gitleaks");
-    std::fs::write(&program, "#!/bin/sh\nexit 0\n").unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    written_apart(&program, "#!/bin/sh\nexit 0\n");
     bin
 }
 
@@ -449,7 +443,6 @@ fn repository() -> std::path::PathBuf {
 
 /// What `install.sh` says when it installs the binary at `from`, or only
 /// says what it would do: its lines.
-#[cfg(unix)]
 fn installed(from: &Path, home: &Path, dry: bool) -> Vec<String> {
     let mut installer = std::process::Command::new("sh");
     installer
@@ -458,6 +451,7 @@ fn installed(from: &Path, home: &Path, dry: bool) -> Vec<String> {
         .arg(format!("--bin-dir={}", home.join("bin").display()))
         .arg("--no-register")
         .env("HOME", home)
+        .env("USERPROFILE", home)
         .env("TMPDIR", home);
     if dry {
         installer.arg("--dry-run");
@@ -470,7 +464,6 @@ fn installed(from: &Path, home: &Path, dry: bool) -> Vec<String> {
         .collect()
 }
 
-#[cfg(unix)]
 #[test]
 fn the_installer_ends_by_naming_devflow_setup_as_the_next_step() {
     let home = tempfile::tempdir().unwrap();
@@ -494,7 +487,6 @@ fn the_installer_ends_by_naming_devflow_setup_as_the_next_step() {
 }
 
 /// Writes `body` to `path` as a program anyone may run.
-#[cfg(unix)]
 fn program(path: &Path, body: &str) {
     written_apart(path, body);
 }
@@ -503,7 +495,6 @@ fn program(path: &Path, body: &str) {
 /// given as `--version`, served with its checksums.txt and no signature by
 /// a `curl` first on the PATH, beside a `minisign` that holds no signature
 /// good; and whether it installed.
-#[cfg(unix)]
 fn installed_unsigned(pinned: Option<&str>, latest: &str) -> (bool, String) {
     use sha2::{Digest, Sha256};
     let home = tempfile::tempdir().unwrap();
@@ -565,6 +556,7 @@ fn installed_unsigned(pinned: Option<&str>, latest: &str) -> (bool, String) {
         .arg("--no-register")
         .env("PATH", std::env::join_paths(every).unwrap())
         .env("HOME", home.path())
+        .env("USERPROFILE", home.path())
         .env("TMPDIR", home.path())
         .env_remove("DEVFLOW_VERSION");
     if let Some(version) = pinned {
@@ -585,7 +577,6 @@ fn installed_unsigned(pinned: Option<&str>, latest: &str) -> (bool, String) {
 /// released unsigned, goes on by its checksum and says so in one line; one
 /// from 0.8.0 on with no signature is still refused, and so is one before
 /// it that was not pinned but learned as the latest.
-#[cfg(unix)]
 #[test]
 fn the_installer_takes_a_release_pinned_before_signing_by_its_checksum_alone() {
     let (installed, said) = installed_unsigned(Some("0.7.6"), "0.8.0");

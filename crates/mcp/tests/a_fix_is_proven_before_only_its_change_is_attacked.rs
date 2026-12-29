@@ -1,7 +1,6 @@
 //! After its first attack an item is attacked by its changes: the fixes are
 //! proven first, all of them together, and the attacker then reads only
 //! what no attack read. A fix that does not hold asks no attacker.
-#![cfg(unix)]
 
 mod common;
 

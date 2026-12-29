@@ -1,7 +1,6 @@
 //! A range reviewed on its own, with no devflow.yaml, counts the risky
 //! spots of its change: the line in its answer, the cells in its run. In
 //! shadow an open one holds nothing.
-#![cfg(unix)]
 
 mod common;
 

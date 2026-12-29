@@ -2,7 +2,6 @@
 //! devflow's Stop hook runs too: the hook leaves it alone, so its last
 //! message is the JSON devflow asked for. And an attack nobody answered, or
 //! that holds no hypothesis, approves nothing, whichever version wrote it.
-#![cfg(unix)]
 
 mod common;
 
@@ -66,6 +65,7 @@ fn the_working_session_is_still_sent_back() {
             .args(["hook", "stop", "--agent", "claude"])
             .current_dir(&it.at.root)
             .env("HOME", home)
+            .env("USERPROFILE", home)
             .env("XDG_CONFIG_HOME", home.join("config"))
             .env("XDG_CACHE_HOME", home.join("cache"))
             .stdin(Stdio::piped())

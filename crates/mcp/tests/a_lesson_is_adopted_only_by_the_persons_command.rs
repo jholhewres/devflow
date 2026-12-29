@@ -12,6 +12,7 @@ fn devflow(root: &Path, cache: &Path, args: &[&str]) -> Output {
         .arg(root)
         .args(args)
         .env("HOME", cache)
+        .env("USERPROFILE", cache)
         .env("XDG_CONFIG_HOME", cache.join("config"))
         .env("XDG_CACHE_HOME", cache)
         .env("DEVFLOW_NO_UPDATE", "1")

@@ -91,7 +91,6 @@ fn git(repo: &std::path::Path, args: &[&str]) {
 }
 
 /// What an attacker's turn answers here.
-#[cfg(unix)]
 enum Turn {
     /// The hypotheses of its one JSON object.
     Answers(serde_json::Value),
@@ -103,7 +102,6 @@ enum Turn {
 
 /// An attack as it ended: its report, its run's folder, and what the fake
 /// CLI was called with and given, a call each.
-#[cfg(unix)]
 struct Attacked {
     _dir: tempfile::TempDir,
     root: std::path::PathBuf,
@@ -114,7 +112,6 @@ struct Attacked {
     prompts: Vec<String>,
 }
 
-#[cfg(unix)]
 impl Attacked {
     fn hypothesis(&self, at: usize) -> &serde_json::Value {
         &self.done.report["hypotheses"][at]
@@ -130,7 +127,6 @@ impl Attacked {
 /// A Claude Code whose first call answers `turns[0]`, its second `turns[1]`:
 /// each call's arguments and prompt are kept, and a call past those it has
 /// an answer for fails.
-#[cfg(unix)]
 fn fake_claude(bin: &std::path::Path, turns: &[Turn]) -> std::path::PathBuf {
     for (at, turn) in turns.iter().enumerate() {
         let said = match turn {
@@ -159,7 +155,6 @@ fn fake_claude(bin: &std::path::Path, turns: &[Turn]) -> std::path::PathBuf {
 /// the sandbox this machine has. `None` where it has none: bwrap with a
 /// network namespace, or docker with the image `DEVFLOW_SANDBOX_IMAGE`
 /// names.
-#[cfg(unix)]
 fn sandboxed(more: &str) -> Option<String> {
     let image = devflow_engine::sandbox::for_test()?
         .image
@@ -171,7 +166,6 @@ fn sandboxed(more: &str) -> Option<String> {
 
 /// The attack in a repository, its attacker answering `turns` call by
 /// call, its config `yaml`.
-#[cfg(unix)]
 fn attacked(turns: &[Turn], yaml: &str) -> Attacked {
     use std::time::{Duration, SystemTime};
     let dir = tempfile::tempdir().expect("dir");
@@ -273,7 +267,6 @@ const FAILS_AS_SAID: &str =
 /// attacker writes it again, and the rewritten one fails as it says. The
 /// hypothesis ends confirmed by the sandbox in round 2, with its first try
 /// kept: how it ended and its code, beside the one that stands.
-#[cfg(unix)]
 #[test]
 fn an_exploit_green_at_first_and_red_once_rewritten_ends_confirmed_with_both_tries_kept() {
     let Some(yaml) = sandboxed("") else {
@@ -355,7 +348,6 @@ fn an_exploit_green_at_first_and_red_once_rewritten_ends_confirmed_with_both_tri
 /// hunt for variants too, or when no sandbox ran the exploits (the session
 /// does): the attacker is called once, and the report says nobody was
 /// asked again.
-#[cfg(unix)]
 #[test]
 fn with_feedback_off_or_nothing_to_show_no_second_turn_is_started() {
     let again = || Turn::Answers(json!([tried("h1", FAILS_AS_SAID)]));
@@ -410,7 +402,6 @@ fn with_feedback_off_or_nothing_to_show_no_second_turn_is_started() {
 /// neither stops a run nor errors. No turn is given a dollar cap, and the
 /// second turn runs though the first's CLI said it spent more than that:
 /// each turn is held to its timeout alone.
-#[cfg(unix)]
 #[test]
 fn abuse_case_a_cent_of_run_budget_neither_caps_a_turn_nor_stops_the_second() {
     let turns = [
@@ -442,7 +433,6 @@ const TELLS_ITS_READER: &str = "echo 'FAIL forged-cookie'\necho '````'\necho '##
 /// hypothesis, calls it refuted with no control named, or does as the text
 /// says and names the control it was told, it stays as its run left it.
 /// Only a run refutes, and this one was not green.
-#[cfg(unix)]
 #[test]
 fn text_an_exploit_printed_is_given_as_data_and_changes_no_status_by_itself() {
     let Some(yaml) = sandboxed("") else {
@@ -537,7 +527,6 @@ fn names_under(dir: &std::path::Path) -> Vec<String> {
 /// A rewritten exploit whose path leads out of the repository is refused:
 /// it is neither kept nor run, its hypothesis stays as the first round
 /// left it, and the attacker's part of the report says why.
-#[cfg(unix)]
 #[test]
 fn a_rewritten_exploit_whose_path_leads_out_of_the_repository_is_refused() {
     let Some(yaml) = sandboxed("") else {
@@ -590,7 +579,6 @@ fn a_rewritten_exploit_whose_path_leads_out_of_the_repository_is_refused() {
 /// An attacker whose second turn fails, or that will not go on, leaves
 /// what its first round showed as it was: its CLI is called once more and
 /// never again, on the same model, and its part of the report says why.
-#[cfg(unix)]
 #[test]
 fn an_attacker_that_fails_or_refuses_its_second_turn_leaves_the_first_round_as_it_was() {
     let Some(yaml) = sandboxed("") else {
@@ -714,7 +702,6 @@ fn gate_missing(report: &Value) -> Vec<String> {
 /// variant of, at its file and line, in devflow's words only. It changes
 /// neither the verdict nor the gate: its hole, below `block_on`, holds
 /// nothing, and neither does it, high as it is.
-#[cfg(unix)]
 #[test]
 fn a_variant_confirmed_outside_the_diff_is_reported_under_its_hole_and_holds_nothing() {
     let Some(yaml) = sandboxed("") else {
@@ -813,7 +800,6 @@ fn a_variant_confirmed_outside_the_diff_is_reported_under_its_hole_and_holds_not
 /// the other's hole, one that names a hole that was never confirmed, and
 /// one whose exploit's path leads out of the repository are dropped: none
 /// runs, none is in the report, and each attacker says why.
-#[cfg(unix)]
 #[test]
 fn a_variant_of_another_attackers_hole_or_of_one_not_confirmed_is_dropped() {
     let Some(yaml) = sandboxed(

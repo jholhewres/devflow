@@ -282,10 +282,7 @@ fn said(project: &Project, applied: &Applied) {
 
 fn tools() -> Result<(), String> {
     let machine = Machine::here();
-    let bin = std::env::current_exe()
-        .and_then(|path| path.canonicalize().or(Ok(path)))
-        .map(|path| path.display().to_string())
-        .unwrap_or_else(|_| register::NAME.to_owned());
+    let bin = register::named(std::env::current_exe());
     let found: Vec<register::Tool> = register::ALL
         .into_iter()
         .filter(|tool| machine.found(*tool))
@@ -319,10 +316,7 @@ fn tools() -> Result<(), String> {
 fn project_files(root: &Path, confirm: Confirm) -> Result<(), String> {
     let mut machine = Machine::here();
     machine.project = Some(root.to_path_buf());
-    let bin = std::env::current_exe()
-        .and_then(|path| path.canonicalize().or(Ok(path)))
-        .map(|path| path.display().to_string())
-        .unwrap_or_else(|_| register::NAME.to_owned());
+    let bin = register::named(std::env::current_exe());
     for tool in [register::Tool::Cursor, register::Tool::Codex] {
         if !machine.found(tool) {
             continue;

@@ -26,9 +26,21 @@ ureq = { version = "3", default-features = false, features = ["rustls", "json"] 
 # A release's tar.gz, read in this process: no `tar` on PATH needed.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 tar = { version = "0.4", default-features = false }
+# A Windows release's zip, read the same way.
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# The id of a question to the person, which no one may guess.
+getrandom = "0.4"
 # A release's checksums.txt verified against the key built in: pure Rust,
 # no dependencies of its own, verification only.
 minisign-verify = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+# Whether a lock's holder still runs, and a key typed without echo.
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Console",
+    "Win32_System_Threading",
+] }
 
 [dev-dependencies]
 tempfile.workspace = true

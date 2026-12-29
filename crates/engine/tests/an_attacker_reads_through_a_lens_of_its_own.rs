@@ -22,7 +22,6 @@ fn git(repo: &std::path::Path, args: &[&str]) {
 
 /// A Claude Code that keeps each call's prompt, numbered, and answers no
 /// hypotheses.
-#[cfg(unix)]
 fn fake_claude(bin: &std::path::Path) -> std::path::PathBuf {
     let said = json!({ "version": 1, "hypotheses": [] }).to_string();
     let envelope = json!({ "type": "result", "result": said, "total_cost_usd": 0.42 });
@@ -37,7 +36,6 @@ fn fake_claude(bin: &std::path::Path) -> std::path::PathBuf {
 
 /// The attack of a change with `attackers` declared, one after another: its
 /// report and each attacker's prompt, in the order they were declared.
-#[cfg(unix)]
 fn attacked(attackers: &str) -> (Value, Vec<String>) {
     use std::time::{Duration, SystemTime};
     let dir = tempfile::tempdir().expect("dir");
@@ -122,7 +120,6 @@ fn paragraph(lens: Lens) -> &'static str {
 
 /// The attacker with `lens: access` reads that lens's words, under its
 /// heading, right before what it is asked; the one with none reads no lens.
-#[cfg(unix)]
 #[test]
 fn an_attacker_declared_with_a_lens_gets_its_words_and_one_with_none_gets_none() {
     let (_, prompts) = attacked(
@@ -145,7 +142,6 @@ fn an_attacker_declared_with_a_lens_gets_its_words_and_one_with_none_gets_none()
 
 /// attack.json names each attacker's lens by its word, and none for one
 /// declared with none.
-#[cfg(unix)]
 #[test]
 fn attack_json_names_each_attackers_lens() {
     let (report, _) = attacked(

@@ -4,7 +4,6 @@
 //! ends with 0, or says the line that stopped it and the field to change
 //! and ends with 1; with no sandbox it says the session would run the
 //! exploits, and does not fail. The checkout is never written.
-#![cfg(unix)]
 
 mod common;
 
@@ -25,6 +24,7 @@ fn devflow(dir: &Path, root: &Path, bin: Option<&Path>, args: &[&str]) -> Output
         .current_dir(root)
         .env("PATH", path)
         .env("HOME", dir.join("home"))
+        .env("USERPROFILE", dir.join("home"))
         .env("XDG_CONFIG_HOME", dir.join("home/config"))
         .env("XDG_CACHE_HOME", dir.join("home/cache"))
         .env("DEVFLOW_NO_UPDATE", "1")

@@ -5,6 +5,7 @@
 //! a run of an exploit test confirms a hypothesis, and only `block_on`
 //! decides what holds the item.
 
+use crate::paths::Real;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -387,8 +388,8 @@ fn control_at(given: &Given, file: &str) -> Option<Placed> {
     }
     let at = crate::workspace::file_at(given.flow?, file)?;
     let checkout = |home: &Path| {
-        home.canonicalize()
-            .is_ok_and(|home| given.root.canonicalize().is_ok_and(|root| home == root))
+        home.real()
+            .is_ok_and(|home| given.root.real().is_ok_and(|root| home == root))
     };
     if checkout(&at.home) {
         return crate::git::has_file_at(given.root, given.git.head, &at.path)
@@ -800,10 +801,10 @@ pub(crate) fn same_hypothesis(one: &Value, other: &Value) -> bool {
 /// A home inside the checkout (devflow as its own host) counts for nothing:
 /// a report the repository carries never decides what is refuted.
 pub fn earlier_report(runs: &crate::runs::Runs, card: &str) -> Option<Value> {
-    let home = runs.home.canonicalize().ok()?;
+    let home = runs.home.real().ok()?;
     let checkout = runs
         .checkout
-        .canonicalize()
+        .real()
         .unwrap_or_else(|_| runs.checkout.clone());
     if home.starts_with(&checkout) {
         return None;
@@ -841,12 +842,12 @@ const MOST_EARLIER_RUNS: usize = 8;
 /// holds: another range's for a range, the same paths' for a surface
 /// ([`sibling_of`]). Only the runs' home counts, as for [`earlier_report`].
 pub fn open_before(runs: &crate::runs::Runs, card: &str, root: &Path, head: &str) -> Vec<Value> {
-    let Ok(home) = runs.home.canonicalize() else {
+    let Ok(home) = runs.home.real() else {
         return Vec::new();
     };
     let checkout = runs
         .checkout
-        .canonicalize()
+        .real()
         .unwrap_or_else(|_| runs.checkout.clone());
     if home.starts_with(&checkout) {
         return Vec::new();
@@ -5058,6 +5059,7 @@ pub fn to_prove<'a>(report: &'a Value, block_on: &[Severity]) -> Vec<&'a Value> 
 
 /// Runs the attacker on the item's change and keeps its report in a new run.
 pub fn attacked(given: &Given) -> Result<Done, String> {
+    sandbox::attacks_here()?;
     let began = std::time::Instant::now();
     // What it reads that no commit holds, as it stands before the attackers.
     let loose = crate::covers::loose(given.root)
@@ -5437,6 +5439,7 @@ pub fn verified_into(
     verified: &[Value],
     ledger: Option<(&Path, &str)>,
 ) -> Result<Value, String> {
+    sandbox::attacks_here()?;
     crate::security::refused(verified, &config.security.targets)?;
     let at = folder.join(REPORT);
     let mut report: Value = std::fs::read_to_string(&at)
@@ -5620,6 +5623,7 @@ fn proved(
     ledger: Option<(&Path, &str)>,
     bypassing: Option<&Bypassing>,
 ) -> Result<Value, String> {
+    sandbox::attacks_here()?;
     let mut report: Value = std::fs::read_to_string(given.folder.join(REPORT))
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())

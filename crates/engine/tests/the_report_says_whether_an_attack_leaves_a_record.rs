@@ -4,8 +4,6 @@
 //! reports list the holes and the refused attempts that leave none, in
 //! devflow's words only.
 
-#![cfg(unix)]
-
 mod common;
 
 use devflow_engine::config::{self, Config};

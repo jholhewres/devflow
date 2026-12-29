@@ -2,7 +2,6 @@
 //! item: the gate holds it, `next` says it is blocked and no attacker is
 //! asked, until the person decides. Nothing an agent writes in the checkout
 //! or sends as an argument decides for them, and their yes accepts no hole.
-#![cfg(unix)]
 
 mod common;
 

@@ -18,7 +18,6 @@ fn report(review: &Value, head: &str, persona: &str) -> Value {
     })
 }
 
-#[cfg(unix)]
 #[test]
 fn a_persona_that_did_not_answer_or_answered_wrong_keeps_the_review_open() {
     let mut project = started(&[(

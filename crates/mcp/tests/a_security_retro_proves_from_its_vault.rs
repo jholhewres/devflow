@@ -129,7 +129,6 @@ fn a_security_retro_waits_only_on_security_and_reports_from_its_vault() {
 
 /// A cache that resolves inside the checkout holds no exploit: the retro
 /// says there is nowhere to prove it, and writes nothing into the checkout.
-#[cfg(unix)]
 #[test]
 fn a_retro_whose_vault_would_be_inside_the_checkout_proves_nothing() {
     let repo = tempfile::tempdir().unwrap();
@@ -137,7 +136,7 @@ fn a_retro_whose_vault_would_be_inside_the_checkout_proves_nothing() {
     let root = repo.path().canonicalize().unwrap();
     let inside = root.join("cache-inside");
     std::fs::create_dir_all(&inside).unwrap();
-    std::os::unix::fs::symlink(&inside, home.path().join("cache")).unwrap();
+    common::linked(&inside, home.path().join("cache")).unwrap();
     let (_mcp, _, _, second) = handed_back(&root, home.path());
     assert!(second.get("vault").is_none(), "{second}");
     let next = second["next"].as_str().unwrap_or_default();

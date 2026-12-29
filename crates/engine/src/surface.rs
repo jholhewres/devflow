@@ -2,6 +2,7 @@
 //! as they stand at HEAD, with no change to read. What may be named as one,
 //! the files it holds, and the name its runs are kept under in the vault.
 
+use crate::paths::Real;
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
@@ -27,7 +28,7 @@ pub fn paths(root: &Path, asked: &[String]) -> Result<Vec<String>, String> {
         ));
     }
     let top = root
-        .canonicalize()
+        .real()
         .map_err(|err| format!("{}: {err}", root.display()))?;
     let mut named = asked
         .iter()

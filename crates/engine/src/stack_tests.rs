@@ -3,7 +3,6 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 
 use super::*;
-#[cfg(unix)]
 use crate::agents::tests::written_apart;
 
 fn config(service: serde_json::Value) -> serde_json::Value {
@@ -117,7 +116,6 @@ fn what_would_leave_the_private_network_is_refused_before_anything_starts() {
 /// A docker that answers `compose config` with one service on `image`, and
 /// `image inspect` with `id`, or as if the image were absent when empty;
 /// every call it gets is logged.
-#[cfg(unix)]
 fn fake_docker(dir: &Path, id: &str) -> PathBuf {
     let docker = dir.join("docker");
     let config = r#"{"name":"devflow-stack","services":{"web":{"image":"web:1","expose":["80"]}}}"#;
@@ -136,7 +134,6 @@ fn fake_docker(dir: &Path, id: &str) -> PathBuf {
 /// The images the person confirmed are the ones the stack starts on: an
 /// absent image is refused, and a stack that no longer resolves to the
 /// digest confirmed never starts.
-#[cfg(unix)]
 #[test]
 fn a_stack_starts_only_on_the_images_its_digest_covers() {
     let dir = tempfile::tempdir().expect("dir");

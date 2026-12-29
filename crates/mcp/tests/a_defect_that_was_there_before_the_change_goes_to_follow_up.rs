@@ -8,7 +8,6 @@ mod common;
 use common::item::{finding_on, findings_of, started, yaml, ITEM};
 use serde_json::json;
 
-#[cfg(unix)]
 #[test]
 fn a_defect_outside_the_diff_is_followed_up_not_held() {
     let mut project = started(&[(
@@ -33,7 +32,6 @@ fn a_defect_outside_the_diff_is_followed_up_not_held() {
     assert_eq!(gate["result"], "passed", "{gate}");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_defect_the_change_reaches_is_exposed_and_holds() {
     let mut project = started(&[(

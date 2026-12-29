@@ -1,6 +1,7 @@
 //! The project a call stands in: its root, its devflow.yaml read over its
 //! layers, and where its runs, reviews and work items are kept.
 
+use devflow_engine::paths::Real;
 use std::path::{Path, PathBuf};
 
 use devflow_engine::folder::{self, Layout, State};
@@ -20,11 +21,11 @@ pub struct Project {
 impl Project {
     /// The repository `cwd` is in, else `cwd` itself.
     pub fn at(cwd: &Path) -> Project {
-        let here = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
+        let here = cwd.real().unwrap_or_else(|_| cwd.to_path_buf());
         let root = devflow_engine::git::toplevel(&here)
             .ok()
             .map(PathBuf::from)
-            .and_then(|top| top.canonicalize().ok())
+            .and_then(|top| top.real().ok())
             .unwrap_or(here);
         Project { root }
     }
@@ -170,7 +171,7 @@ pub fn personal_reviewers() -> Option<PathBuf> {
 pub fn installed_skills_folder() -> Option<PathBuf> {
     let config = std::env::var_os("CLAUDE_CONFIG_DIR")
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".claude")))?;
+        .or_else(|| devflow_engine::home::user_home().map(|home| home.join(".claude")))?;
     Some(config.join("skills"))
 }
 

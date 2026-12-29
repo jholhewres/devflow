@@ -28,6 +28,33 @@ pub(crate) fn written_apart(path: &Path, text: &str) {
     assert!(done.success(), "{done}");
 }
 
+/// A link at `link` to `target`, a file, a folder or nothing.
+pub(crate) fn linked(target: impl AsRef<Path>, link: impl AsRef<Path>) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, link)
+    }
+    #[cfg(windows)]
+    if target.as_ref().is_dir() {
+        std::os::windows::fs::symlink_dir(target, link)
+    } else {
+        std::os::windows::fs::symlink_file(target, link)
+    }
+}
+
+/// The same on Windows, which runs no script by its first line: a `.cmd`
+/// beside it hands it to `sh`.
+#[cfg(windows)]
+pub(crate) fn written_apart(path: &Path, text: &str) {
+    let sh = devflow_engine::env::sh_on(&std::env::var_os("PATH").unwrap_or_default());
+    std::fs::write(path, text).expect("script");
+    std::fs::write(
+        path.with_extension("cmd"),
+        format!("@\"{}\" \"%~dpn0\" %*\r\n", sh.expect("sh").display()),
+    )
+    .expect("shim");
+}
+
 /// What devpit writes, as its setup does (the engine's golden file), then
 /// switched on by the person's click in its app.
 pub(crate) fn devpits() -> String {
@@ -496,7 +523,6 @@ fn an_image_bwrap_does_not_need_is_neither_asked_nor_counted_as_answered() {
     assert!(!wanted.parts().contains(&"image".to_owned()));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_docker_sandbox_set_with_no_image_asks_for_one() {
     let yaml = devpits().replace(

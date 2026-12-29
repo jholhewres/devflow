@@ -3,6 +3,8 @@
 //! code. The fixture is semgrep 1.185.0's own output over a small Flask
 //! file, its rules cut to the five it reported.
 
+mod common;
+
 use std::path::Path;
 use std::time::Duration;
 
@@ -95,13 +97,11 @@ fn a_location_outside_the_checkout_is_never_read() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_link_out_of_the_checkout_is_never_read() {
     let (dir, root) = checkout();
     std::fs::write(dir.path().join("secret.txt"), "s").expect("outside");
-    std::os::unix::fs::symlink(dir.path().join("secret.txt"), root.join("src/web/link.py"))
-        .expect("link");
+    common::linked(dir.path().join("secret.txt"), root.join("src/web/link.py")).expect("link");
     let sarif = SEMGREP.replace(
         "\"uri\": \"src/web/views.py\"",
         "\"uri\": \"src/web/link.py\"",

@@ -131,7 +131,6 @@ fn the_attack_is_due_by_its_run_and_the_review_reads_no_attack() {
 }
 
 /// A Claude Code that answers with `answer`, in its envelope.
-#[cfg(unix)]
 fn fake_claude(dir: &std::path::Path, answer: &Value) -> std::path::PathBuf {
     let envelope =
         json!({ "type": "result", "result": answer.to_string(), "total_cost_usd": 0.42 });
@@ -147,7 +146,6 @@ fn fake_claude(dir: &std::path::Path, answer: &Value) -> std::path::PathBuf {
     script
 }
 
-#[cfg(unix)]
 #[test]
 fn the_attack_keeps_each_hypothesis_and_its_exploits_out_of_the_checkout() {
     use std::time::{Duration, SystemTime};
@@ -475,7 +473,6 @@ fn git(repo: &std::path::Path, args: &[&str]) {
 }
 
 /// The attack in a repository, its answer `hypotheses`, its config `yaml`.
-#[cfg(unix)]
 fn attacked_with(hypotheses: Value, yaml: &str) -> Value {
     use std::time::{Duration, SystemTime};
     let dir = tempfile::tempdir().expect("dir");
@@ -545,7 +542,6 @@ fn attacked_with(hypotheses: Value, yaml: &str) -> Value {
     done.report
 }
 
-#[cfg(unix)]
 fn two_exploits() -> Value {
     json!([
         { "id": "h1", "title": "a forged cookie is accepted", "file": SENSITIVE, "line": 1, "severity": "high",
@@ -559,7 +555,6 @@ fn two_exploits() -> Value {
 
 /// Without a sandbox the engine runs nothing: each exploit stays tried for
 /// the session, saying why under `ran`.
-#[cfg(unix)]
 #[test]
 fn without_a_sandbox_each_exploit_waits_for_the_session_saying_why() {
     let report = attacked_with(
@@ -585,7 +580,6 @@ fn without_a_sandbox_each_exploit_waits_for_the_session_saying_why() {
 /// confirmed or refuted with no step of the session. Run where the machine
 /// has one: bwrap with a network namespace, or docker with the image
 /// `DEVFLOW_SANDBOX_IMAGE` names.
-#[cfg(unix)]
 #[test]
 fn in_the_sandbox_each_exploit_comes_back_confirmed_or_refuted() {
     let Some(sandbox) = devflow_engine::sandbox::for_test() else {
@@ -612,7 +606,6 @@ fn in_the_sandbox_each_exploit_comes_back_confirmed_or_refuted() {
 /// holds the words it said its failing assertion prints: one that names its
 /// test and fails another way stays tried, saying so. One that said no
 /// words confirms by its test's name, as before.
-#[cfg(unix)]
 #[test]
 fn in_the_sandbox_a_red_exploit_confirms_only_when_it_fails_as_it_said() {
     let Some(sandbox) = devflow_engine::sandbox::for_test() else {
@@ -664,7 +657,6 @@ fn in_the_sandbox_a_red_exploit_confirms_only_when_it_fails_as_it_said() {
 
 /// A repository whose first commit has the hole the exploit shows and whose
 /// second shuts it, with the exploit kept in an attack's run as confirmed.
-#[cfg(unix)]
 fn fixed_repo() -> (tempfile::TempDir, std::path::PathBuf, String, String) {
     let dir = tempfile::tempdir().expect("dir");
     let root = dir.path().canonicalize().expect("root").join("checkout");
@@ -685,13 +677,11 @@ fn fixed_repo() -> (tempfile::TempDir, std::path::PathBuf, String, String) {
 
 /// An attack's report confirmed on the commit with the hole, or on the one
 /// already fixed, proven at HEAD (the fixed one) where a sandbox is.
-#[cfg(unix)]
 fn proven_report(on_fixed: bool) -> (tempfile::TempDir, std::path::PathBuf, Value) {
     proven_saying(on_fixed, None)
 }
 
 /// [`proven_report`], its exploit saying the words it fails with.
-#[cfg(unix)]
 fn proven_saying(
     on_fixed: bool,
     fails_with: Option<&str>,
@@ -735,7 +725,6 @@ fn proven_saying(
 /// Proven where a sandbox is: the exploit red at the commit it was
 /// confirmed on and green at HEAD closes it; green at its base, it does not
 /// reproduce and goes back to the hypotheses. Every worktree is gone after.
-#[cfg(unix)]
 #[test]
 fn a_confirmed_exploit_is_proven_red_at_its_base_and_green_at_head() {
     if devflow_engine::sandbox::for_test().is_none() {
@@ -770,7 +759,6 @@ fn a_confirmed_exploit_is_proven_red_at_its_base_and_green_at_head() {
 /// A proof's base counts red only when the exploit fails as it said: red
 /// another way there shows nothing of the hole, an error side, and the
 /// hole stays unproven.
-#[cfg(unix)]
 #[test]
 fn a_proofs_base_that_is_red_another_way_than_its_exploit_said_is_an_error() {
     if devflow_engine::sandbox::for_test().is_none() {
@@ -792,7 +780,6 @@ fn a_proofs_base_that_is_red_another_way_than_its_exploit_said_is_an_error() {
 
 /// The proof runs at HEAD's commit: a fix left uncommitted is refused
 /// before any sandbox is looked for.
-#[cfg(unix)]
 #[test]
 fn a_proof_waits_for_the_fix_to_be_committed() {
     use std::time::SystemTime;
@@ -855,7 +842,6 @@ fn a_budget_an_older_devflow_wrote_reads_and_is_named_as_no_longer_read() {
 /// An attack has no budget: whatever its ledger says the month's runs
 /// spent, and whatever an older devflow.yaml's budget says, the attacker is
 /// asked, held to its timeout alone, and the ledger keeps no spend.
-#[cfg(unix)]
 #[test]
 fn an_attack_runs_whatever_its_ledger_says_earlier_runs_spent() {
     use std::time::{Duration, SystemTime};
@@ -943,7 +929,6 @@ fn an_attack_runs_whatever_its_ledger_says_earlier_runs_spent() {
 
 /// A turn that gave no answer is kept as not run with why, and no dollar
 /// figure stands for it: an older budget is no estimate of anything.
-#[cfg(unix)]
 #[test]
 fn a_turn_that_never_answered_has_no_cost_estimated_for_it() {
     use std::time::{Duration, SystemTime};
@@ -1005,7 +990,6 @@ fn a_turn_that_never_answered_has_no_cost_estimated_for_it() {
 /// The attack reads the project's threat model and its overlay, proposes the
 /// threat model's update as a diff, and does not run again what it refuted
 /// before while that control is unchanged.
-#[cfg(unix)]
 #[test]
 fn the_attack_reads_the_threat_model_and_keeps_what_it_refuted_refuted() {
     use std::time::{Duration, SystemTime};
@@ -1151,7 +1135,6 @@ fn the_attack_reads_the_threat_model_and_keeps_what_it_refuted_refuted() {
 /// `stages.attack.regression` names payload classes: every attack is given
 /// their cases, and a case the attacker proposes stays in its report until a
 /// person keeps it.
-#[cfg(unix)]
 #[test]
 fn a_regression_class_goes_to_every_attack_and_a_proposed_case_waits_for_a_person() {
     use std::time::{Duration, SystemTime};
@@ -1257,7 +1240,6 @@ fn a_regression_class_goes_to_every_attack_and_a_proposed_case_waits_for_a_perso
 /// What the evidence's scanners found is given to the attacker, which says
 /// of each whether untrusted input reaches it; the report lists the
 /// reachable ones with their fix apart from the rest.
-#[cfg(unix)]
 #[test]
 fn a_scanner_finding_is_called_reachable_or_not_and_the_reachable_stand_apart() {
     use std::time::{Duration, SystemTime};
@@ -1357,7 +1339,6 @@ fn a_scanner_finding_is_called_reachable_or_not_and_the_reachable_stand_apart() 
 /// A scanner finding the attacker said nothing of is not assessed, told apart
 /// from one it called unreachable; the JSON and the tool's summary say how
 /// many were past what one attack is given.
-#[cfg(unix)]
 #[test]
 fn a_scanner_finding_nobody_assessed_is_told_from_one_not_reachable() {
     use std::time::{Duration, SystemTime};
@@ -1445,7 +1426,6 @@ fn a_scanner_finding_nobody_assessed_is_told_from_one_not_reachable() {
 
 /// The attack's packet holds the criteria under a heading the project names,
 /// as the review's does.
-#[cfg(unix)]
 #[test]
 fn the_attacks_packet_reads_criteria_under_the_projects_headings() {
     use std::time::{Duration, SystemTime};
@@ -1507,7 +1487,6 @@ fn the_attacks_packet_reads_criteria_under_the_projects_headings() {
 /// Two declared attackers: their hypotheses are one list naming who found
 /// each, and one that fails leaves its part not run, with nothing switched
 /// in its place.
-#[cfg(unix)]
 #[test]
 fn declared_attackers_are_consolidated_and_a_failed_one_is_not_replaced() {
     use std::time::{Duration, SystemTime};
@@ -1629,7 +1608,6 @@ fn declared_attackers_are_consolidated_and_a_failed_one_is_not_replaced() {
 /// An attack given a workspace flow reads both sides and the contract, and
 /// a hole across the repositories names the fix on each side. A control in
 /// another repository of the flow is checked against that repository.
-#[cfg(unix)]
 #[test]
 fn an_attack_on_a_flow_reads_both_sides_and_names_each_sides_fix() {
     use std::time::{Duration, SystemTime};
@@ -1894,7 +1872,6 @@ fn a_hypothesis_that_could_not_run_stays_held_until_a_run_settles_it() {
 
 /// No turn's dollar cost is read: whatever an attacker's CLI printed, on an
 /// answer or on a failure, the report and the summary say no dollar figure.
-#[cfg(unix)]
 #[test]
 fn an_attackers_dollar_cost_is_never_read_whatever_its_cli_printed() {
     use std::time::{Duration, SystemTime};
