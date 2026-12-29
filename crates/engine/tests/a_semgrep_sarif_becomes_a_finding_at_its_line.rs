@@ -3,6 +3,9 @@
 //! code. The fixture is semgrep 1.185.0's own output over a small Flask
 //! file, its rules cut to the five it reported.
 
+mod common;
+
+use devflow_engine::paths::Real as _;
 use std::path::Path;
 use std::time::Duration;
 
@@ -64,14 +67,12 @@ fn a_semgrep_sarif_becomes_a_finding_at_its_line() {
 fn a_location_outside_the_checkout_is_never_read() {
     let (dir, root) = checkout();
     std::fs::write(dir.path().join("secret.txt"), "s").expect("outside");
-    let outside = format!("file://{}", dir.path().join("secret.txt").display());
-    let inside = format!(
-        "file://{}",
-        root.canonicalize()
-            .expect("root")
-            .join("src/web/views.py")
-            .display()
-    );
+    let uri = |at: &Path| {
+        let at = devflow_engine::paths::slashed(at);
+        format!("file://{}{at}", if cfg!(windows) { "/" } else { "" })
+    };
+    let outside = uri(&dir.path().join("secret.txt"));
+    let inside = uri(&root.real().expect("root").join("src/web/views.py"));
     for (uri, kept) in [
         ("../secret.txt", false),
         ("src/../../secret.txt", false),
@@ -95,13 +96,11 @@ fn a_location_outside_the_checkout_is_never_read() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_link_out_of_the_checkout_is_never_read() {
     let (dir, root) = checkout();
     std::fs::write(dir.path().join("secret.txt"), "s").expect("outside");
-    std::os::unix::fs::symlink(dir.path().join("secret.txt"), root.join("src/web/link.py"))
-        .expect("link");
+    common::linked(dir.path().join("secret.txt"), root.join("src/web/link.py")).expect("link");
     let sarif = SEMGREP.replace(
         "\"uri\": \"src/web/views.py\"",
         "\"uri\": \"src/web/link.py\"",
@@ -140,7 +139,7 @@ fn a_sarif_check_is_judged_by_its_report_not_its_exit_code() {
         "found",
         &check(format!(
             "cp '{}' \"$DEVFLOW_REPORT_DIR/semgrep.sarif\"; exit 1",
-            fixture.display()
+            devflow_engine::paths::slashed(&fixture)
         )),
     );
     assert_eq!(found.verdict, Verdict::Passed, "{found:?}");
@@ -169,7 +168,7 @@ fn a_sarif_check_is_judged_by_its_report_not_its_exit_code() {
         "failed",
         &check(format!(
             "cp '{}' \"$DEVFLOW_REPORT_DIR/semgrep.sarif\"",
-            fixture.display()
+            devflow_engine::paths::slashed(&fixture)
         )),
     );
     assert_eq!(failed.verdict, Verdict::Failed);
@@ -193,7 +192,7 @@ fn what_semgrep_found_is_kept_in_the_evidence_and_named_in_the_review_packet() {
     std::fs::write(&fixture, SEMGREP).expect("fixture");
     let config = config::parse(&format!(
         "version: 2\nstages:\n  - uses: builtin/execution\n    checks:\n      - {{ name: semgrep, run: \"cp '{}' \\\"$DEVFLOW_REPORT_DIR/semgrep.sarif\\\"; exit 1\", report: sarif }}\n",
-        fixture.display()
+        devflow_engine::paths::slashed(&fixture)
     ))
     .expect("config");
     let runs = Runs {

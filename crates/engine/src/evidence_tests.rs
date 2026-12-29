@@ -1,3 +1,4 @@
+use crate::paths::Real as _;
 use std::path::Path;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -349,9 +350,10 @@ fn the_report_leads_to_a_short_summary_with_the_counts_the_failures_and_the_path
     assert_eq!(unit["failures"][0]["name"], "an empty title is refused");
     assert_eq!(unit["failures"][0]["message"], "expected an error");
     assert_eq!(unit["last_lines"], json!(["the last words"]));
-    let run = runs_of(&root.path().canonicalize().expect("real"))
+    let run = runs_of(&root.path().real().expect("real"))
         .home
-        .join("card_1/20261011T143005Z")
+        .join("card_1")
+        .join("20261011T143005Z")
         .display()
         .to_string();
     assert_eq!(said["run"], run);
@@ -730,7 +732,6 @@ fn the_gate_looks_for_a_proof_again_and_says_the_criterion_green_by_the_same_rul
     assert_eq!(rechecked(&before, &folder, root.path()), before);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_link_in_a_reused_runs_folder_is_never_followed() {
     let root = committed();
@@ -740,8 +741,8 @@ fn a_link_in_a_reused_runs_folder_is_never_followed() {
     )]);
     let first = run_of(root.path(), &config, &nothing_asked(), "Rename", 0);
     let unit = root.path().join(&first.folder).join("unit");
-    std::os::unix::fs::symlink("..", unit.join("up")).expect("a loop");
-    std::os::unix::fs::symlink("/", unit.join("everything")).expect("out");
+    crate::agents::tests::linked("..", unit.join("up")).expect("a loop");
+    crate::agents::tests::linked("/", unit.join("everything")).expect("out");
     let again = run_of(root.path(), &config, &nothing_asked(), "Rename", 1);
     assert_eq!(again.reused_from.as_deref(), Some(first.stamp.as_str()));
     let copied = root.path().join(&again.folder).join("unit");

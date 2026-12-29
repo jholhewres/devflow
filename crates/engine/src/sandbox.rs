@@ -8,6 +8,7 @@
 //! The checkout is never written; a cloud's metadata service and every host
 //! outside are unreachable, as is any third party.
 
+use crate::paths::Real;
 use std::ffi::OsStr;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -187,8 +188,25 @@ impl Printed {
     }
 }
 
+/// Why no attack runs on Windows, as it is said wherever one is asked for.
+pub const NOT_ON_WINDOWS: &str =
+    "the attack does not run on Windows: devflow has no sandbox there \
+     yet, and an exploit never runs without one. Attack the change on Linux or macOS, and finish \
+     its item there";
+
+/// Whether an attack may run on this system at all. Elsewhere, with no
+/// sandbox found, the session runs each exploit under its own permissions;
+/// on Windows no exploit is run, so none is asked for either.
+pub fn attacks_here() -> Result<(), String> {
+    if cfg!(windows) {
+        return Err(NOT_ON_WINDOWS.to_owned());
+    }
+    Ok(())
+}
+
 /// The sandbox `choice` asks for, found on `path`, or why there is none.
 pub fn found(choice: SandboxChoice, image: Option<&str>, path: &OsStr) -> Result<Sandbox, String> {
+    attacks_here()?;
     let on_path = |name: &str| crate::env::found_on(path, OsStr::new(name));
     let prlimit = on_path("prlimit");
     let bwrap = || -> Result<Sandbox, String> {
@@ -737,7 +755,7 @@ fn language_with(
                 .chain(main_worktree(&tree.root))
                 .collect();
             for root in roots.clone() {
-                if let Ok(real) = root.canonicalize() {
+                if let Ok(real) = root.real() {
                     if !roots.contains(&real) {
                         roots.push(real);
                     }
@@ -1146,8 +1164,6 @@ pub fn argv(
             argv
         }
         Kind::Docker => {
-            // SAFETY: plain syscalls.
-            let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
             let mut argv: Vec<String> = vec![
                 sandbox.program.display().to_string(),
                 "run".into(),
@@ -1156,7 +1172,7 @@ pub fn argv(
                 "--name".into(),
                 name.to_owned(),
                 "--user".into(),
-                format!("{uid}:{gid}"),
+                user(),
                 "--network".into(),
                 sandbox.network.clone().unwrap_or_else(|| "none".to_owned()),
                 "--read-only".into(),
@@ -1207,6 +1223,20 @@ pub fn argv(
     }
 }
 
+/// Who the container runs as: this user, so what it writes stays theirs.
+#[cfg(unix)]
+fn user() -> String {
+    // SAFETY: plain syscalls.
+    let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+    format!("{uid}:{gid}")
+}
+
+/// Never asked: [`found`] gives no sandbox on Windows.
+#[cfg(not(unix))]
+fn user() -> String {
+    "65534:65534".to_owned()
+}
+
 /// `command` after the lines [`Seen`] runs before it.
 fn with_prelude(seen: &Seen, command: &str) -> String {
     match &seen.prelude {
@@ -1240,7 +1270,7 @@ pub fn dependencies_for(checkout: &Path) -> Vec<PathBuf> {
 
 /// The repository's main worktree, when `checkout` is another.
 fn main_worktree(checkout: &Path) -> Option<PathBuf> {
-    let same = |a: &Path, b: &Path| match (a.canonicalize(), b.canonicalize()) {
+    let same = |a: &Path, b: &Path| match (a.real(), b.real()) {
         (Ok(a), Ok(b)) => a == b,
         _ => a == b,
     };
@@ -1359,7 +1389,7 @@ pub fn place(tree: &Path, relative: &str, code: &str) -> Result<PathBuf, String>
     let relative = crate::attack::exploit_path(relative)?;
     let out = || format!("`{relative}` leads out of the worktree");
     let root = tree
-        .canonicalize()
+        .real()
         .map_err(|err| format!("{}: {err}", tree.display()))?;
     let at = tree.join(&relative);
     if std::fs::symlink_metadata(&at).is_ok() {
@@ -1372,16 +1402,13 @@ pub fn place(tree: &Path, relative: &str, code: &str) -> Result<PathBuf, String>
     let there = parent
         .ancestors()
         .find(|one| one.exists())
-        .and_then(|one| one.canonicalize().ok())
+        .and_then(|one| one.real().ok())
         .ok_or_else(out)?;
     if !there.starts_with(&root) {
         return Err(out());
     }
     std::fs::create_dir_all(parent).map_err(|err| format!("{}: {err}", parent.display()))?;
-    if !parent
-        .canonicalize()
-        .is_ok_and(|parent| parent.starts_with(&root))
-    {
+    if !parent.real().is_ok_and(|parent| parent.starts_with(&root)) {
         return Err(out());
     }
     std::fs::write(&at, code).map_err(|err| format!("{}: {err}", at.display()))?;
@@ -1496,9 +1523,6 @@ pub fn run_saying(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    // A session of its own: on a timeout its whole group is ended, and
-    // nothing outside it.
-    crate::runner::descendants::in_a_session_of_its_own(&mut child);
     let failed = |why: String| Ran {
         outcome: Outcome::Failed(why),
         exit: None,
@@ -1510,21 +1534,22 @@ pub fn run_saying(
         duration_ms: began.elapsed().as_millis() as u64,
         printed: Printed::default(),
     };
-    let mut child = match child.spawn() {
-        Ok(child) => child,
+    // On a timeout all it started is ended, and nothing else.
+    let mut tree = match crate::runner::descendants::started(&mut child) {
+        Ok(tree) => tree,
         Err(err) => return failed(format!("{}: {err}", argv[0])),
     };
     // Both read at once: a test that fills one pipe never waits on the other.
-    let out = child.stdout.take().map(drained);
-    let err = child.stderr.take().map(drained);
+    let out = tree.child.stdout.take().map(drained);
+    let err = tree.child.stderr.take().map(drained);
     let deadline = began + limits.time;
     let status = loop {
-        match child.try_wait() {
+        match tree.child.try_wait() {
             Ok(Some(status)) => break Some(status),
             Ok(None) if Instant::now() >= deadline || crate::call::cancelled() => {
                 // The whole group: a test may have spawned its own.
-                crate::runner::descendants::end_it_all(&mut child);
-                let _ = child.wait();
+                tree.end();
+                let _ = tree.child.wait();
                 if sandbox.kind == Kind::Docker {
                     // The client gone, the container would run on.
                     let _ = Command::new(&sandbox.program)

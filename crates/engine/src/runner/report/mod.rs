@@ -107,7 +107,7 @@ pub(crate) fn relative(path: &str, cwd: &Path) -> String {
     let path = path.strip_prefix("file://").unwrap_or(path);
     Path::new(path)
         .strip_prefix(cwd)
-        .map(|rest| rest.display().to_string())
+        .map(crate::paths::slashed)
         .unwrap_or_else(|_| path.to_owned())
 }
 

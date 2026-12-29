@@ -200,14 +200,13 @@ fn a_report_past_the_ceiling_is_not_read() {
     assert_eq!(read(Some(dir.path()), None, Path::new(CWD)), None);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_link_in_the_folder_is_not_followed() {
     let dir = tempfile::tempdir().expect("tempdir");
     let outside = tempfile::tempdir().expect("tempdir");
     let target = outside.path().join("report.json");
     std::fs::write(&target, fixture!("vitest-passed.json")).unwrap();
-    std::os::unix::fs::symlink(&target, dir.path().join("report.json")).unwrap();
+    crate::agents::tests::linked(&target, dir.path().join("report.json")).unwrap();
     assert_eq!(read(Some(dir.path()), None, Path::new(CWD)), None);
 }
 

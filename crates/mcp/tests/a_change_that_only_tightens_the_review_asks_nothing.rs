@@ -13,7 +13,6 @@ const BASE: &str = "  block_on: [critical, high]\n";
 const TIGHTER: &str = "  block_on: [critical, high, medium]\n";
 const THREATS: &str = "## Wanted\n- account takeover\n";
 
-#[cfg(unix)]
 fn tightened() -> common::item::Started {
     let mut project = started(&[
         (".devflow/devflow.yaml", &yaml(BASE)),
@@ -38,7 +37,6 @@ fn tightened() -> common::item::Started {
     project
 }
 
-#[cfg(unix)]
 #[test]
 fn a_tighter_block_on_holds_on_the_change_that_brings_it() {
     let mut project = tightened();
@@ -54,7 +52,6 @@ fn a_tighter_block_on_holds_on_the_change_that_brings_it() {
     assert!(persona.contains("Titles are trimmed."), "{persona}");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_clean_change_that_tightens_passes_the_gate_with_nothing_to_confirm() {
     let mut project = tightened();
@@ -66,7 +63,6 @@ fn a_clean_change_that_tightens_passes_the_gate_with_nothing_to_confirm() {
     assert!(ok && said.contains("nothing to confirm"), "{said}");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_review_without_an_item_is_never_held_for_what_its_range_loosens() {
     let mut project = started(&[(".devflow/devflow.yaml", &yaml(TIGHTER))]);

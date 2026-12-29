@@ -6,6 +6,7 @@
 //! item's beginning counts only when it starts where a covered one ended,
 //! and only as its copy outside the checkout has it ([`crate::lineage`]).
 
+use crate::paths::Real;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
@@ -140,7 +141,7 @@ fn names(runs: &Runs, card: &str) -> Vec<String> {
 }
 
 fn real(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+    path.real().unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// The copy's word, with each hole confirmed only in the checkout beside it,

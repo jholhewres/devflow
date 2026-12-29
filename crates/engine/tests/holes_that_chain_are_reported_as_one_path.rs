@@ -3,11 +3,10 @@
 //! them, is listed in the reports with each step's id, file and class, and
 //! is confirmed only by its own exploit's run.
 
-#![cfg(unix)]
-
 mod common;
 
 use devflow_engine::config::{self, Config};
+use devflow_engine::paths::Real as _;
 use devflow_engine::{attack, attack_report, Dialect};
 use serde_json::{json, Value};
 
@@ -143,9 +142,10 @@ fn chains_section(markdown: &str) -> String {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_chain_of_two_holes_is_kept_by_their_ids_and_reported_with_each_steps_id_file_and_class() {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let (done, _) = attacked(&root);
     let report = &done.report;
     let list = report["hypotheses"].as_array().expect("hypotheses");
@@ -190,9 +190,10 @@ fn a_chain_of_two_holes_is_kept_by_their_ids_and_reported_with_each_steps_id_fil
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_chain_is_confirmed_only_by_its_own_exploits_run_never_by_its_steps() {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let (done, config) = attacked(&root);
     let folder = std::path::Path::new(&done.folder);
     // A confirmed run quotes the words its exploit said it fails with.

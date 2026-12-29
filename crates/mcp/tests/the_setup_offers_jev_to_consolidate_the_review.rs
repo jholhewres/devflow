@@ -6,6 +6,7 @@
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -24,7 +25,7 @@ fn git(repo: &Path, args: &[&str]) {
 /// A project nothing set up yet, and a home that keeps a key when `key`.
 fn new_project(key: bool) -> (tempfile::TempDir, PathBuf, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
-    let base = dir.path().canonicalize().unwrap();
+    let base = dir.path().real().unwrap();
     let (root, home) = (base.join("repo"), base.join("home"));
     std::fs::create_dir_all(&root).unwrap();
     git(&root, &["init", "-q", "--initial-branch=main"]);

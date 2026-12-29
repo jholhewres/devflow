@@ -71,6 +71,8 @@ pub mod locate;
 pub mod models;
 mod node;
 #[doc(hidden)]
+pub mod paths;
+#[doc(hidden)]
 pub mod payloads;
 pub mod pinning;
 pub mod plan;

@@ -7,7 +7,6 @@ mod common;
 use common::item::{git, started, write, yaml, ITEM};
 use serde_json::json;
 
-#[cfg(unix)]
 #[test]
 fn loosening_again_after_the_yes_holds_the_gate_again() {
     let mut project = started(&[(

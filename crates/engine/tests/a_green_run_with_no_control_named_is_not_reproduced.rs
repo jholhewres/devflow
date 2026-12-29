@@ -4,10 +4,10 @@
 //! and the next attack is free to try it again. Only a refutation with its
 //! control named for its run, or read in the code, is refuted before; a
 //! control counts only when it names a file of the checkout at HEAD.
-#![cfg(unix)]
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -60,7 +60,7 @@ struct Project {
 
 fn project() -> Project {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let checkout = root.join("checkout");
     std::fs::create_dir_all(checkout.join("src/auth")).expect("checkout");
     git(&checkout, &["init", "-q"]);
@@ -175,6 +175,7 @@ fn listed(prompt: &str, heading: &str) -> Vec<Value> {
 /// What the attacker refuted reading the code is refuted before, its
 /// control kept only when it names a file at HEAD.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_green_run_with_no_control_named_is_listed_not_reproduced_and_tried_again() {
     let project = project();
     let answered = json!([

@@ -12,7 +12,6 @@ const HOLDS_ON_MEDIUM: &str = "  block_on: [critical, high, medium]\n";
 const ONLY_CRITICAL: &str = "  block_on: [critical]\n";
 const NOT_ON_MEDIUM: &str = "  block_on: [critical, high]\n";
 
-#[cfg(unix)]
 #[test]
 fn a_medium_finding_blocks_the_change_that_stopped_holding_on_medium() {
     let mut project = started(&[(".devflow/devflow.yaml", &yaml(HOLDS_ON_MEDIUM))]);
@@ -38,7 +37,6 @@ fn a_medium_finding_blocks_the_change_that_stopped_holding_on_medium() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn the_same_finding_blocks_nothing_where_medium_never_held() {
     // The rule under test is the BASE's, not a wider one: where the

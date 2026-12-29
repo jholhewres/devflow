@@ -8,10 +8,12 @@
 
 use std::io::{Read, Write};
 use std::path::Path;
-use std::process::{Child, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+
+use crate::runner::descendants::{started, Tree};
 
 /// One agent CLI a reviewer runs on headless: how it is started, how its
 /// print mode takes a prompt, and how its answer is read.
@@ -483,9 +485,9 @@ fn drained(from: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<
 /// How often a running review is looked at.
 const EVERY: Duration = Duration::from_millis(100);
 
-fn waited(child: &mut Child, deadline: Instant) -> Option<std::process::ExitStatus> {
+fn waited(tree: &mut Tree, deadline: Instant) -> Option<std::process::ExitStatus> {
     loop {
-        match child.try_wait() {
+        match tree.child.try_wait() {
             Ok(Some(status)) => return Some(status),
             Ok(None) if Instant::now() < deadline && !crate::call::cancelled() => {
                 std::thread::sleep(EVERY)
@@ -493,8 +495,8 @@ fn waited(child: &mut Child, deadline: Instant) -> Option<std::process::ExitStat
             _ => {
                 // The CLI and everything it started: a timed-out reader left
                 // running would go on spending beside the one asked again.
-                crate::runner::descendants::end_it_all(child);
-                let _ = child.wait();
+                tree.end();
+                let _ = tree.child.wait();
                 return None;
             }
         }
@@ -509,6 +511,15 @@ pub fn review(asked: &Review<'_>) -> Result<Reviewed, Unreviewed> {
     if let Some(cli) = Cli::of(agent.id()) {
         read_only(cli).map_err(Unreviewed::Failed)?;
     }
+    // A command line there holds 32 thousand characters, and a `.cmd` no
+    // line break: a prompt in it would be cut or refused.
+    if cfg!(windows) && !agent.on_stdin() {
+        return Err(Unreviewed::Failed(format!(
+            "{} takes its prompt as an argument, which does not run on Windows yet: name claude or \
+             codex",
+            agent.id()
+        )));
+    }
     let mut command = crate::env::command(asked.program);
     command
         .args(agent.argv(asked.model, asked.prompt))
@@ -518,13 +529,12 @@ pub fn review(asked: &Review<'_>) -> Result<Reviewed, Unreviewed> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    // Its own group, so a timeout ends all it started.
-    crate::runner::descendants::in_a_session_of_its_own(&mut command);
-    let mut child = command.spawn().map_err(|err| match err.kind() {
+    // Held together, so a timeout ends all it started.
+    let mut tree = started(&mut command).map_err(|err| match err.kind() {
         std::io::ErrorKind::NotFound => Unreviewed::Missing,
         _ => Unreviewed::Failed(format!("could not start: {err}")),
     })?;
-    let stdin = child.stdin.take();
+    let stdin = tree.child.stdin.take();
     let prompt = agent.on_stdin().then(|| asked.prompt.to_owned());
     // Its own thread: a prompt past the pipe's buffer would block until the
     // CLI reads it, and the CLI may read it only after we read its output.
@@ -533,9 +543,9 @@ pub fn review(asked: &Review<'_>) -> Result<Reviewed, Unreviewed> {
             let _ = stdin.write_all(prompt.as_bytes());
         }
     });
-    let stdout = drained(child.stdout.take());
-    let stderr = drained(child.stderr.take());
-    let Some(status) = waited(&mut child, began + asked.deadline) else {
+    let stdout = drained(tree.child.stdout.take());
+    let stderr = drained(tree.child.stderr.take());
+    let Some(status) = waited(&mut tree, began + asked.deadline) else {
         return Err(Unreviewed::TimedOut);
     };
     let _ = writing.join();

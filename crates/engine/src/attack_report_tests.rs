@@ -418,7 +418,6 @@ fn the_report_is_written_as_md_json_sarif_and_its_drafts() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_report_is_never_written_through_a_link_out_of_its_run() {
     let dir = tempfile::tempdir().expect("dir");
@@ -426,18 +425,17 @@ fn a_report_is_never_written_through_a_link_out_of_its_run() {
     std::fs::create_dir_all(&folder).expect("run");
     let outside = dir.path().join("outside.md");
     std::fs::write(&outside, "kept").expect("outside");
-    std::os::unix::fs::symlink(&outside, folder.join(MARKDOWN)).expect("link");
+    crate::agents::tests::linked(&outside, folder.join(MARKDOWN)).expect("link");
     assert!(written(&folder, &report()).is_err());
     assert_eq!(std::fs::read_to_string(&outside).expect("outside"), "kept");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_draft_is_never_written_through_a_linked_drafts_folder() {
     let dir = tempfile::tempdir().expect("dir");
     let folder = dir.path().join("run");
     std::fs::create_dir_all(&folder).expect("run");
-    std::os::unix::fs::symlink(dir.path(), folder.join(DRAFTS)).expect("link");
+    crate::agents::tests::linked(dir.path(), folder.join(DRAFTS)).expect("link");
     assert!(written(&folder, &report()).is_err());
     assert!(
         folder.join(MARKDOWN).exists(),

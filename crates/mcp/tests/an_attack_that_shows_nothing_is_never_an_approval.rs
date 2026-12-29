@@ -2,7 +2,6 @@
 //! devflow's Stop hook runs too: the hook leaves it alone, so its last
 //! message is the JSON devflow asked for. And an attack nobody answered, or
 //! that holds no hypothesis, approves nothing, whichever version wrote it.
-#![cfg(unix)]
 
 mod common;
 
@@ -41,6 +40,7 @@ fn hooked(it: &Attacked) {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn the_stop_hook_does_not_send_an_items_attacker_back() {
     let (mut it, _) = changed();
     hooked(&it);
@@ -66,6 +66,7 @@ fn the_working_session_is_still_sent_back() {
             .args(["hook", "stop", "--agent", "claude"])
             .current_dir(&it.at.root)
             .env("HOME", home)
+            .env("USERPROFILE", home)
             .env("XDG_CONFIG_HOME", home.join("config"))
             .env("XDG_CACHE_HOME", home.join("cache"))
             .stdin(Stdio::piped())
@@ -85,6 +86,7 @@ fn the_working_session_is_still_sent_back() {
 /// No readable answer, or no hypothesis: no approval, the gate holds, the
 /// status says it did not run, and the same call attacks again.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn an_attack_with_no_answer_or_no_hypothesis_approves_nothing() {
     for answer in [
         PROSE.to_owned(),
@@ -115,6 +117,7 @@ fn assert_status_says_so(it: &mut Attacked) {
 /// The status asks again only where the gate does: a small change is due no
 /// attack under `sensitive`, though one asked for by name came back empty.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn the_status_asks_for_no_attack_the_gate_does_not() {
     let mut it = attacked("sensitive", "");
     it.commit(&[("notes.txt", "a line\n")]);
@@ -146,6 +149,10 @@ fn an_empty_approval_already_kept_holds_the_gate() {
                 .contains("run the attack stage again"),
             "{gate}"
         );
+        // No attack runs on Windows: there it goes on holding.
+        if cfg!(windows) {
+            continue;
+        }
         it.attack();
         assert_eq!(it.turns("attack"), 1);
         assert_eq!(it.gate()["result"], "passed");
@@ -155,6 +162,7 @@ fn an_empty_approval_already_kept_holds_the_gate() {
 /// An attacker that finds nothing new and names again what was refuted
 /// before answered: the item is not asked for the same attack for ever.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn naming_again_what_was_refuted_before_is_an_answer() {
     let (mut it, _) = changed();
     let mut tried = refuted();

@@ -4,10 +4,10 @@
 //! ends with 0, or says the line that stopped it and the field to change
 //! and ends with 1; with no sandbox it says the session would run the
 //! exploits, and does not fail. The checkout is never written.
-#![cfg(unix)]
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -25,6 +25,7 @@ fn devflow(dir: &Path, root: &Path, bin: Option<&Path>, args: &[&str]) -> Output
         .current_dir(root)
         .env("PATH", path)
         .env("HOME", dir.join("home"))
+        .env("USERPROFILE", dir.join("home"))
         .env("XDG_CONFIG_HOME", dir.join("home/config"))
         .env("XDG_CACHE_HOME", dir.join("home/cache"))
         .env("DEVFLOW_NO_UPDATE", "1")
@@ -47,7 +48,7 @@ fn git(root: &Path, args: &[&str]) -> String {
 /// stage on with `attack` under it.
 fn project(attack: &str) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap().join("checkout");
+    let root = dir.path().real().unwrap().join("checkout");
     std::fs::create_dir_all(root.join(".devflow")).unwrap();
     std::fs::write(root.join("go.mod"), "module example.test/app\n\ngo 1.21\n").unwrap();
     std::fs::write(root.join("app.go"), "package main\n\nfunc main() {}\n").unwrap();
@@ -104,6 +105,7 @@ fn said(out: &Output) -> String {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_working_command_and_sandbox_are_said_ready_and_a_broken_one_is_to_fix() {
     let docker_go = format!("{GO}    sandbox: docker\n    image: golang:1\n");
     // A stand-in that answers as `go test -v` does of the two canaries.
@@ -154,6 +156,7 @@ fn a_working_command_and_sandbox_are_said_ready_and_a_broken_one_is_to_fix() {
 /// Abuse case: a devflow.yaml names a command and an image, and the person
 /// never switched devflow on for the project. Nothing of the file runs.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_project_the_person_did_not_switch_on_gets_no_canary() {
     let (dir, root) = project(&format!("{GO}    sandbox: docker\n    image: golang:1\n"));
     switch(dir.path(), &root, false);
@@ -171,6 +174,7 @@ fn a_project_the_person_did_not_switch_on_gets_no_canary() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn with_no_sandbox_the_session_would_run_the_exploits_and_nothing_fails() {
     let (dir, root) = project(&format!("{GO}    sandbox: off\n"));
     let out = devflow(dir.path(), &root, None, &["doctor", "--attack"]);

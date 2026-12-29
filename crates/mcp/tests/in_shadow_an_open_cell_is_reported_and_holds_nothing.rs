@@ -17,7 +17,6 @@ fn gate(review: &str) -> Value {
     project.mcp.call("gate", json!({ "item": ITEM }))
 }
 
-#[cfg(unix)]
 #[test]
 fn in_shadow_an_open_cell_is_reported_and_holds_nothing() {
     let shadow = gate("  block_on: [critical, high]\n");

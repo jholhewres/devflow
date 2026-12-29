@@ -3,7 +3,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
 use devflow_engine::folder::State;
@@ -62,7 +62,7 @@ pub fn findings(
     match register::on_path(register::NAME) {
         Some(found) => said.push(ok(format!("devflow is on PATH at {}", found.display()))),
         None => said.push(bad(
-            "devflow is not on PATH: add its folder (install.sh puts it in ~/.local/bin) to your shell's profile",
+            "devflow is not on PATH: add its folder (the installer puts it in ~/.local/bin) to your PATH",
         )),
     }
     if register::on_path("git").is_some() {
@@ -191,21 +191,20 @@ const CODEX_WAIT: Duration = Duration::from_secs(10);
 /// where it cannot open every such turn is spent for nothing. `None` when it
 /// opens, or when this Codex cannot be asked.
 fn codex_sandbox(codex: &Path) -> Option<Said> {
-    let mut child = Command::new(codex)
+    let mut command = devflow_engine::env::command(codex);
+    command
         .args(["sandbox", "--", "true"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::piped());
+    let mut tree = devflow_engine::runner::descendants::started(&mut command).ok()?;
     let until = Instant::now() + CODEX_WAIT;
     let ended = loop {
-        match child.try_wait() {
+        match tree.child.try_wait() {
             Ok(Some(ended)) => break ended,
             Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
             _ => {
-                let _ = child.kill();
-                let _ = child.wait();
+                tree.end();
                 return None;
             }
         }
@@ -215,7 +214,12 @@ fn codex_sandbox(codex: &Path) -> Option<Said> {
         return None;
     }
     let mut printed = String::new();
-    let _ = child.stderr.take()?.take(4096).read_to_string(&mut printed);
+    let _ = tree
+        .child
+        .stderr
+        .take()?
+        .take(4096)
+        .read_to_string(&mut printed);
     let why: String = printed
         .lines()
         .find(|line| !line.trim().is_empty())?
@@ -301,6 +305,7 @@ fn hides_devflow(dir: &Path) -> bool {
 }
 
 /// The most processes walked up from this one.
+#[cfg(unix)]
 const MOST_ANCESTORS: usize = 32;
 
 /// The command line of each process this one runs under, nearest first.
@@ -395,7 +400,8 @@ fn project(root: &Path, consent: &Consent) -> Vec<Said> {
             let path = std::env::var_os("PATH").unwrap_or_default();
             if config.stages_on().contains(&"attack") {
                 said.push(sandbox(&config.stages.attack, &path));
-                if !test_set(&config.stages.attack) {
+                let here = devflow_engine::sandbox::attacks_here().is_ok();
+                if here && !test_set(&config.stages.attack) {
                     said.push(maybe(format!(
                         "stages.attack.test is not set, the command that runs one exploit: the \
                          session runs each exploit itself. `{}` sets it as the project runs its \
@@ -605,9 +611,14 @@ fn sandbox(attack: &devflow_engine::config::Attack, path: &std::ffi::OsStr) -> S
             }
             ok(what)
         }
-        Err(why) => maybe(format!(
-            "the attack has no sandbox here ({why}): the session runs each exploit itself"
-        )),
+        Err(why) => maybe(match sandbox::attacks_here() {
+            Err(never) => format!(
+                "{never}: a change it is due on stays held here, and no attack counts as approved"
+            ),
+            Ok(()) => format!(
+                "the attack has no sandbox here ({why}): the session runs each exploit itself"
+            ),
+        }),
     }
 }
 
@@ -664,6 +675,7 @@ struct Trial {
 fn trial(root: &Path, consent: &Consent, path: &std::ffi::OsStr) -> Result<Trial, Said> {
     use devflow_engine::canary::Runner;
     use devflow_engine::config::SandboxChoice;
+    devflow_engine::sandbox::attacks_here().map_err(maybe)?;
     let project = Project::at(root);
     let layout = project.layout();
     let config = match project.read() {
@@ -883,10 +895,7 @@ pub fn run(root: &Path, attack: bool) -> ExitCode {
         )
     } else {
         let machine = Machine::here();
-        let bin = std::env::current_exe()
-            .and_then(|path| path.canonicalize().or(Ok(path)))
-            .map(|path| path.display().to_string())
-            .unwrap_or_else(|_| register::NAME.to_owned());
+        let bin = register::named(std::env::current_exe());
         let said = findings(root, &machine, &Consent::of_user(), &bin, &ancestors());
         said.iter().for_each(printed);
         said

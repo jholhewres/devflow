@@ -9,7 +9,6 @@ use serde_json::json;
 
 const CODE: &str = "fn rename(title: &str) -> String {\n    let kept = title.to_owned();\n    kept\n}\n\nfn trim(title: &str) -> &str {\n    title.trim()\n}\n";
 
-#[cfg(unix)]
 #[test]
 fn one_quoted_line_is_one_finding_found_by_both() {
     let mut project = started(&[

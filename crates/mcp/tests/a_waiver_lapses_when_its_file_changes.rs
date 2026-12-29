@@ -10,7 +10,6 @@ use serde_json::{json, Value};
 const FIND: &str =
     "def find(cursor, id):\n    cursor.execute(\"SELECT * FROM t WHERE id = \" + id)\n";
 
-#[cfg(unix)]
 #[test]
 fn a_waiver_lapses_when_its_file_changes() {
     let mut project = started(&[(".devflow/devflow.yaml", &yaml("  coverage: enforce\n"))]);

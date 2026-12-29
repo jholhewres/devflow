@@ -3,6 +3,7 @@
 //! and a PoC run said to have reached any other is refused, by the rule and
 //! by the review that records it.
 
+use devflow_engine::paths::Real as _;
 use std::net::IpAddr;
 use std::time::{Duration, SystemTime};
 
@@ -160,7 +161,7 @@ fn verify(
 #[test]
 fn a_review_records_no_poc_run_against_a_host_devflow_yaml_does_not_list() {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let listed = config::parse(
         "version: 2\nreview:\n  reviewers:\n    - { agent: claude, persona: devflow-all }\nsecurity:\n  targets:\n    - http://localhost:8080\n",
     )

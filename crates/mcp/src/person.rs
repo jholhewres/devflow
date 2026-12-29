@@ -317,7 +317,10 @@ impl Person {
     fn asked(&self, server: &Server, message: &str, schema: Value) -> Answer {
         let counted = self.next.fetch_add(1, Ordering::SeqCst);
         let id = if self.random {
-            format!("{ASKED}{}", unguessable())
+            let Some(random) = unguessable() else {
+                return Answer::Unasked("this system gives no random number".to_owned());
+            };
+            format!("{ASKED}{random}")
         } else {
             format!("{ASKED}{counted}")
         };
@@ -371,20 +374,12 @@ impl Person {
 }
 
 /// 128 bits from the system's random source: an id a reply cannot be
-/// written for before the question is out. Without that source, a digest of
-/// what differs from one moment to the next.
-fn unguessable() -> String {
+/// written for before the question is out. Without that source, none: an id
+/// that could be guessed would let another answer for the person.
+fn unguessable() -> Option<String> {
     let mut bytes = [0u8; 16];
-    let read = std::fs::File::open("/dev/urandom").and_then(|mut file| file.read_exact(&mut bytes));
-    if read.is_err() {
-        use sha2::Digest;
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default();
-        let seed = format!("{now:?} {} {:p}", std::process::id(), &bytes);
-        bytes.copy_from_slice(&sha2::Sha256::digest(seed.as_bytes())[..16]);
-    }
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    getrandom::fill(&mut bytes).ok()?;
+    Some(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 /// The client's reply to a question, as the person's answer.

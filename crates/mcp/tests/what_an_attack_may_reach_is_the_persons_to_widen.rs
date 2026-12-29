@@ -6,6 +6,7 @@
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::Path;
 
 use common::Mcp;
@@ -13,10 +14,11 @@ use common::Mcp;
 use serde_json::{json, Value};
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn what_an_attack_may_reach_is_the_persons_to_widen() {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     let mut mcp = Mcp::start(&root, home.path());
     mcp.ask("initialize", json!({ "protocolVersion": "2025-06-18" }));
 

@@ -57,7 +57,7 @@ pub fn evidence(server: &Server, params: Value) -> Result<Value, String> {
     );
     let under = run
         .strip_prefix(&project.root)
-        .map(|relative| relative.display().to_string())
+        .map(devflow_engine::paths::slashed)
         .unwrap_or_else(|_| found.folder.clone());
     let mut answer = evidence::summary(&found, &attached, &under);
     if asked.checks.is_none() {

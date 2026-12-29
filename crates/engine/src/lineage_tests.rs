@@ -134,9 +134,8 @@ fn a_lineage_inside_the_checkout_is_refused_before_anything_is_written() {
         !checkout.join(".devflow").exists(),
         "nothing made in the checkout"
     );
-    #[cfg(unix)]
     {
-        std::os::unix::fs::symlink(&checkout, dir.path().join("linked")).expect("link");
+        crate::agents::tests::linked(&checkout, dir.path().join("linked")).expect("link");
         assert!(home(&dir.path().join("linked"), &checkout).is_err());
         assert!(!checkout.join(LINEAGE).exists(), "nothing made through it");
     }
@@ -153,8 +152,7 @@ fn the_copy_holds_only_a_runs_own_files_within_their_ceilings() {
     std::fs::create_dir_all(&checkout).expect("repo");
     let (_, run) = run_in_checkout(&checkout, 0);
     std::fs::write(dir.path().join("secret"), "token").expect("secret");
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(dir.path().join("secret"), run.join("exploits/h1/linked.sh"))
+    crate::agents::tests::linked(dir.path().join("secret"), run.join("exploits/h1/linked.sh"))
         .expect("link");
     std::fs::write(
         run.join("exploits/h1/huge.sh"),

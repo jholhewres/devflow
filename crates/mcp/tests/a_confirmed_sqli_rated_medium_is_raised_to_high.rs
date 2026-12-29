@@ -7,7 +7,6 @@ mod common;
 use common::item::{finding_on, findings_of, started, yaml, ITEM};
 use serde_json::json;
 
-#[cfg(unix)]
 #[test]
 fn a_confirmed_sqli_said_medium_holds_as_high() {
     let mut project = started(&[(

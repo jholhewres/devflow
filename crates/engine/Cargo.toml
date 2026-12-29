@@ -24,10 +24,21 @@ quick-xml = "0.41"
 # A name in Unicode, read as the ASCII one DNS resolves: already in the
 # tree through the CLI's HTTP client.
 idna = "1.1"
+# A resolved path without the prefix Windows adds, which git refuses.
+dunce = "1"
 
 [target.'cfg(unix)'.dependencies]
 # A check's shell leads a process group of its own, ended together.
 libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+# The job object that ends a check and all it started.
+windows-sys = { version = "0.61", features = [
+    "Win32_Security",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
 
 [dev-dependencies]
 tempfile.workspace = true

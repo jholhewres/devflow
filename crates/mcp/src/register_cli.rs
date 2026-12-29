@@ -1,6 +1,7 @@
 //! `devflow register` and `devflow unregister`: devflow added to, or taken
 //! out of, each agent CLI and IDE found here or named.
 
+use devflow_engine::paths::Real;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -10,7 +11,7 @@ use crate::{register, Registering};
 /// rule, devflow's section of AGENTS.md) are written or taken out there too.
 pub fn registering(how: &Registering, on: bool, root: &Path) -> ExitCode {
     let mut machine = register::Machine::here();
-    machine.project = devflow_engine::config_in(root).and_then(|_| root.canonicalize().ok());
+    machine.project = devflow_engine::config_in(root).and_then(|_| root.real().ok());
     let tools = match register::chosen(how.tools.as_deref(), &machine) {
         Ok(tools) => tools,
         Err(why) => {
@@ -23,14 +24,7 @@ pub fn registering(how: &Registering, on: bool, root: &Path) -> ExitCode {
         return ExitCode::SUCCESS;
     }
     // Configs read without the shell's PATH get the binary whole.
-    let bin = how
-        .bin
-        .clone()
-        .map(Ok)
-        .unwrap_or_else(std::env::current_exe)
-        .and_then(|path| path.canonicalize().or(Ok(path)))
-        .map(|path| path.display().to_string())
-        .unwrap_or_else(|_| register::NAME.to_owned());
+    let bin = register::named(how.bin.clone().map_or_else(std::env::current_exe, Ok));
     let mut failed = false;
     for tool in tools {
         let steps = if on {

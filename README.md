@@ -40,6 +40,16 @@ switches devflow on after your yes; `devflow doctor` checks it. devflow then
 keeps itself current, from signed releases only. Options and updates:
 [docs/install.md](docs/install.md).
 
+On Windows, in PowerShell, with [Git for Windows](https://git-scm.com/download/win):
+
+```powershell
+irm https://raw.githubusercontent.com/jholhewres/devflow/main/install.ps1 | iex
+devflow setup
+```
+
+On Windows (x86_64) the flow, its checks, reviews and gate run; the attack does not yet, and says so
+([what Windows has](docs/install.md#windows)).
+
 ## Use
 
 | Tool | What it gets |

@@ -8,6 +8,7 @@
 //! `DEVFLOW_NO_UPDATE=1` switches it off. A build from a checkout never
 //! replaces itself: only the release workflow's builds carry the mark.
 
+use devflow_engine::paths::Real;
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
@@ -45,6 +46,13 @@ const _: () = assert!(
 /// The key every release's `checksums.txt` is signed with: minisign's public
 /// key file, `release.pub` at the repository's root.
 pub const RELEASE_KEY: &str = include_str!("../../../release.pub");
+
+/// What installs a release on this system.
+pub const INSTALLER: &str = if cfg!(windows) {
+    "install.ps1"
+} else {
+    "install.sh"
+};
 
 const PLUGIN: &str = "devflow@devflow";
 const MOST_ARCHIVE: u64 = 64 << 20;
@@ -149,7 +157,7 @@ pub struct Here {
 impl Here {
     pub fn now() -> Result<Here, String> {
         let bin = std::env::current_exe()
-            .and_then(|path| path.canonicalize())
+            .and_then(|path| path.real())
             .map_err(|err| format!("where this binary is: {err}"))?;
         Ok(Here {
             version: env!("CARGO_PKG_VERSION").to_owned(),
@@ -235,7 +243,11 @@ pub fn apply(source: &Source, found: &Found, here: &Here) -> Result<(), String> 
     if hex(&Sha256::digest(&bytes)) != want {
         return Err(format!("{name} does not match its checksum"));
     }
-    let binary = binary_in(&bytes, MOST_BINARY)?;
+    let binary = if name.ends_with(".zip") {
+        binary_in_zip(&bytes, MOST_BINARY)?
+    } else {
+        binary_in(&bytes, MOST_BINARY)?
+    };
     let staged = staged(&found.bin, &binary)?;
     if let Err(why) = runs_as(&staged, latest) {
         let _ = fs::remove_file(&staged);
@@ -294,14 +306,16 @@ pub fn archive(version: &str, os: &str, arch: &str) -> Option<String> {
     let os = match os {
         "linux" => "linux",
         "macos" => "darwin",
+        "windows" => "windows",
         _ => return None,
     };
     let arch = match arch {
         "x86_64" => "amd64",
-        "aarch64" => "arm64",
+        "aarch64" if os != "windows" => "arm64",
         _ => return None,
     };
-    Some(format!("devflow_{version}_{os}_{arch}.tar.gz"))
+    let kind = if os == "windows" { "zip" } else { "tar.gz" };
+    Some(format!("devflow_{version}_{os}_{arch}.{kind}"))
 }
 
 /// The sha256 `checksums.txt` lists for `name`, in sha256sum's format.
@@ -405,6 +419,30 @@ pub fn binary_in(archive: &[u8], most: u64) -> Result<Vec<u8>, String> {
     Err("the archive holds no devflow".to_owned())
 }
 
+/// The `devflow.exe` at the top of a Windows release's zip, read as
+/// [`binary_in`] reads the others.
+pub fn binary_in_zip(archive: &[u8], most: u64) -> Result<Vec<u8>, String> {
+    let unread = |err: zip::result::ZipError| format!("the archive does not read: {err}");
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive)).map_err(unread)?;
+    let entry = match zip.by_name("devflow.exe") {
+        Ok(entry) if entry.is_file() => entry,
+        Ok(_) | Err(zip::result::ZipError::FileNotFound) => {
+            return Err("the archive holds no devflow".to_owned())
+        }
+        Err(err) => return Err(unread(err)),
+    };
+    // What it says it holds is not taken at its word: one byte past is read.
+    let mut binary = Vec::new();
+    entry
+        .take(most.saturating_add(1))
+        .read_to_end(&mut binary)
+        .map_err(|err| format!("the archive does not read: {err}"))?;
+    if binary.len() as u64 > most {
+        return Err("the archive holds more than a devflow binary".to_owned());
+    }
+    Ok(binary)
+}
+
 /// Whether the binary's folder takes a new file: what the rename needs.
 pub fn writable(bin: &Path) -> Result<(), String> {
     let dir = bin.parent().ok_or("the binary has no folder")?;
@@ -425,7 +463,11 @@ fn staged(bin: &Path, binary: &[u8]) -> Result<PathBuf, String> {
     let nanos = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_or(0, |since| since.subsec_nanos());
-    let path = dir.join(format!("{STAGED}{}-{nanos}", std::process::id()));
+    let path = dir.join(format!(
+        "{STAGED}{}-{nanos}{}",
+        std::process::id(),
+        std::env::consts::EXE_SUFFIX
+    ));
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -531,9 +573,49 @@ pub fn prev_of(bin: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// `staged` put at `bin`, `bin` kept as `.prev`. Windows lets a program that
+/// runs be renamed, never replaced: `bin` steps aside first, and is put back
+/// when `staged` cannot take its place. A `.prev` still running steps aside
+/// too, under a staged file's name, which a later update clears.
+#[cfg(windows)]
+pub fn swap(staged: &Path, bin: &Path) -> Result<(), String> {
+    let prev = prev_of(bin);
+    let undo = |why: String| {
+        let _ = fs::remove_file(staged);
+        Err(why)
+    };
+    if prev.exists() && fs::remove_file(&prev).is_err() {
+        let mut aside = staged.as_os_str().to_owned();
+        aside.push(".old");
+        if let Err(err) = fs::rename(&prev, PathBuf::from(aside)) {
+            return undo(format!("{}: {err}", prev.display()));
+        }
+    }
+    let had = bin.exists();
+    if had {
+        if let Err(err) = fs::rename(bin, &prev) {
+            return undo(format!("{} could not be kept: {err}", prev.display()));
+        }
+    }
+    if let Err(err) = fs::rename(staged, bin) {
+        if had {
+            if let Err(back) = fs::rename(&prev, bin) {
+                return undo(format!(
+                    "{}: {err}; the one before is at {}: {back}",
+                    bin.display(),
+                    prev.display()
+                ));
+            }
+        }
+        return undo(format!("{}: {err}", bin.display()));
+    }
+    Ok(())
+}
+
 /// `staged` put at `bin` by one rename, `bin` kept as `.prev` first: by a
 /// hard link, else a copy, so `bin` is never missing, even when the process
 /// is killed half way.
+#[cfg(not(windows))]
 pub fn swap(staged: &Path, bin: &Path) -> Result<(), String> {
     let prev = prev_of(bin);
     let undo = |why: String| {
@@ -617,7 +699,29 @@ pub fn left_behind(path: &Path) -> bool {
     }
 }
 
+/// Whether a process runs as `pid`; one that cannot be asked is taken to.
+#[cfg(windows)]
+fn alive(pid: u32) -> bool {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::{ERROR_INVALID_PARAMETER, STILL_ACTIVE};
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    // SAFETY: opened, asked and closed here; the code's place is a local.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            let gone = Some(ERROR_INVALID_PARAMETER as i32);
+            return std::io::Error::last_os_error().raw_os_error() != gone;
+        }
+        let process = OwnedHandle::from_raw_handle(process);
+        let mut code = 0;
+        GetExitCodeProcess(process.as_raw_handle(), &mut code) == 0 || code == STILL_ACTIVE as u32
+    }
+}
+
 /// Whether a process of this user runs as `pid`.
+#[cfg(not(windows))]
 fn alive(pid: u32) -> bool {
     if pid <= 1 {
         return true;
@@ -834,7 +938,7 @@ pub fn asked(source: &Source, here: &Here, only_check: bool) -> Result<Done, Str
         check(source, here, true).map_err(|why| format!("could not check for an update: {why}"))?;
     match &found.refused {
         Some(Refused::Checkout) => Err(format!(
-            "devflow {} was built from a checkout and never replaces itself: install.sh \
+            "devflow {} was built from a checkout and never replaces itself: {INSTALLER} \
              installs a release",
             here.version
         )),

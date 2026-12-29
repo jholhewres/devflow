@@ -5,6 +5,7 @@
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -21,7 +22,6 @@ fn git(repo: &Path, args: &[&str]) {
     assert!(ok, "git {args:?}");
 }
 
-#[cfg(unix)]
 fn fake_claude(bin: &Path, answer: &serde_json::Value) {
     std::fs::create_dir_all(bin).unwrap();
     let envelope = json!({ "type": "result", "result": answer.to_string(), "total_cost_usd": 0.5 });
@@ -36,12 +36,12 @@ fn fake_claude(bin: &Path, answer: &serde_json::Value) {
     );
 }
 
-#[cfg(unix)]
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn an_item_on_a_sensitive_path_is_held_until_its_attack_ran_and_its_hole_is_shut() {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     git(&root, &["init", "-q", "--initial-branch=main"]);
     git(&root, &["config", "user.email", "test@example.invalid"]);
     git(&root, &["config", "user.name", "Test"]);
@@ -144,6 +144,7 @@ fn an_item_on_a_sensitive_path_is_held_until_its_attack_ran_and_its_hole_is_shut
             "--whole",
         ])
         .env("HOME", home.path())
+        .env("USERPROFILE", home.path())
         .env("XDG_CONFIG_HOME", home.path().join("config"))
         .env("XDG_CACHE_HOME", home.path().join("cache"))
         .env("DEVFLOW_NO_UPDATE", "1")
@@ -178,6 +179,7 @@ fn an_item_on_a_sensitive_path_is_held_until_its_attack_ran_and_its_hole_is_shut
             "sarif",
         ])
         .env("HOME", home.path())
+        .env("USERPROFILE", home.path())
         .env("XDG_CONFIG_HOME", home.path().join("config"))
         .env("XDG_CACHE_HOME", home.path().join("cache"))
         .env("DEVFLOW_NO_UPDATE", "1")
@@ -205,6 +207,7 @@ fn an_item_on_a_sensitive_path_is_held_until_its_attack_ran_and_its_hole_is_shut
             "devflow-security",
         ])
         .env("HOME", home.path())
+        .env("USERPROFILE", home.path())
         .env("XDG_CONFIG_HOME", home.path().join("config"))
         .env("DEVFLOW_NO_UPDATE", "1")
         .output()
@@ -225,6 +228,7 @@ fn an_item_on_a_sensitive_path_is_held_until_its_attack_ran_and_its_hole_is_shut
     let numbers = Command::new(env!("CARGO_BIN_EXE_devflow"))
         .args(["--root", &root.display().to_string(), "status", "--attack"])
         .env("HOME", home.path())
+        .env("USERPROFILE", home.path())
         .env("XDG_CONFIG_HOME", home.path().join("config"))
         .env("XDG_CACHE_HOME", home.path().join("cache"))
         .env("DEVFLOW_NO_UPDATE", "1")
@@ -257,12 +261,12 @@ fn lineage_of(home: &Path, item: &str) -> std::path::PathBuf {
 /// runs again the hole the first confirmed and keeps what it refuted behind
 /// a control, while an attack.json planted in the checkout's runs folder
 /// decides nothing and the gate holds what either the run or its copy shows.
-#[cfg(unix)]
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_second_attack_of_an_item_runs_again_what_its_first_confirmed_and_keeps_what_it_refuted() {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     git(&root, &["init", "-q", "--initial-branch=main"]);
     git(&root, &["config", "user.email", "test@example.invalid"]);
     git(&root, &["config", "user.name", "Test"]);
@@ -407,11 +411,11 @@ fn a_second_attack_of_an_item_runs_again_what_its_first_confirmed_and_keeps_what
 /// Abuse case: a cache that resolves inside the checkout is refused as the
 /// lineage's home before anything is written there: the attack runs and
 /// says its run is not kept for the next one.
-#[cfg(unix)]
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_cache_inside_the_checkout_is_refused_as_the_attacks_lineage() {
     let repo = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     let home = root.join("home");
     git(&root, &["init", "-q", "--initial-branch=main"]);
     git(&root, &["config", "user.email", "test@example.invalid"]);

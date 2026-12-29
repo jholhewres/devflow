@@ -8,7 +8,6 @@ mod control;
 use control::{answered, red_with_control, sandboxed, tried, SENSITIVE};
 use serde_json::json;
 
-#[cfg(unix)]
 #[test]
 fn a_hole_the_sandbox_confirmed_reaches_the_defender() {
     let Some(off) = sandboxed("") else {

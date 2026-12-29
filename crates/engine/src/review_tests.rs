@@ -3,7 +3,6 @@ use std::time::{Duration, Instant, SystemTime};
 use serde_json::{json, Value};
 
 use super::*;
-#[cfg(unix)]
 use crate::agents::tests::written_apart;
 use crate::config::{Agent, Config, Consolidate, Reviewer};
 use crate::findings::tests::{answer, finding};
@@ -288,7 +287,6 @@ fn the_evidence_is_said_in_one_line() {
 
 /// A fake agent CLI: it answers the consolidating pass with `same`, and a
 /// review with `answer` after `pause` seconds.
-#[cfg(unix)]
 fn fake_cli(dir: &Path, name: &str, answer: &Value, same: &str, pause: &str) -> String {
     let path = dir.join(name);
     let script = format!(
@@ -392,7 +390,6 @@ fn fresh() -> Asked {
     asked(&json!({ "card": "card_1" })).expect("asked")
 }
 
-#[cfg(unix)]
 #[test]
 fn one_reviewer_answers_end_to_end_and_leaves_the_other_axes_to_the_session() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -518,8 +515,11 @@ fn one_reviewer_answers_end_to_end_and_leaves_the_other_axes_to_the_session() {
     assert!(run.join("findings-claude-devflow-spec.json").is_file());
 }
 
-#[cfg(unix)]
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "cursor takes its prompt as an argument, which is refused on Windows"
+)]
 fn three_reviewers_run_at_once_and_the_problem_two_found_is_kept_once() {
     let dir = tempfile::tempdir().expect("tempdir");
     let root = dir.path();
@@ -604,7 +604,6 @@ fn three_reviewers_run_at_once_and_the_problem_two_found_is_kept_once() {
 
 /// A Codex whose sandbox did not start answered "approve" having read
 /// nothing: its axis is not reviewed, and the record says why.
-#[cfg(unix)]
 #[test]
 fn a_reader_that_read_nothing_never_approves() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -648,7 +647,6 @@ fn a_reader_that_read_nothing_never_approves() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_missing_cli_is_skipped_and_said_and_the_review_goes_on() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -710,7 +708,6 @@ fn a_missing_cli_is_skipped_and_said_and_the_review_goes_on() {
     assert_eq!(done.pending.len(), 3);
 }
 
-#[cfg(unix)]
 #[test]
 fn an_answer_that_breaks_the_schema_is_not_kept_and_says_why() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -781,7 +778,6 @@ fn said_of(mode: crate::config::Mode, real: f64, duplicate: f64) -> Said {
 /// Jev asked of every finding: in shadow its word is kept and the list is
 /// what the reviewers said; acting, what it called not real is set aside
 /// and holds nothing, and what it called the same is kept once.
-#[cfg(unix)]
 #[test]
 fn jev_in_shadow_records_each_finding_and_acting_sets_aside_and_joins() {
     use crate::config::Mode;
@@ -909,7 +905,6 @@ fn refused(mode: crate::config::Mode) -> Said {
 /// Jev failing is Jev off: with two reviewers, one model pass joins what
 /// they both found, the note says Decisions failed and why, and no finding
 /// claims a word Jev never said. The first failure stops the asking.
-#[cfg(unix)]
 #[test]
 fn jev_failing_with_two_reviewers_falls_back_to_one_model_pass() {
     use crate::config::Mode;
@@ -995,7 +990,6 @@ fn jev_failing_with_two_reviewers_falls_back_to_one_model_pass() {
 
 /// With one reviewer there is nothing for a model to reconcile: Jev failing
 /// merges the findings as they are, and the note still says why.
-#[cfg(unix)]
 #[test]
 fn jev_failing_with_one_reviewer_merges_the_findings_as_they_are() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -1072,7 +1066,6 @@ fn a_review_without_a_base_that_reads_many_commits_says_so() {
 /// A re-review after a fix: the reviewers read the previous run's blocking
 /// findings and only the change since its HEAD; what did not block is carried
 /// into the new findings.json, also when the session hands its axes back.
-#[cfg(unix)]
 #[test]
 fn a_rereview_reads_only_what_changed_since_and_carries_what_did_not_block() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -1191,7 +1184,6 @@ fn a_rereview_reads_only_what_changed_since_and_carries_what_did_not_block() {
 /// small and on a sensitive path, and the carried findings whose lines the
 /// delta changed are asked again; one not reported again is dropped.
 /// `review.scale: false` keeps the configured reviewers.
-#[cfg(unix)]
 #[test]
 fn a_rereview_is_read_once_and_rechecks_the_carried_findings_the_delta_touched() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -1421,7 +1413,6 @@ fn added(file: &str, lines: usize) -> String {
     )
 }
 
-#[cfg(unix)]
 #[test]
 fn a_scaled_review_runs_one_reviewer_on_docs_and_the_configured_ones_on_a_migration() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -1616,7 +1607,6 @@ fn a_required_verify_asks_for_the_highs_poc_and_weighs_what_it_showed() {
     assert!(next.starts_with("Back to execution"), "{next}");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_retro_review_follows_up_what_would_have_held_it_and_never_asks_for_changes() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -1702,7 +1692,6 @@ fn a_reviewers_model_tier_is_the_engines_model_for_it() {
 
 /// Card 7a: whoever starts a turn — a reviewer or the consolidation pass —
 /// starts it on the tier's model, never on the tier's name.
-#[cfg(unix)]
 #[test]
 fn a_turn_starts_its_cli_on_the_tiers_model() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -1712,17 +1701,7 @@ fn a_turn_starts_its_cli_on_the_tiers_model() {
         "#!/bin/sh\necho \"$@\" > '{}'\ncat > /dev/null\n",
         seen.display()
     );
-    let done = std::process::Command::new("sh")
-        .args([
-            "-c",
-            "printf '%s' \"$1\" > \"$2\" && chmod 755 \"$2\"",
-            "sh",
-            &script,
-        ])
-        .arg(&cli)
-        .status()
-        .expect("sh");
-    assert!(done.success());
+    written_apart(&cli, &script);
     let program = cli.display().to_string();
     let reach = move |_: Agent| Ok(program.clone());
     let _ = turn(
@@ -1776,7 +1755,6 @@ fn reviewed_with(root: &Path, config: &Config, program: &str, diff: &str) -> Don
     .expect("reviewed")
 }
 
-#[cfg(unix)]
 #[test]
 fn the_analysis_reads_a_large_diff_on_a_large_model_and_its_findings_reach_the_gate() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -1836,7 +1814,6 @@ fn the_analysis_reads_a_large_diff_on_a_large_model_and_its_findings_reach_the_g
 
 /// No turn's dollar cost is read: whatever a reviewer's CLI printed, the
 /// keys devpit reads stay and say null, and nothing else says a dollar.
-#[cfg(unix)]
 #[test]
 fn a_reviewers_dollar_cost_is_never_read_and_its_key_stays_null() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -1882,7 +1859,6 @@ fn a_reviewers_dollar_cost_is_never_read_and_its_key_stays_null() {
     assert!(!comment.contains('$'), "{comment}");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_small_diff_skips_the_analysis() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -1903,7 +1879,6 @@ fn a_small_diff_skips_the_analysis() {
 
 /// A devflow.yaml from before the presets: its reviewers run on the CLI's
 /// own model and no analysis is added, however large the diff.
-#[cfg(unix)]
 #[test]
 fn reviewers_without_a_preset_review_as_they_did() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -1929,7 +1904,6 @@ fn reviewers_without_a_preset_review_as_they_did() {
 
 /// A re-review whose high falls where the previous run's high was, on the
 /// same axis, asks for a design decision; a high elsewhere does not.
-#[cfg(unix)]
 #[test]
 fn a_blocking_finding_that_comes_back_asks_for_a_design_decision() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -2009,7 +1983,6 @@ fn a_blocking_finding_that_comes_back_asks_for_a_design_decision() {
         .starts_with("Design decision: src/app.rs (security)"));
 }
 
-#[cfg(unix)]
 #[test]
 fn the_newest_review_says_what_it_spent_and_a_link_out_is_not_followed() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -2022,7 +1995,7 @@ fn the_newest_review_says_what_it_spent_and_a_link_out_is_not_followed() {
     let done = reviewed_with(root, &config, &program, FIRST_DIFF);
     let runs = runs_of(root);
     let outside = tempfile::tempdir().expect("tempdir");
-    std::os::unix::fs::symlink(outside.path(), runs.home.join("card_2")).expect("a link");
+    crate::agents::tests::linked(outside.path(), runs.home.join("card_2")).expect("a link");
 
     let said = spent_newest(&runs).expect("spent");
 
@@ -2103,7 +2076,6 @@ fn a_retro_report_says_each_finding_confirmed_not_confirmed_or_not_run_and_where
 /// A retro held to the security axis reads only it: a reader of every axis
 /// reads security, and nothing waits on spec or standards, nor when the
 /// session hands its PoC runs back.
-#[cfg(unix)]
 #[test]
 fn a_security_only_retro_reads_only_security_and_records_verified_alone() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -2172,7 +2144,6 @@ fn a_security_only_retro_reads_only_security_and_records_verified_alone() {
 
 /// A run started on every axis is never narrowed by a hand-back that asks
 /// for fewer: spec and standards still wait.
-#[cfg(unix)]
 #[test]
 fn a_hand_back_never_narrows_the_axes_a_run_was_started_on() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -2220,7 +2191,6 @@ fn a_hand_back_never_narrows_the_axes_a_run_was_started_on() {
 
 /// A fake reader that fails its first `fails` tries, saying why, then
 /// answers; each try leaves a mark beside it.
-#[cfg(unix)]
 fn flaky_cli(dir: &Path, name: &str, answer: &Value, fails: usize) -> String {
     let path = dir.join(name);
     let script = format!(
@@ -2230,7 +2200,6 @@ fn flaky_cli(dir: &Path, name: &str, answer: &Value, fails: usize) -> String {
     path.display().to_string()
 }
 
-#[cfg(unix)]
 #[test]
 fn a_reader_that_failed_is_retried_and_each_tries_reason_is_kept() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -2270,7 +2239,6 @@ fn a_reader_that_failed_is_retried_and_each_tries_reason_is_kept() {
     assert!(record.contains("\"tries\""), "{record}");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_reader_that_keeps_failing_stops_at_the_limit_and_a_missing_one_is_not_retried() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -2327,7 +2295,6 @@ fn a_reader_that_keeps_failing_stops_at_the_limit_and_a_missing_one_is_not_retri
     assert_eq!(missing.reason.as_deref(), Some("not installed"));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_persona_the_sessions_report_filled_is_recorded_via_session() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -2383,7 +2350,6 @@ fn a_persona_the_sessions_report_filled_is_recorded_via_session() {
 /// A fake claude that answers in its JSON envelope, each with a dollar
 /// figure devflow never reads: its first try says `first`, every later one
 /// `then`; or, with `hang`, its first try sleeps past the time it has.
-#[cfg(unix)]
 fn enveloped_cli(dir: &Path, name: &str, first: &str, then: &Value, hang: bool) -> String {
     let path = dir.join(name);
     let envelope = |result: &str, cost: f64| {
@@ -2402,7 +2368,6 @@ fn enveloped_cli(dir: &Path, name: &str, first: &str, then: &Value, hang: bool) 
     path.display().to_string()
 }
 
-#[cfg(unix)]
 #[test]
 fn a_try_that_is_asked_again_keeps_its_time_and_what_it_said_and_no_dollar_figure() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -2452,7 +2417,6 @@ fn a_try_that_is_asked_again_keeps_its_time_and_what_it_said_and_no_dollar_figur
 
 /// A reader that runs out of time on its first try is asked again: the
 /// first try leaves room for another.
-#[cfg(unix)]
 #[test]
 fn a_reader_that_timed_out_is_asked_again() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -2553,7 +2517,6 @@ fn a_cut_diff_is_read_whole_from_a_file_beside_the_packet() {
 /// The packet names, by digest, only the personas someone reads: an axis's
 /// overlay when the session reviews that axis, never when a reader of every
 /// axis answered for it.
-#[cfg(unix)]
 #[test]
 fn the_packet_names_only_the_overlays_someone_reads() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -2643,7 +2606,6 @@ fn the_first_try_leaves_seconds_to_end_it_on_a_busy_machine() {
 /// A reviewer's medium the second check refutes, on a real commit: it is
 /// shown and holds nothing, its reader's spend is counted, and the run's
 /// next call asks nobody again.
-#[cfg(unix)]
 #[test]
 fn a_second_check_takes_away_a_block_it_refuted_with_a_line_at_head() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -2747,7 +2709,6 @@ fn a_second_check_takes_away_a_block_it_refuted_with_a_line_at_head() {
 
 /// The owner's sections of the threat model reach the security reader as
 /// BASE has them: a change that writes itself an exception is not heard.
-#[cfg(unix)]
 #[test]
 fn the_threat_model_is_read_at_base_with_its_sections() {
     let dir = tempfile::tempdir().expect("tempdir");

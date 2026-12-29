@@ -5,6 +5,7 @@
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -21,7 +22,6 @@ fn git(repo: &Path, args: &[&str]) -> String {
     String::from_utf8(done.stdout).unwrap().trim().to_owned()
 }
 
-#[cfg(unix)]
 fn fake_claude(bin: &Path) {
     std::fs::create_dir_all(bin).unwrap();
     let answer = json!({ "version": 1, "hypotheses": [] });
@@ -41,12 +41,11 @@ fn never_asked(question: &Value) -> Value {
     panic!("asked in a worktree: {question}")
 }
 
-#[cfg(unix)]
 #[test]
 fn two_worktrees_run_on_the_main_checkouts_switch_with_no_question() {
     let dir = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let base_dir = dir.path().canonicalize().unwrap();
+    let base_dir = dir.path().real().unwrap();
     let main = base_dir.join("main");
     std::fs::create_dir_all(main.join("src/auth")).unwrap();
     git(&main, &["init", "-q", "--initial-branch=main"]);
@@ -94,9 +93,9 @@ fn two_worktrees_run_on_the_main_checkouts_switch_with_no_question() {
         &main,
         &["worktree", "add", "-q", two.to_str().unwrap(), "-b", "wt2"],
     );
-    std::os::unix::fs::symlink(main.join(".devpit"), one.join(".devpit")).unwrap();
+    common::linked(main.join(".devpit"), one.join(".devpit")).unwrap();
     std::fs::create_dir_all(two.join(".devpit")).unwrap();
-    std::os::unix::fs::symlink(main.join(".devpit/devflow"), two.join(".devpit/devflow")).unwrap();
+    common::linked(main.join(".devpit/devflow"), two.join(".devpit/devflow")).unwrap();
 
     for worktree in [&one, &two] {
         let mut mcp = Mcp::start_with(worktree, home.path(), Some(&bin));
@@ -118,8 +117,10 @@ fn two_worktrees_run_on_the_main_checkouts_switch_with_no_question() {
             &mut never_asked,
         );
         assert!(questions.is_empty());
+        // No attack runs on Windows; it still asks nothing.
         assert_eq!(
-            attacked["isError"], false,
+            attacked["isError"],
+            cfg!(windows),
             "{}",
             attacked["content"][0]["text"]
         );
@@ -163,6 +164,7 @@ fn two_worktrees_run_on_the_main_checkouts_switch_with_no_question() {
         .arg("doctor")
         .current_dir(&one)
         .env("HOME", home.path())
+        .env("USERPROFILE", home.path())
         .env("XDG_CONFIG_HOME", home.path().join("config"))
         .env("XDG_CACHE_HOME", home.path().join("cache"))
         .output()
@@ -179,12 +181,11 @@ fn two_worktrees_run_on_the_main_checkouts_switch_with_no_question() {
 
 /// A worktree's devflow folder that leads anywhere but the same folder of
 /// its own repository's main checkout is still refused.
-#[cfg(unix)]
 #[test]
 fn a_worktrees_devflow_folder_linked_elsewhere_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = dir.path().real().unwrap();
     let main = root.join("main");
     let other = root.join("other");
     for repo in [&main, &other] {
@@ -215,20 +216,25 @@ fn a_worktrees_devflow_folder_linked_elsewhere_is_refused() {
         ],
     );
     // Another repository's folder.
-    std::os::unix::fs::symlink(other.join(".devpit"), worktree.join(".devpit")).unwrap();
+    common::linked(other.join(".devpit"), worktree.join(".devpit")).unwrap();
     let mut mcp = Mcp::start(&worktree, home.path());
     mcp.ask("initialize", json!({ "protocolVersion": "2025-06-18" }));
     let status = mcp.call("status", json!({}));
     assert_eq!(status["state"], "invalid", "{status}");
     // The main checkout's, but another of its folders.
-    std::fs::remove_file(worktree.join(".devpit")).unwrap();
+    // Windows removes a link to a folder as a folder.
+    if cfg!(windows) {
+        std::fs::remove_dir(worktree.join(".devpit")).unwrap();
+    } else {
+        std::fs::remove_file(worktree.join(".devpit")).unwrap();
+    }
     std::fs::create_dir_all(main.join("elsewhere/devflow")).unwrap();
     std::fs::write(
         main.join("elsewhere/devflow/devflow.yaml"),
         "version: 2\nenabled: true\n",
     )
     .unwrap();
-    std::os::unix::fs::symlink(main.join("elsewhere"), worktree.join(".devpit")).unwrap();
+    common::linked(main.join("elsewhere"), worktree.join(".devpit")).unwrap();
     let status = mcp.call("status", json!({}));
     assert_eq!(status["state"], "invalid", "{status}");
 }

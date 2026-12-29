@@ -180,7 +180,7 @@ fn loosened(
 
 /// Who confirms, as git names them here: for the record only.
 pub(crate) fn who(root: &Path) -> String {
-    std::process::Command::new("git")
+    devflow_engine::env::command("git")
         .arg("-C")
         .arg(root)
         .args(["config", "user.name"])

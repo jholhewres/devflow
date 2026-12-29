@@ -3,6 +3,7 @@
 //! `.devpit/devflow/devflow.yaml`, read where it is so a project already on
 //! devpit's Devflow needs no migration.
 
+use crate::paths::Real;
 use std::path::{Path, PathBuf};
 
 /// The file at the project's root.
@@ -30,7 +31,7 @@ pub struct Found {
 /// The configuration that applies to `root`, in the order above. A file that
 /// resolves outside the root, through a symlink, is not the project's.
 pub fn config_in(root: &Path) -> Option<Found> {
-    let root = root.canonicalize().ok()?;
+    let root = root.real().ok()?;
     [
         (PathBuf::from(FILE), Origin::Root),
         (Path::new(DIR).join(FILE), Origin::Folder),
@@ -38,7 +39,7 @@ pub fn config_in(root: &Path) -> Option<Found> {
     ]
     .into_iter()
     .find_map(|(relative, origin)| {
-        let path = root.join(relative).canonicalize().ok()?;
+        let path = root.join(relative).real().ok()?;
         (path.starts_with(&root) && path.is_file()).then_some(Found { path, origin })
     })
 }

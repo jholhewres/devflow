@@ -3,6 +3,7 @@
 //! item — or, without an item, a pull request, a range or a worktree
 //! reviewed on demand, read where the person's checkout cannot move.
 
+use devflow_engine::paths::Real;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -274,11 +275,11 @@ pub fn config_of(state: &State) -> Result<Config, String> {
 /// `path` when it is the project's root or one of its git worktrees.
 fn worktree_of(root: &Path, path: &str) -> Result<PathBuf, String> {
     let refused = || format!("{path} is not a worktree of this project");
-    let at = Path::new(path).canonicalize().map_err(|_| refused())?;
+    let at = Path::new(path).real().map_err(|_| refused())?;
     let listed = devflow_engine::git::worktrees(root).map_err(|err| err.to_string())?;
     listed
         .iter()
-        .filter_map(|tree| Path::new(tree).canonicalize().ok())
+        .filter_map(|tree| Path::new(tree).real().ok())
         .find(|tree| *tree == at)
         .ok_or_else(refused)
 }

@@ -1,7 +1,6 @@
 //! One synthetic item, `per-item`, driven to its gate as the skills say:
 //! two holes, a first fix that shuts only one, then one that shuts both.
 //! docs/security.md says what the same item took before (0.13.0).
-#![cfg(unix)]
 
 mod common;
 

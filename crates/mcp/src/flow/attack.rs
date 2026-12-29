@@ -3,6 +3,7 @@
 //! the item with the exploits beside it; with `run` and `verified`, the
 //! session's runs of those exploits are kept on the report.
 
+use devflow_engine::paths::Real;
 use std::time::{Duration, SystemTime};
 
 use devflow_engine::attack::{self, Given};
@@ -149,6 +150,8 @@ fn ledger_of(project: &Project, consent: &crate::consent::Consent) -> std::path:
 }
 
 pub fn attack(server: &Server, params: Value) -> Result<Value, String> {
+    // Before the person is asked anything for it.
+    devflow_engine::sandbox::attacks_here()?;
     let project = server.project();
     if without_item(&params) {
         let state = project.read();
@@ -195,6 +198,7 @@ pub fn on_range(
 ) -> Result<Value, String> {
     use devflow_engine::adhoc::{self, Subject};
     use devflow_engine::git;
+    devflow_engine::sandbox::attacks_here()?;
     let said = |err: git::GitError| err.to_string();
     let revision = |key: &str| -> Result<String, String> {
         match super::text(params, key) {
@@ -288,6 +292,7 @@ pub fn on_surface(
     reach: devflow_engine::review::Reach,
 ) -> Result<Value, String> {
     use devflow_engine::{git, surface};
+    devflow_engine::sandbox::attacks_here()?;
     let said = |err: git::GitError| err.to_string();
     if let Some(key) = ["item", "card", "base", "head", "mode", "flow"]
         .into_iter()
@@ -480,9 +485,9 @@ fn range_run(
     let folder = at.parent().ok_or("a run has a folder")?.to_path_buf();
     // A range's run is the vault's: one found in the checkout, committed or
     // put there, is never proven nor counted.
-    let checkout = project.root.canonicalize().unwrap_or(project.root.clone());
+    let checkout = project.root.real().unwrap_or(project.root.clone());
     if folder
-        .canonicalize()
+        .real()
         .unwrap_or(folder.clone())
         .starts_with(&checkout)
     {
@@ -807,6 +812,7 @@ fn going_on(server: &Server, project: &Project, config: &Config, item: &str) -> 
 /// `devflow attack <item> --continue`: the person, on a terminal, lets the
 /// item go on after its rounds are over.
 pub fn continued(server: &Server, project: &Project, id: &str) -> Result<String, String> {
+    devflow_engine::sandbox::attacks_here()?;
     let item = item_here(project, id)?;
     let state = project.read();
     let config = super::config_for(project, &state, &server.consent, "attack")?;
@@ -952,6 +958,7 @@ pub fn on_item(
     params: &Value,
     reach: devflow_engine::review::Reach,
 ) -> Result<Value, String> {
+    devflow_engine::sandbox::attacks_here()?;
     let id = item_of(params).ok_or("the attack is asked with its `item`")?;
     let item = item_here(project, &id)?;
     // A change that loosens its own review is attacked on its BASE's settings.

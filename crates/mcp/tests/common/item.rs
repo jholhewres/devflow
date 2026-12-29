@@ -1,6 +1,7 @@
 //! A project with devflow on and one work item started, for the tests of
 //! what an item's change may do to its own review.
 
+use devflow_engine::paths::Real as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -61,7 +62,7 @@ pub fn started(files: &[(&str, &str)]) -> Started {
 pub fn started_with(files: &[(&str, &str)], later: &[(&str, &str)]) -> Started {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     git(&root, &["init", "-q", "--initial-branch=main"]);
     git(&root, &["config", "user.email", "test@example.invalid"]);
     git(&root, &["config", "user.name", "Test"]);
@@ -215,6 +216,7 @@ impl Started {
             .args(args)
             .current_dir(&self.root)
             .env("HOME", home)
+            .env("USERPROFILE", home)
             .env("XDG_CONFIG_HOME", home.join("config"))
             .env("XDG_CACHE_HOME", home.join("cache"))
             .env("XDG_DATA_HOME", home.join("data"))
@@ -234,6 +236,12 @@ impl Started {
     /// `devflow <args>`, said as a shell reads them, on a terminal of its
     /// own, the person answering `answer`; `None` as above.
     pub fn on_a_terminal(&self, args: &str, answer: &str) -> Option<String> {
+        // Git Bash's `script` gives a terminal of its own, not a console of
+        // Windows: the answer typed never arrives.
+        if cfg!(windows) {
+            eprintln!("not run here: no terminal to answer `devflow {args}` on");
+            return None;
+        }
         let found = Command::new("script").arg("--version").output();
         if !found.is_ok_and(|found| found.status.success()) {
             return None;
@@ -249,6 +257,7 @@ impl Started {
             ])
             .current_dir(&self.root)
             .env("HOME", home)
+            .env("USERPROFILE", home)
             .env("XDG_CONFIG_HOME", home.join("config"))
             .env("XDG_CACHE_HOME", home.join("cache"))
             .env("XDG_DATA_HOME", home.join("data"))

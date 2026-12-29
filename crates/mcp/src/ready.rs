@@ -361,25 +361,27 @@ pub fn wanted(
         consent.answered(root)
     };
     let open = |part: &str| !answered.contains(part);
+    // Where no attack runs, nothing is asked for one.
+    let attacks = sandbox::attacks_here().is_ok();
     Ok(Wanted {
         purpose: Purpose::Attack,
         setup,
         switch: setup || !config.enabled || !consent.made(root, Ask::Enable),
         file_off: !setup && !config.enabled,
-        stage: !config.stages_on().contains(&"attack"),
-        test: (attack.test.is_none() && open("test")).then_some(exploit),
-        sandbox: Some(
+        stage: attacks && !config.stages_on().contains(&"attack"),
+        test: (attacks && attack.test.is_none() && open("test")).then_some(exploit),
+        sandbox: attacks.then(|| {
             match attack.sandbox {
                 None | Some(SandboxChoice::Auto) => here,
                 Some(SandboxChoice::Bwrap) => "bwrap",
                 Some(SandboxChoice::Docker) => "docker",
                 Some(SandboxChoice::Off) => "nothing",
             }
-            .to_owned(),
-        ),
-        image: (attack.image.is_none() && docker && open("image"))
+            .to_owned()
+        }),
+        image: (attacks && attack.image.is_none() && docker && open("image"))
             .then(|| suggested.unwrap_or_default()),
-        targets: if open(&targets_part) {
+        targets: if attacks && open(&targets_part) {
             targets
         } else {
             Vec::new()
@@ -526,7 +528,7 @@ fn minutes(span: std::time::Duration) -> String {
     }
 }
 
-fn capitalized(text: &str) -> String {
+pub(crate) fn capitalized(text: &str) -> String {
     let mut chars = text.chars();
     match chars.next() {
         Some(first) => first.to_uppercase().chain(chars).collect(),

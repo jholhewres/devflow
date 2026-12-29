@@ -47,13 +47,12 @@ fn a_file_too_large_to_be_a_setting_is_not_read() {
     ));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_file_that_leads_outside_the_project_is_refused() {
     let outside = project(Some("version: 1\n"));
     let dir = project(None);
     std::fs::create_dir_all(dir.path().join(DIR)).expect("folder");
-    std::os::unix::fs::symlink(outside.path().join(FILE), dir.path().join(FILE)).expect("link");
+    crate::agents::tests::linked(outside.path().join(FILE), dir.path().join(FILE)).expect("link");
     assert!(matches!(read(dir.path()), State::Invalid(None, _)));
 }
 

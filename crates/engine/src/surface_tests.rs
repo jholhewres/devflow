@@ -62,7 +62,6 @@ fn a_hidden_path_is_refused() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_path_through_a_link_is_refused_in_or_out_of_the_repository() {
     let dir = tempfile::tempdir().expect("dir");
@@ -72,8 +71,8 @@ fn a_path_through_a_link_is_refused_in_or_out_of_the_repository() {
     let outside = dir.path().join("outside");
     std::fs::create_dir_all(&outside).expect("outside");
     std::fs::write(outside.join("secret.rs"), "fn leak() {}\n").expect("secret");
-    std::os::unix::fs::symlink(&outside, root.join("out")).expect("link out");
-    std::os::unix::fs::symlink(root.join("src/auth"), root.join("auth")).expect("link in");
+    crate::agents::tests::linked(&outside, root.join("out")).expect("link out");
+    crate::agents::tests::linked(root.join("src/auth"), root.join("auth")).expect("link in");
     for linked in ["out", "out/secret.rs", "auth", "auth/session.rs"] {
         let refused = paths(&root, &asked(&[linked])).expect_err(linked);
         assert!(
@@ -115,12 +114,11 @@ fn the_files_are_what_git_holds_at_head_none_hidden() {
     assert_eq!(found, ["src/auth/session.rs", "src/auth/token.rs"]);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_link_git_holds_under_a_surface_is_not_one_of_its_files() {
     let dir = tempfile::tempdir().expect("dir");
     repo(dir.path());
-    std::os::unix::fs::symlink("/etc/passwd", dir.path().join("src/auth/passwd")).expect("link");
+    crate::agents::tests::linked("/etc/passwd", dir.path().join("src/auth/passwd")).expect("link");
     fixture::commit(dir.path(), "a link");
     let head = crate::git::head_of(dir.path()).expect("head");
     let found = files(dir.path(), &head, &asked(&["src/auth"])).expect("files");
@@ -194,8 +192,8 @@ fn only_a_surfaces_name_holds_a_surface() {
 /// Abuse case: a committed name that holds a line break or a control
 /// character would read as lines of the attacker's prompt: it is left out
 /// of the surface's files, and counted.
-#[cfg(unix)]
 #[test]
+#[cfg_attr(windows, ignore = "Windows takes no file of such a name")]
 fn a_committed_name_with_a_line_break_or_a_control_character_is_left_out_and_counted() {
     let dir = tempfile::tempdir().expect("dir");
     repo(dir.path());

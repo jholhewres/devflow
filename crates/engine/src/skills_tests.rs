@@ -106,12 +106,11 @@ fn a_skill_that_cannot_be_used_is_refused_rather_than_passed_over() {
     write(project.path(), at, &large);
     assert!(refused(project.path()).contains("larger than"));
 
-    #[cfg(unix)]
     {
         let outside = tempfile::tempdir().expect("outside");
         write(outside.path(), "SKILL.md", OURS);
         std::fs::remove_file(project.path().join(at)).expect("remove");
-        std::os::unix::fs::symlink(outside.path().join("SKILL.md"), project.path().join(at))
+        crate::agents::tests::linked(outside.path().join("SKILL.md"), project.path().join(at))
             .expect("link");
         assert!(refused(project.path()).contains("outside"));
     }

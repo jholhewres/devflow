@@ -41,6 +41,16 @@ doctor` confere. Depois o devflow se mantém atualizado sozinho, só com
 releases assinadas. Opções e atualização: [docs/install.md](docs/install.md)
 (em inglês).
 
+No Windows, no PowerShell, com o [Git for Windows](https://git-scm.com/download/win):
+
+```powershell
+irm https://raw.githubusercontent.com/jholhewres/devflow/main/install.ps1 | iex
+devflow setup
+```
+
+No Windows (x86_64) rodam o fluxo, as checagens, as revisões e o gate; o ataque ainda não, e o devflow avisa
+([o que o Windows tem](docs/install.md#windows), em inglês).
+
 ## Uso
 
 | Ferramenta | O que recebe |

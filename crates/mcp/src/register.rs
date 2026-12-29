@@ -6,8 +6,8 @@
 //! that is not plain JSON (comments, a `.jsonc`) is never rewritten: the
 //! person is told what to add.
 
+use devflow_engine::paths::Real;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use serde_json::{json, Map, Value};
 
@@ -94,6 +94,8 @@ pub struct Machine {
     /// AGENTS.md): the one it runs in, once devflow is set up there.
     pub project: Option<PathBuf>,
     pub mac: bool,
+    /// Windows's folder for what apps keep: VS Code's is there.
+    pub app_data: Option<PathBuf>,
     /// Whether a program is on `PATH`.
     pub has: Box<dyn Fn(&str) -> bool>,
     pub ask: Asker,
@@ -101,9 +103,7 @@ pub struct Machine {
 
 impl Machine {
     pub fn here() -> Machine {
-        let home = std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_default();
+        let home = devflow_engine::home::user_home().unwrap_or_default();
         let config = std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
@@ -123,6 +123,9 @@ impl Machine {
             codex,
             project: None,
             mac: cfg!(target_os = "macos"),
+            app_data: std::env::var_os("APPDATA")
+                .filter(|_| cfg!(windows))
+                .map(PathBuf::from),
             has: Box::new(|program| on_path(program).is_some()),
             ask: Box::new(|argv| asked_within(argv, ASK_WAIT)),
         }
@@ -132,6 +135,8 @@ impl Machine {
         if self.mac {
             self.home
                 .join("Library/Application Support/Code/User/mcp.json")
+        } else if let Some(app_data) = &self.app_data {
+            app_data.join("Code/User/mcp.json")
         } else {
             self.config.join("Code/User/mcp.json")
         }
@@ -238,6 +243,25 @@ fn run(argv: &[&str]) -> Step {
     Step::Run(argv.iter().map(|arg| (*arg).to_owned()).collect())
 }
 
+/// The binary at `path` as a config names it: with `/`, which every shell
+/// and JSON file on Windows takes as it is.
+pub fn named(path: std::io::Result<PathBuf>) -> String {
+    path.and_then(|path| path.real().or(Ok(path))).map_or_else(
+        |_| NAME.to_owned(),
+        |path| devflow_engine::paths::slashed(&path),
+    )
+}
+
+/// The hook's command: `bin` in quotes when its path has a space.
+fn hook_line(bin: &str, agent: &str) -> String {
+    let quote = if bin.contains(char::is_whitespace) {
+        "\""
+    } else {
+        ""
+    };
+    format!("{quote}{bin}{quote} hook stop --agent {agent}")
+}
+
 /// What registering devflow with `tool` takes. `bin` is the installed
 /// binary, named whole where a config is read without the shell's `PATH`.
 pub fn register(tool: Tool, bin: &str, machine: &Machine) -> Vec<Step> {
@@ -283,7 +307,7 @@ pub fn register(tool: Tool, bin: &str, machine: &Machine) -> Vec<Step> {
                 file: machine.codex.join("hooks.json"),
                 path: ["hooks", "Stop"],
                 entry: json!({ "hooks": [{ "type": "command",
-                    "command": format!("{bin} hook stop --agent codex") }] }),
+                    "command": hook_line(bin, "codex") }] }),
                 top: None,
                 note: "Codex runs it once you trust it in its /hooks",
             });
@@ -318,7 +342,7 @@ pub fn register(tool: Tool, bin: &str, machine: &Machine) -> Vec<Step> {
             Step::Hook {
                 file: machine.home.join(".cursor/hooks.json"),
                 path: ["hooks", "stop"],
-                entry: json!({ "command": format!("{bin} hook stop --agent cursor"),
+                entry: json!({ "command": hook_line(bin, "cursor"),
                     "loop_limit": CURSOR_LOOP_LIMIT }),
                 top: Some(("version", json!(1))),
                 note: "",
@@ -807,7 +831,7 @@ pub fn carry(step: &Step, dry: bool) -> Result<String, String> {
             if dry {
                 return Ok(format!("would run: {line}"));
             }
-            let status = Command::new(&argv[0])
+            let status = devflow_engine::env::command(&argv[0])
                 .args(&argv[1..])
                 .status()
                 .map_err(|e| format!("{line}: {e}"))?;
@@ -982,7 +1006,7 @@ fn write(file: &Path, old: Option<&str>, new: &str) -> Result<(), String> {
     // repository's config, say).
     let linked = std::fs::symlink_metadata(file)
         .is_ok_and(|meta| meta.file_type().is_symlink())
-        .then(|| std::fs::canonicalize(file).ok())
+        .then(|| file.real().ok())
         .flatten();
     let file = linked.as_deref().unwrap_or(file);
     let fail = |e: std::io::Error| format!("{}: {e}", file.display());
@@ -1016,16 +1040,17 @@ const ASK_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
 pub fn asked_within(argv: &[&str], wait: std::time::Duration) -> Option<String> {
     use std::io::Read;
     use std::process::Stdio;
-    let mut child = Command::new(argv.first()?)
+    let mut command = devflow_engine::env::command(argv.first()?);
+    command
         .args(&argv[1..])
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut out = child.stdout.take()?;
+        .stderr(Stdio::null());
+    // Ended whole: what it started would hold its output open.
+    let mut tree = devflow_engine::runner::descendants::started(&mut command).ok()?;
+    let mut out = tree.child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut said = String::new();
         let _ = out.read_to_string(&mut said);
@@ -1033,14 +1058,13 @@ pub fn asked_within(argv: &[&str], wait: std::time::Duration) -> Option<String> 
     });
     let started = std::time::Instant::now();
     let status = loop {
-        match child.try_wait() {
+        match tree.child.try_wait() {
             Ok(Some(status)) => break Some(status),
             Ok(None) if started.elapsed() < wait => {
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
             _ => {
-                let _ = child.kill();
-                let _ = child.wait();
+                tree.end();
                 break None;
             }
         }
@@ -1050,9 +1074,14 @@ pub fn asked_within(argv: &[&str], wait: std::time::Duration) -> Option<String> 
 }
 
 pub fn on_path(program: &str) -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|dir| dir.join(program))
-        .find(|path| path.is_file())
+    std::env::split_paths(&std::env::var_os("PATH")?).find_map(|dir| {
+        let at = dir.join(program);
+        if cfg!(windows) {
+            devflow_engine::env::runnable(&at)
+        } else {
+            at.is_file().then_some(at)
+        }
+    })
 }
 
 /// The tools named in `--tools`, or every one found here.

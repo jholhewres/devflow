@@ -20,12 +20,11 @@ fn a_path_that_climbs_out_is_refused() {
 
 /// A string comparison passes this and a resolved one does not, which is
 /// why the order in `resolve` is not an implementation detail.
-#[cfg(unix)]
 #[test]
 fn a_symlink_pointing_outside_is_refused() {
     let dir = tree();
     let outside = tempfile::tempdir().expect("tempdir");
-    std::os::unix::fs::symlink(outside.path(), dir.path().join("escape")).expect("symlink");
+    crate::agents::tests::linked(outside.path(), dir.path().join("escape")).expect("symlink");
 
     let followed = resolve(dir.path(), "escape");
     assert!(
@@ -59,7 +58,7 @@ fn a_symlink_pointing_out_of_the_project_is_refused() {
     let elsewhere = tempfile::tempdir().expect("tempdir");
     std::fs::write(elsewhere.path().join("secret"), "").expect("write");
     let link = dir.path().join("looks-inside");
-    std::os::unix::fs::symlink(elsewhere.path().join("secret"), &link).expect("symlink");
+    crate::agents::tests::linked(elsewhere.path().join("secret"), &link).expect("symlink");
     assert!(matches!(
         relative_to(dir.path(), &link),
         Err(TreeError::Outside { .. })
@@ -72,7 +71,7 @@ fn a_missing_files_existing_parent_still_resolves() {
     std::fs::create_dir_all(dir.path().join("src")).expect("create");
 
     let resolved = resolve_new(dir.path(), "src/gone.rs").expect("resolve");
-    let root = dir.path().canonicalize().expect("canonicalize");
+    let root = dir.path().real().expect("canonicalize");
     assert_eq!(resolved, root.join("src/gone.rs"));
 }
 
@@ -85,8 +84,13 @@ fn a_parent_that_climbs_out_is_refused_as_outside() {
     let dir = tempfile::tempdir().expect("tempdir");
     // Reaches a real file so the failure is containment, not "not there". One
     // `..` per component climbs to `/` wherever the tempdir happens to live.
+    let real = if cfg!(windows) {
+        "Windows/System32/notepad.exe"
+    } else {
+        "etc/passwd"
+    };
     let climb = "../".repeat(dir.path().components().count());
-    let refused = resolve_new(dir.path(), &format!("{climb}etc/passwd"));
+    let refused = resolve_new(dir.path(), &format!("{climb}{real}"));
     assert!(
         matches!(refused, Err(TreeError::Outside { .. })),
         "wrong reason: {refused:?}"
@@ -99,10 +103,7 @@ fn a_bare_name_at_the_root_resolves_against_it() {
     let resolved = resolve_new(dir.path(), "new.txt").expect("resolve");
     assert_eq!(
         resolved,
-        dir.path()
-            .canonicalize()
-            .expect("canonicalize")
-            .join("new.txt")
+        dir.path().real().expect("canonicalize").join("new.txt")
     );
 }
 
@@ -118,13 +119,12 @@ fn a_trailing_dot_dot_is_refused_without_reaching_the_filesystem() {
 /// The hole a "may not exist" resolver invites: a name that already exists
 /// is not the absent case at all, and assembling it by hand instead of
 /// checking it hands back a symlink's target unexamined.
-#[cfg(unix)]
 #[test]
 fn a_name_that_already_exists_as_a_symlink_out_is_refused() {
     let dir = tempfile::tempdir().expect("tempdir");
     let outside = tempfile::tempdir().expect("tempdir");
     std::fs::write(outside.path().join("secret"), "x").expect("write");
-    std::os::unix::fs::symlink(outside.path().join("secret"), dir.path().join("link"))
+    crate::agents::tests::linked(outside.path().join("secret"), dir.path().join("link"))
         .expect("symlink");
 
     assert!(matches!(
@@ -137,11 +137,10 @@ fn a_name_that_already_exists_as_a_symlink_out_is_refused() {
 /// about its *target*, so a link pointing at nothing reads as "not there" and
 /// would fall through to the parent-only answer unexamined. `symlink_metadata`
 /// is what tells the two apart.
-#[cfg(unix)]
 #[test]
 fn a_broken_symlink_is_refused_rather_than_treated_as_absent() {
     let dir = tempfile::tempdir().expect("tempdir");
-    std::os::unix::fs::symlink(dir.path().join("never-written"), dir.path().join("link"))
+    crate::agents::tests::linked(dir.path().join("never-written"), dir.path().join("link"))
         .expect("symlink");
 
     // Refused because `resolve` cannot canonicalise it, not because it climbs
@@ -181,7 +180,6 @@ fn touches_git_is_true_for_a_dot_git_segment_anywhere() {
 }
 
 /// A repository with one commit and a linked worktree of it: both roots.
-#[cfg(unix)]
 fn repository_with_a_worktree(dir: &Path) -> (PathBuf, PathBuf) {
     let git = |at: &Path, args: &[&str]| {
         let done = std::process::Command::new("git")
@@ -215,14 +213,13 @@ fn repository_with_a_worktree(dir: &Path) -> (PathBuf, PathBuf) {
         ],
     );
     (
-        main.canonicalize().expect("main"),
-        worktree.canonicalize().expect("worktree"),
+        main.real().expect("main"),
+        worktree.real().expect("worktree"),
     )
 }
 
 /// A linked worktree knows its repository's main checkout, from what git
 /// wrote there; the main checkout itself has none.
-#[cfg(unix)]
 #[test]
 fn a_linked_worktree_knows_its_main_checkout() {
     let dir = tempfile::tempdir().expect("dir");
@@ -236,12 +233,11 @@ fn a_linked_worktree_knows_its_main_checkout() {
 /// checkout is read through, and said as the worktree's own; any other
 /// link out of the worktree is refused, the main checkout's other files
 /// included.
-#[cfg(unix)]
 #[test]
 fn a_worktrees_devflow_folder_may_be_its_main_checkouts() {
     let dir = tempfile::tempdir().expect("dir");
     let (main, worktree) = repository_with_a_worktree(dir.path());
-    std::os::unix::fs::symlink(main.join(".devpit"), worktree.join(".devpit")).expect("link");
+    crate::agents::tests::linked(main.join(".devpit"), worktree.join(".devpit")).expect("link");
     let yaml = resolve(&worktree, ".devpit/devflow/devflow.yaml").expect("read through");
     assert_eq!(yaml, main.join(".devpit/devflow/devflow.yaml"));
     assert_eq!(
@@ -251,19 +247,19 @@ fn a_worktrees_devflow_folder_may_be_its_main_checkouts() {
     assert!(resolve_new(&worktree, ".devpit/devflow/runs").is_ok());
     // Climbing out of the shared folder is refused.
     assert!(resolve(&worktree, ".devpit/../.devpit/../secret.env").is_err());
-    std::os::unix::fs::symlink(main.join("secret.env"), worktree.join("secret.env")).expect("link");
+    crate::agents::tests::linked(main.join("secret.env"), worktree.join("secret.env"))
+        .expect("link");
     assert!(
         resolve(&worktree, "secret.env").is_err(),
         "not a devflow folder"
     );
-    std::os::unix::fs::symlink(main.join(".devpit"), worktree.join("devpit-too")).expect("link");
+    crate::agents::tests::linked(main.join(".devpit"), worktree.join("devpit-too")).expect("link");
     assert!(resolve(&worktree, "devpit-too/devflow/devflow.yaml").is_err());
 }
 
 /// The main checkout's devflow folder that is itself a link out (the
 /// repository's own `.devpit -> /`) is no folder of the main checkout's: a
 /// worktree linking to it is refused as the main checkout refuses it.
-#[cfg(unix)]
 #[test]
 fn a_main_checkouts_devflow_folder_linked_out_shares_nothing() {
     let dir = tempfile::tempdir().expect("dir");
@@ -271,8 +267,8 @@ fn a_main_checkouts_devflow_folder_linked_out_shares_nothing() {
     let outside = dir.path().join("outside");
     std::fs::create_dir_all(&outside).expect("outside");
     std::fs::write(outside.join("secret"), "KEY=1\n").expect("secret");
-    std::os::unix::fs::symlink(&outside, main.join(".devflow")).expect("link out");
-    std::os::unix::fs::symlink(main.join(".devflow"), worktree.join(".devflow")).expect("link");
+    crate::agents::tests::linked(&outside, main.join(".devflow")).expect("link out");
+    crate::agents::tests::linked(main.join(".devflow"), worktree.join(".devflow")).expect("link");
     assert!(
         resolve(&main, ".devflow/secret").is_err(),
         "the main refuses it"
@@ -282,24 +278,23 @@ fn a_main_checkouts_devflow_folder_linked_out_shares_nothing() {
         "so does the worktree"
     );
     assert!(resolve_new(&worktree, ".devflow/written").is_err());
-    std::os::unix::fs::symlink("/", worktree.join(".devpit-root")).expect("link");
+    crate::agents::tests::linked("/", worktree.join(".devpit-root")).expect("link");
     assert!(resolve(&worktree, ".devpit-root/etc/hostname").is_err());
 }
 
 /// `.devflow` and `.devpit/devflow` may each be the link, said as the
 /// worktree's own; a `.git` file written in a folder that is no worktree of
 /// the repository names no main checkout.
-#[cfg(unix)]
 #[test]
 fn each_devflow_folder_may_be_shared_and_a_forged_git_file_names_nothing() {
     let dir = tempfile::tempdir().expect("dir");
     let (main, worktree) = repository_with_a_worktree(dir.path());
     std::fs::create_dir_all(main.join(".devflow")).expect("folder");
     std::fs::write(main.join(".devflow/devflow.yaml"), "version: 2\n").expect("yaml");
-    std::os::unix::fs::symlink(main.join(".devflow"), worktree.join(".devflow")).expect("link");
+    crate::agents::tests::linked(main.join(".devflow"), worktree.join(".devflow")).expect("link");
     assert!(resolve(&worktree, ".devflow/devflow.yaml").is_ok());
     std::fs::create_dir_all(worktree.join(".devpit")).expect("folder");
-    std::os::unix::fs::symlink(
+    crate::agents::tests::linked(
         main.join(".devpit/devflow"),
         worktree.join(".devpit/devflow"),
     )

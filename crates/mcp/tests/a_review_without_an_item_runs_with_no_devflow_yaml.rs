@@ -2,10 +2,10 @@
 //! a repository with no devflow.yaml, no switch, no brief, no plan and no
 //! gate is reviewed on the person's layer over the defaults, and its run is
 //! kept in devflow's cache, never in the repository.
-#![cfg(unix)]
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -26,7 +26,7 @@ fn git(repo: &Path, args: &[&str]) -> String {
 fn a_range_and_a_worktree_are_reviewed_with_no_devflow_yaml_and_nothing_is_written_there() {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     git(&root, &["init", "-q", "--initial-branch=main"]);
     git(&root, &["config", "user.email", "test@example.invalid"]);
     git(&root, &["config", "user.name", "Test"]);

@@ -3,6 +3,7 @@
 //! report counts no test as passed: it is read for what it found, and a tool
 //! that says its own run failed counts as one failure.
 
+use crate::paths::Real;
 use std::path::Path;
 
 use serde::Serialize;
@@ -247,9 +248,15 @@ pub fn place(uri: &str, base: Option<&str>, root: &Path) -> Option<String> {
             if !path.starts_with('/') {
                 return None;
             }
-            let root = root.canonicalize().ok()?;
+            // `file:///C:/x`: the drive comes after the slash.
+            let path = match path.as_bytes() {
+                [b'/', _, b':', ..] if cfg!(windows) => &path[1..],
+                _ => path,
+            };
+            let root = root.real().ok()?;
             let inside = Path::new(path).strip_prefix(&root).ok()?;
-            inside.to_str()?.to_owned()
+            inside.to_str()?;
+            crate::paths::slashed(inside)
         }
         None if decoded.starts_with('/') || decoded.starts_with('\\') || decoded.contains(':') => {
             return None
@@ -262,13 +269,12 @@ pub fn place(uri: &str, base: Option<&str>, root: &Path) -> Option<String> {
         return None;
     }
     let resolved = crate::fsguard::resolve(root, relative).ok()?;
-    let root = root.canonicalize().ok()?;
+    let root = root.real().ok()?;
     resolved
         .strip_prefix(&root)
         .ok()
-        .and_then(Path::to_str)
-        .filter(|inside| !inside.is_empty())
-        .map(str::to_owned)
+        .filter(|inside| inside.to_str().is_some_and(|inside| !inside.is_empty()))
+        .map(crate::paths::slashed)
 }
 
 /// `%XX` escapes undone, or `None` when one is broken or the text is not

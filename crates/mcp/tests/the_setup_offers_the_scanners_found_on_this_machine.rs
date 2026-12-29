@@ -6,6 +6,7 @@
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -25,7 +26,7 @@ fn git(repo: &Path, args: &[&str]) {
 fn new_project() -> (tempfile::TempDir, tempfile::TempDir, PathBuf) {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     git(&root, &["init", "-q", "--initial-branch=main"]);
     git(&root, &["config", "user.email", "test@example.invalid"]);
     git(&root, &["config", "user.name", "Test"]);
@@ -40,12 +41,7 @@ fn new_project() -> (tempfile::TempDir, tempfile::TempDir, PathBuf) {
 fn gitleaks_here() -> tempfile::TempDir {
     let bin = tempfile::tempdir().unwrap();
     let program = bin.path().join("gitleaks");
-    std::fs::write(&program, "#!/bin/sh\nexit 0\n").unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    common::written_apart(&program, "#!/bin/sh\nexit 0\n");
     bin
 }
 
@@ -53,7 +49,6 @@ fn named<'a>(list: &'a Value, name: &str) -> Option<&'a Value> {
     list.as_array()?.iter().find(|one| one["name"] == name)
 }
 
-#[cfg(unix)]
 #[test]
 fn the_preview_offers_gitleaks_and_a_set_naming_its_check_adds_it() {
     let (_repo, home, root) = new_project();
@@ -102,7 +97,6 @@ fn the_preview_offers_gitleaks_and_a_set_naming_its_check_adds_it() {
 
 /// Once devflow.yaml holds a scanner's check, `status` holds it settled as
 /// the setup's preview does: it is no longer an open decision.
-#[cfg(unix)]
 #[test]
 fn the_status_leaves_out_of_open_a_scanner_whose_check_devflow_yaml_holds() {
     let (_repo, home, root) = new_project();

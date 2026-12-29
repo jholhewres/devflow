@@ -3,10 +3,10 @@
 //! moves a quote a few lines off to where it is, and a finding whose quote is
 //! not in the file, one said `low` in confidence and one that was there
 //! before the change hold nothing; the one left holds the verdict.
-#![cfg(unix)]
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -40,7 +40,7 @@ fn finding(line: u64, evidence: &str, extra: Value) -> Value {
 fn a_range_review_checks_quotes_confidence_and_cause_with_no_devflow_yaml() {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     git(&root, &["init", "-q", "--initial-branch=main"]);
     git(&root, &["config", "user.email", "test@example.invalid"]);
     git(&root, &["config", "user.name", "Test"]);

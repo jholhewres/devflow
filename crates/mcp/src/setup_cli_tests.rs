@@ -6,7 +6,6 @@ use super::*;
 use crate::consent::How;
 
 use crate::ready::tests::devpits;
-#[cfg(unix)]
 use crate::ready::tests::written_apart;
 
 /// No sandbox and no docker on this PATH: the same on every machine.
@@ -39,6 +38,7 @@ fn project() -> tempfile::TempDir {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn the_attack_is_set_up_after_one_yes_on_a_terminal() {
     let dir = project();
     let consent = Consent::at(&dir.path().join("home"));
@@ -76,6 +76,7 @@ fn the_attack_is_set_up_after_one_yes_on_a_terminal() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_no_on_the_terminal_writes_nothing() {
     let dir = project();
     let consent = Consent::at(&dir.path().join("home"));
@@ -140,6 +141,7 @@ fn asked_again(root: &Path, consent: &Consent) -> Vec<String> {
 const SWITCH: &str = "Switch devflow on in this project, on this machine?";
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn the_switchs_yes_readies_the_attack_too() {
     let dir = bare();
     let consent = Consent::at(&dir.path().join("home"));
@@ -176,12 +178,7 @@ fn the_switchs_yes_readies_the_attack_too() {
 fn gitleaks_here() -> tempfile::TempDir {
     let bin = tempfile::tempdir().unwrap();
     let program = bin.path().join("gitleaks");
-    std::fs::write(&program, "#!/bin/sh\nexit 0\n").unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    written_apart(&program, "#!/bin/sh\nexit 0\n");
     bin
 }
 
@@ -263,12 +260,17 @@ fn a_project_set_up_but_off_is_switched_on_as_its_file_stands() {
         .unwrap()
         .for_wizard()
         .question(&project);
-    for said in [
-        "switches devflow on in this project on this machine",
-        "sets the exploit test to `npx jest \"$DEVFLOW_EXPLOIT\"`",
-        "declining leaves devflow off",
+    // The exploit test is for an attack, and none runs on Windows.
+    let attacks = !cfg!(windows);
+    for (said, here) in [
+        ("switches devflow on in this project on this machine", true),
+        (
+            "sets the exploit test to `npx jest \"$DEVFLOW_EXPLOIT\"`",
+            attacks,
+        ),
+        ("declining leaves devflow off", true),
     ] {
-        assert!(shown.contains(said), "{said}: {shown}");
+        assert_eq!(shown.contains(said), here, "{said}: {shown}");
     }
 
     let asked = set_up(dir.path(), &consent, &|_| true).unwrap();
@@ -279,7 +281,7 @@ fn a_project_set_up_but_off_is_switched_on_as_its_file_stands() {
     assert!(config.enabled && consent.made(&project.root, Ask::Enable));
     assert_eq!(
         config.stages.attack.test.as_deref(),
-        Some("npx jest \"$DEVFLOW_EXPLOIT\"")
+        attacks.then_some("npx jest \"$DEVFLOW_EXPLOIT\"")
     );
     assert_eq!(
         config.review.block_on.len(),
@@ -297,7 +299,9 @@ fn a_project_set_up_but_off_is_switched_on_as_its_file_stands() {
         .filter(|line| *line != "enabled: true" && !line.trim_start().starts_with("test: "))
         .collect();
     assert_eq!(now, kept, "{text}");
-    assert_eq!(asked_again(dir.path(), &consent), [""; 0]);
+    if attacks {
+        assert_eq!(asked_again(dir.path(), &consent), [""; 0]);
+    }
 }
 
 #[test]
@@ -317,10 +321,13 @@ fn a_no_to_the_switch_leaves_devflow_off_and_the_attack_unset() {
         consent.answered(&project.root).is_empty(),
         "a no on a terminal answers no part: `devflow setup` asks again"
     );
-    assert_eq!(asked_again(dir.path(), &consent), ["Apply it?"]);
+    if !cfg!(windows) {
+        assert_eq!(asked_again(dir.path(), &consent), ["Apply it?"]);
+    }
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_runner_devflow_does_not_know_is_said_with_its_command_and_not_asked() {
     let dir = tempfile::tempdir().unwrap();
     let consent = Consent::at(&dir.path().join("home"));
@@ -353,6 +360,7 @@ fn a_runner_devflow_does_not_know_is_said_with_its_command_and_not_asked() {
 const TARGETS: &str = "Allow these targets, on this machine?";
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn the_targets_listed_are_asked_on_their_own_after_the_switch() {
     let dir = bare();
     let consent = Consent::at(&dir.path().join("home"));
@@ -395,6 +403,7 @@ fn the_targets_listed_are_asked_on_their_own_after_the_switch() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_project_already_on_is_asked_only_what_the_attack_lacks() {
     let dir = project();
     let consent = Consent::at(&dir.path().join("home"));
@@ -449,7 +458,6 @@ fn repository() -> std::path::PathBuf {
 
 /// What `install.sh` says when it installs the binary at `from`, or only
 /// says what it would do: its lines.
-#[cfg(unix)]
 fn installed(from: &Path, home: &Path, dry: bool) -> Vec<String> {
     let mut installer = std::process::Command::new("sh");
     installer
@@ -458,6 +466,7 @@ fn installed(from: &Path, home: &Path, dry: bool) -> Vec<String> {
         .arg(format!("--bin-dir={}", home.join("bin").display()))
         .arg("--no-register")
         .env("HOME", home)
+        .env("USERPROFILE", home)
         .env("TMPDIR", home);
     if dry {
         installer.arg("--dry-run");
@@ -470,7 +479,6 @@ fn installed(from: &Path, home: &Path, dry: bool) -> Vec<String> {
         .collect()
 }
 
-#[cfg(unix)]
 #[test]
 fn the_installer_ends_by_naming_devflow_setup_as_the_next_step() {
     let home = tempfile::tempdir().unwrap();
@@ -494,7 +502,6 @@ fn the_installer_ends_by_naming_devflow_setup_as_the_next_step() {
 }
 
 /// Writes `body` to `path` as a program anyone may run.
-#[cfg(unix)]
 fn program(path: &Path, body: &str) {
     written_apart(path, body);
 }
@@ -503,7 +510,6 @@ fn program(path: &Path, body: &str) {
 /// given as `--version`, served with its checksums.txt and no signature by
 /// a `curl` first on the PATH, beside a `minisign` that holds no signature
 /// good; and whether it installed.
-#[cfg(unix)]
 fn installed_unsigned(pinned: Option<&str>, latest: &str) -> (bool, String) {
     use sha2::{Digest, Sha256};
     let home = tempfile::tempdir().unwrap();
@@ -565,6 +571,7 @@ fn installed_unsigned(pinned: Option<&str>, latest: &str) -> (bool, String) {
         .arg("--no-register")
         .env("PATH", std::env::join_paths(every).unwrap())
         .env("HOME", home.path())
+        .env("USERPROFILE", home.path())
         .env("TMPDIR", home.path())
         .env_remove("DEVFLOW_VERSION");
     if let Some(version) = pinned {
@@ -585,8 +592,11 @@ fn installed_unsigned(pinned: Option<&str>, latest: &str) -> (bool, String) {
 /// released unsigned, goes on by its checksum and says so in one line; one
 /// from 0.8.0 on with no signature is still refused, and so is one before
 /// it that was not pinned but learned as the latest.
-#[cfg(unix)]
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "install.sh is not for Windows; .github/install-test.ps1 tests install.ps1"
+)]
 fn the_installer_takes_a_release_pinned_before_signing_by_its_checksum_alone() {
     let (installed, said) = installed_unsigned(Some("0.7.6"), "0.8.0");
     assert!(installed, "{said}");
@@ -686,6 +696,7 @@ fn the_docs_name_no_flag_devflow_setup_does_not_have() {
 /// and nothing is written. The same value again asks nothing, and
 /// `--image` counts where docker is not here too.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_flag_for_a_field_already_set_is_asked_as_a_replacement_or_refused_with_its_command() {
     let dir = project();
     let consent = Consent::at(&dir.path().join("home"));

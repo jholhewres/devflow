@@ -9,6 +9,7 @@
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -29,7 +30,7 @@ fn git(repo: &Path, args: &[&str]) {
 fn new_project() -> (tempfile::TempDir, tempfile::TempDir, PathBuf) {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     git(&root, &["init", "-q", "--initial-branch=main"]);
     git(&root, &["config", "user.email", "test@example.invalid"]);
     git(&root, &["config", "user.name", "Test"]);
@@ -84,7 +85,6 @@ fn applied(
     (said.clone(), questions)
 }
 
-#[cfg(unix)]
 #[test]
 fn one_apply_and_the_persons_yes_leave_devflow_on_with_no_terminal_command() {
     let (_repo, home, root) = new_project();
@@ -102,8 +102,11 @@ fn one_apply_and_the_persons_yes_leave_devflow_on_with_no_terminal_command() {
         message.contains("switches devflow on in this project on this machine"),
         "{message}"
     );
-    assert!(
+    // The exploit test is for an attack, and none runs on Windows.
+    let attacks = !cfg!(windows);
+    assert_eq!(
         message.contains("`npx jest \"$DEVFLOW_EXPLOIT\"` (from package.json"),
+        attacks,
         "{message}"
     );
     // Accept or Decline: what devflow found is said, and nothing is asked.
@@ -118,10 +121,9 @@ fn one_apply_and_the_persons_yes_leave_devflow_on_with_no_terminal_command() {
     assert_eq!(status["state"], "active", "{status}");
     let yaml = yaml(&root);
     assert!(yaml.contains("enabled: true"), "{yaml}");
-    assert!(yaml.contains("npx jest"), "{yaml}");
+    assert_eq!(yaml.contains("npx jest"), attacks, "{yaml}");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_client_that_cannot_ask_names_devflow_setup_as_the_one_command() {
     let (_repo, home, root) = new_project();
@@ -150,7 +152,6 @@ fn a_client_that_cannot_ask_names_devflow_setup_as_the_one_command() {
     assert!(!described.contains("config set enabled"), "{described}");
 }
 
-#[cfg(unix)]
 #[test]
 fn the_yes_is_kept_as_an_elicitation_with_what_it_was_asked_for() {
     let (_repo, home, root) = new_project();
@@ -207,7 +208,6 @@ fn still_off(mcp: &mut Mcp, root: &Path, home: &Path) {
     assert!(!consent.contains("enabled"), "{consent}");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_yes_in_the_tools_arguments_switches_nothing_on() {
     // A client that cannot ask: the arguments are all there is.
@@ -242,7 +242,6 @@ fn a_yes_in_the_tools_arguments_switches_nothing_on() {
     still_off(&mut mcp, &root, home.path());
 }
 
-#[cfg(unix)]
 #[test]
 fn a_reply_written_before_the_question_was_sent_switches_nothing_on() {
     let (_repo, home, root) = new_project();
@@ -278,7 +277,6 @@ fn a_reply_written_before_the_question_was_sent_switches_nothing_on() {
     still_off(&mut mcp, &root, home.path());
 }
 
-#[cfg(unix)]
 #[test]
 fn after_a_no_a_second_call_does_not_ask_again_and_writes_nothing() {
     let replies = [
@@ -321,7 +319,6 @@ fn after_a_no_a_second_call_does_not_ask_again_and_writes_nothing() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn the_persons_yes_leaves_no_command_even_when_the_arguments_asked_for_the_switch() {
     let (_repo, home, root) = new_project();
@@ -345,8 +342,8 @@ fn the_persons_yes_leaves_no_command_even_when_the_arguments_asked_for_the_switc
 /// A project that tests with `make test` and no runner devflow knows: the
 /// yes switches devflow on with no exploit test command to write, and the
 /// answer says so, with the command that sets it, as the terminal does.
-#[cfg(unix)]
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn the_setup_says_the_exploit_test_command_it_could_not_find() {
     let (_repo, home, root) = new_project();
     std::fs::remove_file(root.join("package.json")).unwrap();

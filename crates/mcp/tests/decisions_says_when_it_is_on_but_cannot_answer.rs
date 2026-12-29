@@ -7,6 +7,7 @@
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -22,7 +23,7 @@ fn fake_key() -> String {
 /// its own home's credentials.
 fn project(used: bool) -> (tempfile::TempDir, PathBuf, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
-    let base = dir.path().canonicalize().unwrap();
+    let base = dir.path().real().unwrap();
     let root = base.join("repo");
     let home = base.join("home");
     std::fs::create_dir_all(root.join(".devflow")).unwrap();
@@ -81,6 +82,7 @@ fn devflow(root: &Path, home: &Path, args: &[&str]) -> String {
         .arg(root)
         .args(args)
         .env("HOME", home)
+        .env("USERPROFILE", home)
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env("XDG_STATE_HOME", home.join("state"))
         .env("XDG_CACHE_HOME", home.join("cache"))

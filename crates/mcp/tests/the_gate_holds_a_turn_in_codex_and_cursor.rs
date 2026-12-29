@@ -5,6 +5,7 @@
 
 mod common;
 
+use devflow_engine::paths::Real as _;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -74,6 +75,7 @@ fn stop(agent: &str, payload: Value, cwd: &Path, home: &Path) -> String {
         .args(["hook", "stop", "--agent", agent])
         .current_dir(cwd)
         .env("HOME", home)
+        .env("USERPROFILE", home)
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env("XDG_CACHE_HOME", home.join("cache"))
         .env_remove("CLAUDE_CODE_STOP_HOOK_BLOCK_CAP")
@@ -87,12 +89,11 @@ fn stop(agent: &str, payload: Value, cwd: &Path, home: &Path) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
-#[cfg(unix)]
 #[test]
 fn codex_and_cursor_turns_are_sent_back_while_the_gate_fails() {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let root = repo.path().canonicalize().unwrap();
+    let root = repo.path().real().unwrap();
     started(&root, home.path());
     let elsewhere = home.path();
 

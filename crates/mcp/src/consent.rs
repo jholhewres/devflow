@@ -8,6 +8,7 @@
 //! is kept with how it came, when, and what it was asked for. A tool's
 //! arguments never write it.
 
+use devflow_engine::paths::Real;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -546,7 +547,7 @@ impl Kept {
 
 /// A project by its root, resolved.
 fn key_of(root: &Path) -> String {
-    root.canonicalize()
+    root.real()
         .unwrap_or_else(|_| root.to_path_buf())
         .display()
         .to_string()

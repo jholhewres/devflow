@@ -66,7 +66,7 @@ pub fn promoting(
     };
     // A report the repository carries never brings an exploit in.
     if let Ok(relative) = at.strip_prefix(&project.root) {
-        if devflow_engine::git::tracked(&project.root, &relative.display().to_string())
+        if devflow_engine::git::tracked(&project.root, &devflow_engine::paths::slashed(relative))
             .unwrap_or(true)
         {
             return failed(format!(

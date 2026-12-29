@@ -13,8 +13,9 @@
 //! never signals a group it did not make, which is also why the tmux server,
 //! living in its own session, is out of reach here by construction.
 //!
-//! Windows has no sessions or signals: the shell gets a process group of its
-//! own, and the tree under it is ended by `taskkill /T` — the same promise.
+//! Windows has no sessions or signals: the command is put in a job object
+//! before it runs, and the job is ended — the same promise, kept for a
+//! grandchild whose parent is already gone too.
 
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
@@ -26,6 +27,53 @@ const GRACE: Duration = Duration::from_millis(500);
 
 /// How often the group is looked at while it ends.
 const LOOK: Duration = Duration::from_millis(20);
+
+/// A running command, and everything it started.
+#[derive(Debug)]
+pub struct Tree {
+    pub child: Child,
+    #[cfg(windows)]
+    job: super::job::Job,
+}
+
+/// Starts `command` so that [`Tree::end`] ends all it starts.
+#[cfg(unix)]
+pub fn started(command: &mut Command) -> std::io::Result<Tree> {
+    let child = in_a_session_of_its_own(command).spawn()?;
+    Ok(Tree { child })
+}
+
+/// Starts `command` so that [`Tree::end`] ends all it starts: suspended
+/// until its job holds it.
+#[cfg(windows)]
+pub fn started(command: &mut Command) -> std::io::Result<Tree> {
+    use std::os::windows::process::CommandExt;
+    use windows_sys::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_SUSPENDED};
+    command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED | crate::env::NO_WINDOW);
+    let mut child = command.spawn()?;
+    match super::job::Job::around(&child) {
+        Ok(job) => Ok(Tree { child, job }),
+        Err(err) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            Err(err)
+        }
+    }
+}
+
+impl Tree {
+    /// Ends the command and everything under it, and does not return until
+    /// they are gone.
+    pub fn end(&mut self) {
+        #[cfg(unix)]
+        end_it_all(&mut self.child);
+        #[cfg(windows)]
+        {
+            self.job.end(GRACE);
+            gone(&mut self.child, GRACE);
+        }
+    }
+}
 
 /// Puts the command in a session of its own, so its descendants share one
 /// process group and can be ended together.
@@ -41,16 +89,6 @@ pub fn in_a_session_of_its_own(command: &mut Command) -> &mut Command {
             _ => Ok(()),
         })
     }
-}
-
-/// A process group of its own, which is what `taskkill /T` ends as one tree.
-#[cfg(windows)]
-pub fn in_a_session_of_its_own(command: &mut Command) -> &mut Command {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-    // Both: flags are set, not added, and this would drop the one that keeps
-    // a console window from opening.
-    command.creation_flags(CREATE_NEW_PROCESS_GROUP | crate::env::NO_WINDOW)
 }
 
 /// Ends the run and everything under it, and does not return until the group
@@ -70,15 +108,6 @@ pub fn end_it_all(child: &mut Child) {
     // SIGKILL cannot be caught, so what is left is the kernel reaping. A
     // group that outlives this is a process stuck in the kernel, which no
     // signal would have moved either.
-    gone(child, GRACE);
-}
-
-/// The Windows half: the whole tree, forced, then waited for.
-#[cfg(windows)]
-pub fn end_it_all(child: &mut Child) {
-    let _ = crate::env::command("taskkill")
-        .args(["/T", "/F", "/PID", &child.id().to_string()])
-        .output();
     gone(child, GRACE);
 }
 
@@ -136,3 +165,7 @@ fn gone(child: &mut Child, patience: Duration) -> bool {
 #[cfg(all(test, unix))]
 #[path = "descendants_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tree_tests.rs"]
+mod tree_tests;

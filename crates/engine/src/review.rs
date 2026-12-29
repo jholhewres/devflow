@@ -568,6 +568,10 @@ pub(crate) fn text_in(
 pub(crate) fn instructions(text: &str) -> &str {
     text.strip_prefix("---\n")
         .and_then(|rest| rest.split_once("\n---\n"))
+        .or_else(|| {
+            text.strip_prefix("---\r\n")
+                .and_then(|rest| rest.split_once("\r\n---\r\n"))
+        })
         .map_or(text, |(_, body)| body)
         .trim()
 }

@@ -43,6 +43,7 @@ fn words(command: &Command) -> Vec<String> {
 /// `go` is asked its version as each sandbox runs it: bwrap runs this
 /// machine's `go version`, docker `go version` inside its image.
 #[test]
+#[cfg_attr(windows, ignore = "the attack and its sandbox do not run on Windows")]
 fn go_is_asked_its_version_as_each_sandbox_runs_it() {
     let bwrap = Sandbox {
         kind: Kind::Bwrap,
@@ -99,6 +100,7 @@ fn repo() -> (tempfile::TempDir, PathBuf) {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack and its sandbox do not run on Windows")]
 fn a_sandbox_is_asked_for_by_name_or_found_and_says_why_not() {
     let empty = std::ffi::OsString::new();
     assert!(found(SandboxChoice::Off, None, &empty)
@@ -236,9 +238,8 @@ fn an_exploit_is_placed_only_inside_its_worktree() {
     );
     let again = place(&tree, "tests/a.test.sh", "x").expect_err("the project's own file");
     assert!(again.contains("new file"), "{again}");
-    #[cfg(unix)]
     {
-        std::os::unix::fs::symlink(dir.path(), tree.join("out")).expect("link");
+        crate::agents::tests::linked(dir.path(), tree.join("out")).expect("link");
         assert!(
             place(&tree, "out/a.test.sh", "x").is_err(),
             "a link out of it"
@@ -248,7 +249,6 @@ fn an_exploit_is_placed_only_inside_its_worktree() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn an_exploit_runs_red_or_green_in_a_throwaway_worktree_and_reaches_no_network() {
     let Some(sandbox) = for_test() else {
@@ -427,16 +427,16 @@ fn a_tree_of_a_detached_review_tree_gets_the_main_checkouts_dependencies() {
     let deps = dependencies_for(&review);
     assert_eq!(deps.len(), 1, "{deps:?}");
     assert_eq!(
-        deps[0].canonicalize().unwrap(),
-        root.join("node_modules").canonicalize().unwrap()
+        deps[0].real().unwrap(),
+        root.join("node_modules").real().unwrap()
     );
     let at = dir.path().join("exploit-tree");
     let tree = tree_at(&review, &head, &at).expect("tree");
     assert_eq!(tree.deps.len(), 1);
     assert_eq!(tree.deps[0].to, at.join("node_modules"));
     assert_eq!(
-        tree.deps[0].from.canonicalize().unwrap(),
-        root.join("node_modules").canonicalize().unwrap()
+        tree.deps[0].from.real().unwrap(),
+        root.join("node_modules").real().unwrap()
     );
     drop(tree);
     crate::git::remove_detached(&root, &review);
@@ -533,6 +533,7 @@ fn a_rust_run_starts_from_its_attacks_warm_build_read_only() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack and its sandbox do not run on Windows")]
 fn rust_sees_its_registry_and_go_its_modules_read_only_and_offline() {
     let dir = tempfile::tempdir().expect("dir");
     let home = dir.path().join("home");
@@ -652,6 +653,7 @@ fn finder_at(site: &Path, name: &str, folder: &Path) {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack and its sandbox do not run on Windows")]
 fn an_editable_finder_is_said_again_of_the_worktree_and_nothing_else_is_read() {
     let dir = tempfile::tempdir().expect("dir");
     let checkout = dir.path().join("checkout");
@@ -697,6 +699,7 @@ fn an_editable_finder_is_said_again_of_the_worktree_and_nothing_else_is_read() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack and its sandbox do not run on Windows")]
 fn a_checkout_inside_another_root_is_said_again_by_the_deepest() {
     let dir = tempfile::tempdir().expect("dir");
     let main = dir.path().join("main");
@@ -716,6 +719,7 @@ fn a_checkout_inside_another_root_is_said_again_by_the_deepest() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack and its sandbox do not run on Windows")]
 fn the_modules_said_again_stay_within_one_argument() {
     let dir = tempfile::tempdir().expect("dir");
     let checkout = dir.path().join("checkout");
@@ -735,6 +739,7 @@ fn the_modules_said_again_stay_within_one_argument() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the attack and its sandbox do not run on Windows")]
 fn a_python_venv_is_made_the_one_python_runs_with_the_worktrees_own_code() {
     let dir = tempfile::tempdir().expect("dir");
     let checkout = dir.path().join("checkout");
@@ -776,8 +781,8 @@ fn a_python_venv_is_made_the_one_python_runs_with_the_worktrees_own_code() {
     );
 }
 
-#[cfg(unix)]
 #[test]
+#[cfg_attr(windows, ignore = "the attack and its sandbox do not run on Windows")]
 fn the_venv_made_runs_the_projects_packages_and_the_worktrees_code() {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let Some(python) = crate::env::found_on(&path, OsStr::new("python3")) else {
@@ -878,7 +883,6 @@ fn under_bwrap_a_venvs_python_under_the_home_is_shown_but_never_local_whole() {
 
 /// A script written by a child process, so no test that forks meanwhile
 /// holds it open ("text file busy").
-#[cfg(unix)]
 fn script_apart(path: &Path, text: &str) {
     let done = Command::new("sh")
         .args([
@@ -896,7 +900,6 @@ fn script_apart(path: &Path, text: &str) {
 /// Docker that could not start its image (its own exit 125, its own
 /// `docker:` line) ran no test: the run could not start, docker's line
 /// saying why, never red. A test of its own that exits 125 is red.
-#[cfg(unix)]
 #[test]
 fn an_image_docker_cannot_start_is_a_run_that_could_not_start() {
     let dir = tempfile::tempdir().expect("dir");
@@ -942,7 +945,6 @@ fn an_image_docker_cannot_start_is_a_run_that_could_not_start() {
 /// line of its own on stdout and exits 125 is red, not a run that could
 /// not start; one docker's stderr carries is kept with a space for each
 /// control character, which a terminal would obey.
-#[cfg(unix)]
 #[test]
 fn dockers_own_line_is_read_from_its_stderr_alone_and_holds_no_control_character() {
     let dir = tempfile::tempdir().expect("dir");

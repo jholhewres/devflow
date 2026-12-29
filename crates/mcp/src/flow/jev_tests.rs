@@ -1,3 +1,4 @@
+use devflow_engine::paths::Real as _;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 
@@ -44,7 +45,7 @@ fn provider(reply: &'static str) -> String {
 fn project() -> (tempfile::TempDir, Project) {
     let dir = tempfile::tempdir().unwrap();
     let project = Project {
-        root: dir.path().canonicalize().unwrap(),
+        root: dir.path().real().unwrap(),
     };
     (dir, project)
 }

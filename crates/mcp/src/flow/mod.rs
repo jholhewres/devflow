@@ -177,7 +177,7 @@ pub fn links(project: &Project, run: &Path, files: &[String]) -> Vec<(String, St
             let at = run.join(file);
             let shown = at
                 .strip_prefix(&project.root)
-                .map(|relative| relative.display().to_string())
+                .map(devflow_engine::paths::slashed)
                 .unwrap_or_else(|_| at.display().to_string());
             (file.clone(), shown)
         })

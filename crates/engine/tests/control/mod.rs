@@ -2,6 +2,7 @@
 //! sandbox this machine has, for the tests of an exploit's control.
 #![allow(dead_code)]
 
+use devflow_engine::paths::Real as _;
 use std::time::{Duration, SystemTime};
 
 use devflow_engine::{attack, config, Dialect};
@@ -46,16 +47,14 @@ pub fn tried(id: &str, code: &str, control: Option<&str>) -> Value {
 }
 
 /// The attack's report, the attacker answering `hypotheses`.
-#[cfg(unix)]
 pub fn attacked(hypotheses: Value, yaml: &str) -> Value {
     answered(json!({ "version": 1, "hypotheses": hypotheses }), yaml)
 }
 
 /// [`attacked`], every reader answering `answer` whole.
-#[cfg(unix)]
 pub fn answered(answer: Value, yaml: &str) -> Value {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let checkout = root.join("checkout");
     std::fs::create_dir_all(checkout.join("src/auth")).expect("checkout");
     git(&checkout, &["init", "-q"]);

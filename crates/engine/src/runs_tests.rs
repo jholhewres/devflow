@@ -1,3 +1,4 @@
+use crate::paths::Real as _;
 use std::time::Duration;
 
 use super::*;
@@ -19,7 +20,7 @@ fn names_in(folder: &Path) -> Vec<String> {
 /// devpit's folder for the runs, and a checkout, under `base`.
 fn runs_in(base: &Path) -> Runs {
     // As devpit resolves its folders: a temporary dir under a symlink on macOS.
-    let base = base.canonicalize().expect("base");
+    let base = base.real().expect("base");
     let checkout = base.join("checkout");
     std::fs::create_dir_all(&checkout).expect("checkout");
     Runs {
@@ -49,14 +50,13 @@ fn a_second_run_in_the_same_second_gets_a_folder_of_its_own() {
     assert!(runs.fresh("../card", at(0)).is_err());
 }
 
-#[cfg(unix)]
 #[test]
 fn a_cards_folder_that_leads_outside_devpits_is_refused() {
     let base = tempfile::tempdir().expect("base");
     let elsewhere = tempfile::tempdir().expect("elsewhere");
     let runs = runs_in(base.path());
     std::fs::create_dir_all(&runs.home).expect("home");
-    std::os::unix::fs::symlink(elsewhere.path(), runs.home.join("card_1")).expect("link");
+    crate::agents::tests::linked(elsewhere.path(), runs.home.join("card_1")).expect("link");
     assert!(runs.fresh("card_1", at(0)).is_err());
     assert!(names_in(elsewhere.path()).is_empty());
 }
@@ -210,23 +210,20 @@ fn an_older_devpits_runs_in_the_checkout_are_still_read_and_finished_where_they_
 
     let (name, path) = runs.newest_with("card_1", "findings.json").expect("found");
     assert_eq!(name, "20261011T120000Z");
-    assert_eq!(
-        path,
-        older.join("findings.json").canonicalize().expect("real")
-    );
+    assert_eq!(path, older.join("findings.json").real().expect("real"));
     // A review an older devpit began is answered in its own run.
     let record = runs
         .file_in("card_1", Some("20261011T120000Z"), "review.json")
         .expect("its run");
     assert!(
-        record.starts_with(older.canonicalize().expect("real")),
+        record.starts_with(older.real().expect("real")),
         "{record:?}"
     );
     // The start it kept is still the card's start.
     assert!(runs
         .file_in("card_1", None, "start.json")
         .expect("start")
-        .starts_with(runs.checkout.canonicalize().expect("real")));
+        .starts_with(runs.checkout.real().expect("real")));
 
     // A newer run, in devpit's folder, is the newest.
     let newer = runs.fresh("card_1", at(1_791_729_005)).expect("newer");

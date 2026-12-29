@@ -174,12 +174,11 @@ fn every_persona_devpit_ships_is_known_as_shipped() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn a_folder_that_leads_outside_the_project_is_refused() {
     let root = tempfile::tempdir().expect("root");
     let elsewhere = tempfile::tempdir().expect("elsewhere");
-    std::os::unix::fs::symlink(elsewhere.path(), root.path().join(".devflow")).expect("link");
+    crate::agents::tests::linked(elsewhere.path(), root.path().join(".devflow")).expect("link");
     let files = config_only("version: 1\n", &[]);
     assert!(write(root.path(), &files).is_err());
     assert!(std::fs::read_dir(elsewhere.path())

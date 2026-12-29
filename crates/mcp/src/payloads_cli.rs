@@ -52,7 +52,7 @@ pub fn payloads(root: &std::path::Path, action: Payloads) -> ExitCode {
             let relative = at
                 .strip_prefix(&project.root)
                 .ok()
-                .map(|rest| rest.display().to_string());
+                .map(devflow_engine::paths::slashed);
             if let Some(relative) = relative {
                 match devflow_engine::git::tracked(&project.root, &relative) {
                     Ok(false) => {}

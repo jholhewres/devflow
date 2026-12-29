@@ -4,11 +4,10 @@
 //! reports list the holes and the refused attempts that leave none, in
 //! devflow's words only.
 
-#![cfg(unix)]
-
 mod common;
 
 use devflow_engine::config::{self, Config};
+use devflow_engine::paths::Real as _;
 use devflow_engine::{attack, attack_report, Dialect};
 use serde_json::{json, Value};
 
@@ -170,9 +169,10 @@ fn attacked(root: &std::path::Path) -> Value {
 /// line of where it is written when kept: one said kept with no place at
 /// HEAD is not known.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn attack_json_keeps_whether_an_attempt_leaves_a_record_and_where() {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let report = attacked(&root);
     let list = report["hypotheses"].as_array().expect("hypotheses");
     let records: Vec<(&str, Value, Value)> = list
@@ -205,9 +205,10 @@ fn attack_json_keeps_whether_an_attempt_leaves_a_record_and_where() {
 /// and an attempt a control refused; neither one untried nor one a green
 /// run alone refuted. Only a record placed at HEAD keeps one off the list.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn the_reports_list_the_confirmed_and_refuted_hypotheses_that_leave_no_record() {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let report = attacked(&root);
     let known = attack_report::Known::of(&report);
     let shown = attack_report::json_of(&report, &known);
@@ -275,9 +276,10 @@ fn the_reports_list_the_confirmed_and_refuted_hypotheses_that_leave_no_record() 
 /// Abuse case: no word of the attacker reaches a report, the record and its
 /// place included.
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn no_word_of_the_attacker_about_a_record_reaches_a_report() {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let report = attacked(&root);
     let known = attack_report::Known::of(&report);
     let shown = [

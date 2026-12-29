@@ -66,6 +66,61 @@ jobs:
 
       - run: make test
 
+  # The whole suite where paths, line ends and processes differ. No sandbox is
+  # there: each test that needs one says why it did not run.
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [engine, cli, install]
+    runs-on: windows-2025
+    # A test that waits for ever ends here, with its log.
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@48b64ba94bc1a6fe819fd9afc0799a7647efdc65 # 1.93.0
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: "1.23"
+          cache: false
+
+      - name: Test the engine
+        if: matrix.part == 'engine'
+        run: cargo test -p devflow-engine --locked --no-fail-fast
+
+      - name: Test the CLI and the repository's own tools
+        if: matrix.part == 'cli'
+        run: cargo test --workspace --exclude devflow-engine --locked --no-fail-fast
+
+      - if: matrix.part == 'install'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: The tests that need a sandbox, and why they did not run
+        if: matrix.part == 'install'
+        run: cargo xtask sandbox-check
+
+      - name: Windows PowerShell installs, replaces and removes it
+        if: matrix.part == 'install'
+        shell: powershell
+        run: |
+          cargo build --locked -p devflow-mcp
+          ./.github/install-test.ps1 -Exe target/debug/devflow.exe
+
+      - name: The binary works end to end
+        if: matrix.part == 'install'
+        run: python .github/smoke.py target/debug/devflow.exe "$(cat VERSION)"
+
   manifests:
     runs-on: ubuntu-24.04
     steps:

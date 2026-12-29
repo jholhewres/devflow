@@ -6,7 +6,6 @@ mod common;
 use common::item::{finding_on, findings_of, started, yaml, ITEM};
 use serde_json::json;
 
-#[cfg(unix)]
 #[test]
 fn a_critical_sqli_stays_critical_and_a_refuted_one_is_not_raised() {
     let mut project = started(&[(

@@ -1,4 +1,5 @@
 use super::*;
+use crate::paths::Real as _;
 
 fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -117,8 +118,7 @@ fn a_cli_signed_out_and_a_project_opted_out_are_asked_about() {
 fn a_manifest_outside_the_project_is_not_read() {
     let outside = project(&[("Makefile", "test:\n\ttrue\n")]);
     let dir = project(&[]);
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(outside.path().join("Makefile"), dir.path().join("Makefile"))
+    crate::agents::tests::linked(outside.path().join("Makefile"), dir.path().join("Makefile"))
         .expect("link");
     let found = detected(dir.path(), Machine::default());
     assert!(found.test.is_empty(), "{:?}", found.test);
@@ -417,12 +417,7 @@ fn bin(programs: &[&str]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("tempdir");
     for program in programs {
         let path = dir.path().join(program);
-        std::fs::write(&path, "#!/bin/sh\nexit 0\n").expect("program");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("mode");
-        }
+        crate::agents::tests::written_apart(&path, "#!/bin/sh\nexit 0\n");
     }
     dir
 }
@@ -572,7 +567,7 @@ fn govulncheck_is_offered_by_the_projects_own_go_mod_never_by_a_nested_one() {
     assert_eq!(found.scanners[0].check.report, Report::Govulncheck);
     let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
-        .canonicalize()
+        .real()
         .expect("the repository");
     assert!(
         here.join("bench/attack/cases").is_dir(),

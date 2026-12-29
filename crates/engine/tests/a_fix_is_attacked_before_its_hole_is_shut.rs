@@ -9,6 +9,7 @@
 mod common;
 
 use devflow_engine::config::{self, Config};
+use devflow_engine::paths::Real as _;
 use serde_json::json;
 
 fn parsed(text: &str) -> Config {
@@ -129,7 +130,6 @@ fn git(repo: &std::path::Path, args: &[&str]) {
 }
 
 /// What the attacker's bypass turn answers here.
-#[cfg(unix)]
 enum Turn {
     /// The hypotheses of its one JSON object.
     Answers(Value),
@@ -141,7 +141,6 @@ enum Turn {
 
 /// A proof as it ended: its report, its run's folder, the repository's
 /// home of runs, and what the fake CLI was called with and given.
-#[cfg(unix)]
 struct Proved {
     _dir: tempfile::TempDir,
     home: std::path::PathBuf,
@@ -153,7 +152,6 @@ struct Proved {
 
 /// A Claude Code whose one call answers `turn`, its argument and prompt
 /// kept; any call past the first fails.
-#[cfg(unix)]
 fn fake_claude(bin: &std::path::Path, turn: &Turn) -> std::path::PathBuf {
     let said = match turn {
         Turn::Answers(hypotheses) => {
@@ -178,7 +176,6 @@ fn fake_claude(bin: &std::path::Path, turn: &Turn) -> std::path::PathBuf {
 /// a shell script, run in the sandbox this machine has. `None` where it
 /// has none: bwrap with a network namespace, or docker with the image
 /// `DEVFLOW_SANDBOX_IMAGE` names.
-#[cfg(unix)]
 fn sandboxed(more: &str) -> Option<String> {
     let image = devflow_engine::sandbox::for_test()?
         .image
@@ -192,17 +189,15 @@ fn sandboxed(more: &str) -> Option<String> {
 /// the hole kept confirmed in an attack's run under `<home>/card_1/`, its
 /// attacker having spent US$ 0.42, then proven at HEAD with the attacker
 /// answering `turn`; `ledger` is what the month spent before.
-#[cfg(unix)]
 fn proved(turn: &Turn, yaml: &str, ledger: Option<f64>) -> Proved {
     proved_times(turn, yaml, ledger, 1)
 }
 
 /// [`proved`], the proof made `times` times at the same HEAD.
-#[cfg(unix)]
 fn proved_times(turn: &Turn, yaml: &str, ledger: Option<f64>, times: usize) -> Proved {
     use std::time::{Duration, SystemTime};
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let checkout = root.join("checkout");
     std::fs::create_dir_all(checkout.join("src/auth")).expect("checkout");
     git(&checkout, &["init", "-q"]);
@@ -342,7 +337,6 @@ fn gate_missing(report: &Value) -> Vec<String> {
 /// exploit kept, and it holds the item as a sandbox-confirmed hole does,
 /// with no proof of its own yet. The proven hole says what its bypass came
 /// to, and the attack's answer names it with the next step.
-#[cfg(unix)]
 #[test]
 fn a_bypass_that_gets_past_the_fix_is_a_confirmed_hypothesis_and_the_gate_holds_the_item() {
     let Some(yaml) = sandboxed("") else {
@@ -456,7 +450,6 @@ fn a_bypass_that_gets_past_the_fix_is_a_confirmed_hypothesis_and_the_gate_holds_
 /// Bypasses that all run green at HEAD are counted on the proof, which
 /// says the fix held; nothing is added to the hypotheses, and the gate
 /// passes. The fix's diff and the hole's exploit were given as data.
-#[cfg(unix)]
 #[test]
 fn a_proof_whose_bypasses_all_run_green_keeps_how_many_were_tried_and_the_gate_passes() {
     let Some(yaml) = sandboxed("") else {
@@ -530,7 +523,6 @@ fn a_proof_whose_bypasses_all_run_green_keeps_how_many_were_tried_and_the_gate_p
 
 /// With the bypass switched off, a proof asks the attacker nothing: the
 /// hole is proven as before, with no bypass on its proof.
-#[cfg(unix)]
 #[test]
 fn with_bypass_off_a_proof_asks_the_attacker_nothing() {
     let Some(yaml) = sandboxed("    bypass: off\n") else {
@@ -556,7 +548,6 @@ fn with_bypass_off_a_proof_asks_the_attacker_nothing() {
 /// Abuse case: an attacker that will not go on, or whose CLI fails, in its
 /// bypass turn leaves the proof as it stood, the hole proven and shut, its
 /// bypass said not run with why. It is asked once, and no other model is.
-#[cfg(unix)]
 #[test]
 fn an_attacker_that_refuses_or_fails_the_bypass_turn_leaves_the_proof_as_it_stood() {
     let Some(yaml) = sandboxed("    attackers:\n      - { agent: claude, model: large }\n      - { agent: claude, model: small }\n") else {
@@ -588,7 +579,6 @@ fn an_attacker_that_refuses_or_fails_the_bypass_turn_leaves_the_proof_as_it_stoo
 /// says and whatever the ledger says the month spent, the attacker is asked,
 /// with no dollar cap, held to its timeout alone, and the ledger keeps no
 /// spend.
-#[cfg(unix)]
 #[test]
 fn the_bypass_turn_is_held_by_its_timeout_alone_whatever_the_month_spent() {
     let Some(yaml) = sandboxed("    budget: { run_usd: 1, month_usd: 5 }\n") else {
@@ -627,7 +617,6 @@ fn the_bypass_turn_is_held_by_its_timeout_alone_whatever_the_month_spent() {
 const SESSION_RUNS: &str = "version: 1\nstages:\n  attack: { run: sensitive, test: 'sh \"$DEVFLOW_EXPLOIT\"', sandbox: off }\n";
 
 /// A Claude Code that answers `hypotheses`, keeping the prompt it read.
-#[cfg(unix)]
 fn answering(dir: &std::path::Path, hypotheses: &Value) -> std::path::PathBuf {
     let answer = json!({ "version": 1, "hypotheses": hypotheses });
     let envelope = json!({ "type": "result", "result": answer.to_string(), "total_cost_usd": 0.1 });
@@ -646,7 +635,6 @@ fn answering(dir: &std::path::Path, hypotheses: &Value) -> std::path::PathBuf {
 /// An attack of `card_1` in `checkout` at its HEAD, its runs under
 /// `root/home`, its attacker answering `hypotheses`, made at `at`: what came
 /// of it and the prompt the attacker read.
-#[cfg(unix)]
 fn attack_at(
     root: &std::path::Path,
     checkout: &std::path::Path,
@@ -710,11 +698,11 @@ fn attack_at(
 /// is shut, never "not reproduced": attack.json, its counts and the
 /// reports say so, and the attack after lists it as shut before, not as
 /// one to try another way. A report from before the word reads the same.
-#[cfg(unix)]
 #[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn a_hole_confirmed_before_and_run_again_green_is_shut_not_unreproduced() {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let checkout = root.join("checkout");
     std::fs::create_dir_all(checkout.join("src/auth")).expect("checkout");
     git(&checkout, &["init", "-q"]);
@@ -790,7 +778,6 @@ fn a_hole_confirmed_before_and_run_again_green_is_shut_not_unreproduced() {
 /// the hole kept confirmed by the sandbox at `high` in run
 /// `20261204T110000Z` of `card_1`, at the first commit: the scratch folder,
 /// the checkout, the runs' home, that run's folder and the holed commit.
-#[cfg(unix)]
 fn confirmed_then_fixed() -> (
     tempfile::TempDir,
     std::path::PathBuf,
@@ -799,7 +786,7 @@ fn confirmed_then_fixed() -> (
     String,
 ) {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let checkout = root.join("checkout");
     std::fs::create_dir_all(checkout.join("src/auth")).expect("checkout");
     git(&checkout, &["init", "-q"]);
@@ -842,7 +829,6 @@ fn confirmed_then_fixed() -> (
 /// An attack of `card_1` at the checkout's HEAD in the sandbox `yaml`
 /// names, its change from `base`, made at `at`, its attacker saying only
 /// what it refuted.
-#[cfg(unix)]
 fn attacked_in_sandbox(
     checkout: &std::path::Path,
     home: &std::path::Path,
@@ -909,7 +895,6 @@ fn attacked_in_sandbox(
 
 /// A proof of the run in `folder` at the checkout's HEAD in the sandbox
 /// `yaml` names, made at `at`, the bypass turn answering no bypass.
-#[cfg(unix)]
 fn proven_in_sandbox(
     checkout: &std::path::Path,
     folder: &std::path::Path,
@@ -964,7 +949,6 @@ fn ran_again(report: &Value) -> Value {
 /// the gate holds the item until a proof shows it red where it was
 /// confirmed and green at HEAD, with the bypass turn on its fix. Attacking
 /// again does not let it through either; once proven, it does.
-#[cfg(unix)]
 #[test]
 fn a_hole_the_sandbox_confirmed_and_run_green_since_is_held_until_its_proof_runs_the_bypass_turn() {
     let Some(yaml) = sandboxed("") else {
@@ -1046,7 +1030,6 @@ fn a_hole_the_sandbox_confirmed_and_run_green_since_is_held_until_its_proof_runs
 /// fixed, runs green: the proof that showed it shut at this HEAD shuts it
 /// in the newer run too, its bypass turn taken there, so neither is asked
 /// again and the gate passes.
-#[cfg(unix)]
 #[test]
 fn a_hole_proven_before_it_runs_green_again_keeps_that_proof_and_its_bypass_turn() {
     let Some(yaml) = sandboxed("") else {
@@ -1123,7 +1106,7 @@ fn only_a_hole_the_sandbox_confirmed_at_block_on_holds_once_fixed_until_proven()
 #[test]
 fn a_change_after_the_proof_brings_a_fixed_holes_hold_back() {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     let checkout = root.join("checkout");
     std::fs::create_dir_all(&checkout).expect("checkout");
     let home = root.join("home");

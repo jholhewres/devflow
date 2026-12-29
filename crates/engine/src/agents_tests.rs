@@ -107,14 +107,39 @@ pub(crate) fn written_apart(path: &Path, text: &str) {
     assert!(done.success(), "{done}");
 }
 
-#[cfg(unix)]
+/// A link at `link` to `target`, a file, a folder or nothing.
+pub(crate) fn linked(target: impl AsRef<Path>, link: impl AsRef<Path>) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, link)
+    }
+    #[cfg(windows)]
+    if target.as_ref().is_dir() {
+        std::os::windows::fs::symlink_dir(target, link)
+    } else {
+        std::os::windows::fs::symlink_file(target, link)
+    }
+}
+
+/// The same on Windows, which runs no script by its first line: a `.cmd`
+/// beside it hands it to `sh`.
+#[cfg(windows)]
+pub(crate) fn written_apart(path: &Path, text: &str) {
+    let sh = crate::env::sh_on(&std::env::var_os("PATH").unwrap_or_default());
+    std::fs::write(path, text).expect("script");
+    std::fs::write(
+        path.with_extension("cmd"),
+        format!("@\"{}\" \"%~dpn0\" %*\r\n", sh.expect("sh").display()),
+    )
+    .expect("shim");
+}
+
 fn fake(dir: &Path, name: &str, body: &str) -> String {
     let path = dir.join(name);
     written_apart(&path, &format!("#!/bin/sh\n{body}\n"));
     path.display().to_string()
 }
 
-#[cfg(unix)]
 #[test]
 fn a_review_reads_its_prompt_from_stdin_and_its_context_from_the_environment() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -137,7 +162,6 @@ fn a_review_reads_its_prompt_from_stdin_and_its_context_from_the_environment() {
     assert_eq!(said.text, "reviewed on item_1");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_missing_cli_a_signed_out_one_and_a_hung_one_each_say_why() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -171,7 +195,6 @@ fn a_missing_cli_a_signed_out_one_and_a_hung_one_each_say_why() {
 
 /// A turn that failed says why in its result object's own words, never the
 /// object: what its CLI says the turn cost is not devflow's to quote.
-#[cfg(unix)]
 #[test]
 fn a_failed_turn_never_quotes_the_result_its_cli_printed() {
     let dir = tempfile::tempdir().expect("tempdir");

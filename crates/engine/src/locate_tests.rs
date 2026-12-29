@@ -51,13 +51,12 @@ fn a_folder_named_like_the_file_is_not_a_configuration() {
     assert_eq!(config_in(dir.path()), None);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_symlink_out_of_the_root_is_not_the_projects() {
     let outside = tempfile::tempdir().unwrap();
     write(outside.path(), FILE);
     let dir = tempfile::tempdir().unwrap();
-    std::os::unix::fs::symlink(outside.path().join(FILE), dir.path().join(FILE)).unwrap();
+    crate::agents::tests::linked(outside.path().join(FILE), dir.path().join(FILE)).unwrap();
 
     assert_eq!(config_in(dir.path()), None);
 }

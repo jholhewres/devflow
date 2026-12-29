@@ -11,7 +11,6 @@ fn marked(program: &OsStr) -> Command {
     command
 }
 
-#[cfg(unix)]
 #[test]
 fn every_program_the_engine_starts_goes_through_the_hosts_spawner() {
     devflow_engine::env::spawn_with(marked).expect("set once");

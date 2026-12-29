@@ -2,6 +2,7 @@
 //! through symlinks and then checked for containment in the root, in that
 //! order, so a link pointing out of the project is refused.
 
+use crate::paths::{misread, slashed, Real};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -41,12 +42,10 @@ impl std::error::Error for TreeError {
 /// Returns the canonical path, so callers cannot accidentally keep using the
 /// unresolved one.
 pub fn resolve(root: &Path, relative: &str) -> Result<PathBuf, TreeError> {
-    let root = root
-        .canonicalize()
-        .map_err(|source| TreeError::Unreadable {
-            path: root.to_path_buf(),
-            source,
-        })?;
+    let root = root.real().map_err(|source| TreeError::Unreadable {
+        path: root.to_path_buf(),
+        source,
+    })?;
 
     let candidate = if relative.is_empty() {
         root.clone()
@@ -57,12 +56,10 @@ pub fn resolve(root: &Path, relative: &str) -> Result<PathBuf, TreeError> {
     // Canonicalize first, compare second. A `..` segment or a symlink is only
     // visible after resolution, and comparing the strings before it is exactly
     // the check that looks right and is not.
-    let resolved = candidate
-        .canonicalize()
-        .map_err(|source| TreeError::Unreadable {
-            path: candidate.clone(),
-            source,
-        })?;
+    let resolved = candidate.real().map_err(|source| TreeError::Unreadable {
+        path: candidate.clone(),
+        source,
+    })?;
 
     if !resolved.starts_with(&root) && !in_shared_folder(&root, relative, &resolved) {
         return Err(TreeError::Outside { path: resolved });
@@ -82,28 +79,28 @@ const SHARED: [&str; 3] = [".devpit/devflow", ".devpit", ".devflow"];
 /// main checkout, a bare repository's worktree, or anything else. No git
 /// command runs: this is read on every refusal.
 pub fn main_checkout(root: &Path) -> Option<PathBuf> {
-    let root = root.canonicalize().ok()?;
+    let root = root.real().ok()?;
     let dotgit = root.join(".git");
     if !dotgit.symlink_metadata().ok()?.is_file() {
         return None;
     }
     let said = std::fs::read_to_string(&dotgit).ok()?;
     let gitdir = root.join(said.trim().strip_prefix("gitdir:")?.trim());
-    let gitdir = gitdir.canonicalize().ok()?;
+    let gitdir = gitdir.real().ok()?;
     let common = std::fs::read_to_string(gitdir.join("commondir")).ok()?;
-    let common = gitdir.join(common.trim()).canonicalize().ok()?;
+    let common = gitdir.join(common.trim()).real().ok()?;
     if gitdir.parent()? != common.join("worktrees") || common.file_name()? != ".git" {
         return None;
     }
     // The worktree's git folder names this very worktree back: a `.git`
     // file written anywhere else names no worktree of it.
     let back = std::fs::read_to_string(gitdir.join("gitdir")).ok()?;
-    if Path::new(back.trim()).canonicalize().ok()? != dotgit {
+    if Path::new(back.trim()).real().ok()? != dotgit {
         return None;
     }
     let main = common.parent()?.to_path_buf();
     let own = main.join(".git");
-    (own.symlink_metadata().ok()?.is_dir() && own.canonicalize().ok()? == common && main != root)
+    (own.symlink_metadata().ok()?.is_dir() && own.real().ok()? == common && main != root)
         .then_some(main)
 }
 
@@ -118,9 +115,8 @@ fn shared_folder(root: &Path) -> Option<(&'static str, PathBuf)> {
     SHARED.iter().find_map(|folder| {
         let linked = root.join(folder).symlink_metadata().ok()?.is_symlink();
         let theirs = main.join(folder);
-        let real =
-            theirs.symlink_metadata().ok()?.is_dir() && theirs.canonicalize().ok()? == theirs;
-        let leads = root.join(folder).canonicalize().ok()?;
+        let real = theirs.symlink_metadata().ok()?.is_dir() && theirs.real().ok()? == theirs;
+        let leads = root.join(folder).real().ok()?;
         (linked && real && leads == theirs).then_some((*folder, leads))
     })
 }
@@ -144,27 +140,23 @@ fn in_shared_folder(root: &Path, relative: &str, resolved: &Path) -> bool {
 /// `resolve`: comparing the strings first is the check that looks right and
 /// is not.
 pub fn relative_to(root: &Path, absolute: &Path) -> Result<String, TreeError> {
-    let root = root
-        .canonicalize()
-        .map_err(|source| TreeError::Unreadable {
-            path: root.to_path_buf(),
-            source,
-        })?;
-    let resolved = absolute
-        .canonicalize()
-        .map_err(|source| TreeError::Unreadable {
-            path: absolute.to_path_buf(),
-            source,
-        })?;
+    let root = root.real().map_err(|source| TreeError::Unreadable {
+        path: root.to_path_buf(),
+        source,
+    })?;
+    let resolved = absolute.real().map_err(|source| TreeError::Unreadable {
+        path: absolute.to_path_buf(),
+        source,
+    })?;
     if let Ok(rest) = resolved.strip_prefix(&root) {
-        return Ok(rest.to_string_lossy().into_owned());
+        return Ok(slashed(rest));
     }
     // In the devflow folder a worktree shares with its main checkout: said
     // as the worktree's own.
     match shared_folder(&root) {
         Some((folder, leads)) if resolved.starts_with(&leads) => {
             let rest = resolved.strip_prefix(&leads).unwrap_or(Path::new(""));
-            Ok(Path::new(folder).join(rest).to_string_lossy().into_owned())
+            Ok(slashed(&Path::new(folder).join(rest)))
         }
         _ => Err(TreeError::Outside { path: resolved }),
     }
@@ -173,15 +165,25 @@ pub fn relative_to(root: &Path, absolute: &Path) -> Result<String, TreeError> {
 /// Whether any segment of `relative` is `.git`, in any case (`.GIT` is the
 /// same folder on macOS). `pub(crate)` so `paths_tests.rs` can call it.
 pub(crate) fn touches_git(relative: &str) -> bool {
-    relative
+    forward(relative)
         .split('/')
         .any(|segment| segment.eq_ignore_ascii_case(".git"))
+        || misread(relative)
+}
+
+/// `relative` with each `\\` Windows takes for a separator as `/`.
+fn forward(relative: &str) -> std::borrow::Cow<'_, str> {
+    if cfg!(windows) {
+        relative.replace('\\', "/").into()
+    } else {
+        relative.into()
+    }
 }
 
 /// Whether `resolved`, already canonical, sits inside `.git` below `root` —
 /// the string check misses a symlinked folder that leads there.
 fn under_git(root: &Path, resolved: &Path) -> bool {
-    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let root = root.real().unwrap_or_else(|_| root.to_path_buf());
     resolved.strip_prefix(&root).is_ok_and(|rest| {
         rest.components()
             .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
@@ -199,6 +201,7 @@ fn clear_of_git(root: &Path, resolved: PathBuf) -> Result<PathBuf, TreeError> {
 /// written. The root however it is spelled — `""`, `.`, `sub/..` — ends in an
 /// empty, `.` or `..` name, and is refused here.
 fn beside_parent(root: &Path, relative: &str) -> Result<PathBuf, TreeError> {
+    let relative = &*forward(relative);
     let relative = relative.trim_end_matches('/');
     let (parent, name) = relative.rsplit_once('/').unwrap_or(("", relative));
     if name.is_empty() || name == "." || name == ".." || touches_git(relative) {

@@ -1,3 +1,4 @@
+use crate::paths::Real as _;
 use serde_json::json;
 
 use super::*;
@@ -6,7 +7,7 @@ use super::*;
 /// them; the manifest in the project's folder.
 fn workspace() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().expect("dir");
-    let root = dir.path().canonicalize().expect("root");
+    let root = dir.path().real().expect("root");
     for (repo, file, text) in [
         (
             "api",
@@ -120,9 +121,8 @@ fn a_path_out_of_the_workspace_or_its_repository_is_refused() {
         refused.contains("neither the project nor the folder above it"),
         "{refused}"
     );
-    #[cfg(unix)]
     {
-        std::os::unix::fs::symlink("/etc", project.join("src/linked")).expect("link");
+        crate::agents::tests::linked("/etc", project.join("src/linked")).expect("link");
         let linked = parsed(
             &project,
             &manifest(
@@ -170,12 +170,11 @@ fn a_large_side_is_cut_and_said_so_and_each_side_keeps_its_fix() {
     assert_eq!(repos, ["api:first", "worker:theirs"]);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_link_inside_a_repository_to_a_hidden_file_is_refused() {
     let (dir, project) = workspace();
     std::fs::write(dir.path().join("api/.env"), "TOKEN=x").expect("env");
-    std::os::unix::fs::symlink(
+    crate::agents::tests::linked(
         dir.path().join("api/.env"),
         dir.path().join("api/src/settings.ts"),
     )
