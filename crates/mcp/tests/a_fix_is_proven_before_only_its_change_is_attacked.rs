@@ -171,3 +171,48 @@ fn a_hole_opened_again_holds_though_its_old_run_is_proven_again() {
     let passed = it.gate();
     assert_eq!(passed["result"], "passed", "{passed}");
 }
+
+/// The command that runs the exploits, its image and its sandbox decide what
+/// a proof says: a change of the item's own to one is held for the person,
+/// and until their yes the exploits run as the item's base has them.
+#[test]
+fn a_changed_exploit_command_proves_nothing_until_the_person_confirms_it() {
+    if devflow_engine::sandbox::for_test().is_none() {
+        return;
+    }
+    let mut it = attacked("per-item", "");
+    it.answers("attack", 1, json!([hole("h1", SESSION, "checked", "high")]));
+    it.commit(&[(SESSION, "any key\n")]);
+    it.attack();
+    let yaml = std::fs::read_to_string(it.at.root.join(".devflow/devflow.yaml")).unwrap();
+    let line = yaml
+        .lines()
+        .find(|line| line.trim_start().starts_with("test:"))
+        .unwrap();
+    let changed = yaml.replace(line, "    test: test -f src/label.txt");
+    it.commit(&[
+        (".devflow/devflow.yaml", &changed),
+        ("src/label.txt", "x\n"),
+    ]);
+    let answer = it.attack();
+    assert!(
+        answer["next"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("does not hold yet"),
+        "{answer}"
+    );
+    let held = it.gate()["missing"].to_string();
+    assert!(held.contains("stages.attack.test"), "{held}");
+    assert!(held.contains("red at HEAD"), "{held}");
+    let Some(said) = it.at.confirm_on_a_terminal("y") else {
+        return;
+    };
+    assert!(said.contains("Confirmed"), "{said}");
+    let held = it.gate()["missing"].to_string();
+    assert!(!held.contains("stages.attack.test"), "{held}");
+    assert!(
+        held.contains("red at HEAD"),
+        "the hole is not let go: {held}"
+    );
+}

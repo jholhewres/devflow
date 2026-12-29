@@ -258,6 +258,10 @@ stands. A change loosens its review when it:
   `off` (`release` sits below `sensitive` because only a person's call
   starts it), raises `stages.attack.rounds`, or switches
   `stages.attack.feedback`, `bypass` or `control` off;
+- changes or takes out `stages.attack.test`, changes `stages.attack.sandbox`
+  or `stages.attack.image`, or changes a file of the repository that command
+  names: they decide what a proof shows. Setting the command first is not
+  loosening;
 - lowers `review.coverage` or `stages.attack.coverage` (`enforce` → `shadow`
   → `off`);
 - takes a line out of a rubric (`rubrics/*.json`), or removes the file;
@@ -283,7 +287,8 @@ on a terminal: it shows what is loosened, asks, and keeps the yes outside the
 checkout (`consent.json`) with who git says they are and when, by a digest of
 the settings it was given for. A change to any guarding setting after the
 yes asks again. The confirmed item is still read on its BASE's settings; the
-new ones govern the next item.
+new ones govern the next item. How the exploits run is the exception: once
+confirmed, the item's own command, sandbox and image are the ones used.
 
 Where the BASE has no devflow.yaml, devflow is being switched on by the
 change itself: there is no review to loosen and nothing is asked. A review
@@ -813,8 +818,9 @@ file the item had changed, or one the merge resolved by hand, does. A narrow
 attack counts only by its copy kept outside the checkout; where that copy
 cannot be kept, the whole change is attacked. Where an item began and what
 its attacks found are read from there too: a report, or a start, changed or
-taken away in the checkout changes nothing, and a run without a copy is no
-attack once another has one. An item whose HEAD no longer shares history with
+taken away in the checkout changes nothing, and a run without a copy does
+not count. An item attacked on another machine, or whose copies were
+cleared with devflow's cache, is attacked once more; the gate says why. An item whose HEAD no longer shares history with
 its start is held. A
 file git does not track is no part of the change: with `per-item` one written
 since the attack holds the item, an older one is read once it is committed.
@@ -843,11 +849,8 @@ the kept copies, and devflow cannot tell. Keep its shell sandboxed.
 
 What the gate does not see, with such a shell or without:
 
-- an item with no copied attack yet takes the reports in its checkout, as
-  one attacked on another machine or by an older devflow has them, so a
-  report written there by hand counts;
-- `stages.attack.test` is read as the change has it: a change that makes the
-  command pass proves a fix that is not there, so read such a change yourself;
+- what the exploit command runs beyond the files it names (a runner's own
+  settings, a dependency) is read as the change has it;
 - a file `.gitattributes` calls binary, or marks `-diff`, is named to the
   attacker without its text;
 - code hidden in no commit (`--assume-unchanged`, an ignored file) is not

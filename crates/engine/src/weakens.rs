@@ -13,7 +13,7 @@ use std::path::Path;
 
 use serde_json::json;
 
-use crate::config::{AttackRun, Config, Coverage, SecondCheck, Severity, Verify};
+use crate::config::{AttackRun, Config, Coverage, SandboxChoice, SecondCheck, Severity, Verify};
 use crate::scale::Scale;
 
 /// The most guarding files read on each side: past it, the rest are not
@@ -53,6 +53,12 @@ pub struct Guarding {
     pub control: bool,
     /// How the review's coverage counts, then the attack's.
     pub coverage: [Coverage; 2],
+    /// What decides how a proof ends, where the attack runs the exploits:
+    /// each setting's name and value. Empty while `stages.attack.test` is
+    /// not set, and setting it first loosens nothing.
+    pub proof: Vec<(&'static str, String)>,
+    /// The repository's files `stages.attack.test` names, each with its text.
+    pub runner: BTreeMap<String, String>,
     /// Whether a second check may take blocks away.
     pub check: bool,
     /// Whether the security reader is told of the kinds of code it reads.
@@ -79,6 +85,8 @@ impl Guarding {
             bypass: config.stages.attack.bypasses(),
             control: config.stages.attack.controls(),
             coverage: [config.review.covers(), config.stages.attack.covers()],
+            proof: proof_of(config),
+            runner: BTreeMap::new(),
             check: config.review.check != SecondCheck::Off,
             knowledge: config.review.knowledge,
             impact: config.review.impact,
@@ -89,6 +97,12 @@ impl Guarding {
     /// What names this side, for a confirmation: any change to a guarding
     /// setting or file changes it.
     pub fn digest(&self) -> String {
+        self.digest_since(self)
+    }
+
+    /// [`Guarding::digest`], naming what decides a proof only where it is
+    /// not as `base` has it: a confirmation given for the rest stands.
+    pub fn digest_since(&self, base: &Guarding) -> String {
         use sha2::{Digest, Sha256};
         let mut said = json!({
             "block_on": self.block_on,
@@ -112,7 +126,52 @@ impl Guarding {
         if self.rounds != crate::config::ROUNDS {
             said["rounds"] = json!(self.rounds);
         }
+        if self.proof != base.proof || self.runner != base.runner {
+            said["proof"] = json!([self.proof, self.runner]);
+        }
         format!("sha256:{:x}", Sha256::digest(said.to_string().as_bytes()))
+    }
+}
+
+fn proof_of(config: &Config) -> Vec<(&'static str, String)> {
+    let attack = &config.stages.attack;
+    let Some(test) = &attack.test else {
+        return Vec::new();
+    };
+    let sandbox = attack.sandbox.unwrap_or(SandboxChoice::Auto);
+    vec![
+        ("stages.attack.test", test.clone()),
+        ("stages.attack.sandbox", json!(sandbox).to_string()),
+        (
+            "stages.attack.image",
+            attack.image.clone().unwrap_or_else(|| "none".to_owned()),
+        ),
+    ]
+}
+
+/// The paths in the repository `stages.attack.test` may name, as it writes
+/// them: a script it runs, a runner's settings file.
+pub fn named_by_test(config: &Config) -> Vec<String> {
+    let test = config.stages.attack.test.as_deref().unwrap_or_default();
+    let mut paths: Vec<String> = test
+        .split(|at: char| at.is_whitespace() || "'\"=;|&()<>`".contains(at))
+        .map(|word| word.trim_start_matches("./"))
+        .filter(|word| !word.is_empty() && !word.starts_with(['-', '/', '$', ':']))
+        .filter(|word| !word.split('/').any(|part| part == ".."))
+        .map(str::to_owned)
+        .collect();
+    paths.sort();
+    paths.dedup();
+    paths
+}
+
+/// Holds what decides a proof as `base` has it, once it said how exploits
+/// run.
+fn proof_held(config: &mut Config, base: &Config) {
+    if base.stages.attack.test.is_some() {
+        config.stages.attack.test = base.stages.attack.test.clone();
+        config.stages.attack.sandbox = base.stages.attack.sandbox;
+        config.stages.attack.image = base.stages.attack.image.clone();
     }
 }
 
@@ -405,6 +464,20 @@ pub fn weakens(base: &Guarding, head: &Guarding) -> Vec<String> {
     if base.control && !head.control {
         said.push("stages.attack.control was switched off".to_owned());
     }
+    for (at, (setting, before)) in base.proof.iter().enumerate() {
+        match head.proof.get(at) {
+            None if at == 0 => said.push(format!("{setting} was taken out")),
+            Some((_, after)) if after != before => said.push(format!(
+                "{setting}, which decides what a proof shows, went from {before} to {after}"
+            )),
+            _ => {}
+        }
+    }
+    for (path, before) in &base.runner {
+        if head.runner.get(path) != Some(before) {
+            said.push(format!("{path}, which stages.attack.test runs, changed"));
+        }
+    }
     let settings = ["review.coverage", "stages.attack.coverage"];
     for (setting, (before, after)) in settings
         .into_iter()
@@ -468,6 +541,7 @@ pub fn held_to(head: &Config, base: &Config, base_texts: &Texts, head_texts: &Te
     config.stages.attack.feedback = base.stages.attack.feedback;
     config.stages.attack.bypass = base.stages.attack.bypass;
     config.stages.attack.control = base.stages.attack.control;
+    proof_held(&mut config, base);
     config.review.coverage = base.review.coverage;
     config.review.check = base.review.check;
     config.review.knowledge |= base.review.knowledge;
