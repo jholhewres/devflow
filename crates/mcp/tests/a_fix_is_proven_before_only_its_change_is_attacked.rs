@@ -126,3 +126,48 @@ fn a_way_past_the_fix_stops_before_the_attack() {
     let passed = it.gate();
     assert_eq!(passed["result"], "passed", "{passed}");
 }
+
+/// A hole proven shut and opened again after a clean attack holds the item:
+/// proving its old run once more shows it red, and hides it from nobody.
+#[test]
+fn a_hole_opened_again_holds_though_its_old_run_is_proven_again() {
+    if devflow_engine::sandbox::for_test().is_none() {
+        return;
+    }
+    let mut it = attacked("sensitive", "");
+    let label = "src/label.txt";
+    it.answers("attack", 1, json!([hole("h1", label, "escaped", "high")]));
+    it.commit(&[(SESSION, "a key\n"), (label, "raw\n")]);
+    let first = it.attack()["run"].clone();
+    it.commit(&[(label, "escaped\n")]);
+    it.attack();
+    // Called again, what the fix changed is attacked too, then all of it
+    // once more: clean, and the hole is proven at that very HEAD.
+    it.attack();
+    let whole = json!({ "item": ITEM, "whole": true });
+    let last = it.at.mcp.call("attack", whole);
+    assert_eq!(last["verdict"], "approve", "{last}");
+    assert_eq!(it.turns("attack"), 3);
+    assert_eq!(it.gate()["result"], "passed");
+
+    it.commit(&[(label, "raw again\n")]);
+    let held = it.gate();
+    assert!(held["missing"].to_string().contains("no proof"), "{held}");
+    let prove = json!({ "item": ITEM, "run": first, "prove": true });
+    it.at.mcp.call("attack", prove);
+    let held = it.gate();
+    assert_eq!(held["result"], "failed", "{held}");
+    assert!(held["missing"].to_string().contains("no proof"), "{held}");
+
+    // Fixed once more, the attack proves it in a run that holds it, and asks
+    // nobody.
+    it.commit(&[(label, "escaped once more\n")]);
+    let proven = it.attack();
+    assert!(
+        proven["next"].as_str().unwrap().contains("are proven"),
+        "{proven}"
+    );
+    assert_eq!(it.turns("attack"), 3, "{proven}");
+    let passed = it.gate();
+    assert_eq!(passed["result"], "passed", "{passed}");
+}

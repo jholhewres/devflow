@@ -7,13 +7,14 @@
 //! and only as its copy outside the checkout has it ([`crate::lineage`]).
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::attack::{MOST_REPORT, REPORT};
+use crate::config::Severity;
 use crate::git;
 use crate::runs::{self, Runs};
 
@@ -53,9 +54,21 @@ pub struct Covered {
     pub untracked: Vec<String>,
     /// The commits a proof ran at whose code is not HEAD's any more.
     pub stale: Vec<String>,
-    /// Holes an earlier attack proved shut, by title, not proven for the
-    /// code changed since and not in the newest report.
-    pub reopened: Vec<String>,
+    /// Holes an earlier attack proved shut, not proven for the code as it
+    /// stands and not in the newest report.
+    pub reopened: Vec<Reopened>,
+    /// No attack of only a change can count now: the copies outside the
+    /// checkout cannot be read, or the newest attack is not as its copy.
+    pub unkept: bool,
+}
+
+/// A hole only an earlier attack's proof shuts, and that proof no longer
+/// does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reopened {
+    pub run: String,
+    pub title: String,
+    pub severity: Option<Severity>,
 }
 
 struct Kept {
@@ -117,9 +130,12 @@ fn names(runs: &Runs, card: &str) -> Vec<String> {
         .collect()
 }
 
+fn real(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
 /// The item's attacks, oldest first.
 fn kept(item: &Item) -> Vec<Kept> {
-    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     let outside = !real(&item.runs.home).starts_with(real(item.root));
     let mut all: Vec<String> = names(item.runs, item.card);
     all.extend(
@@ -185,7 +201,7 @@ fn links(item: &Item, kept: &[Kept]) -> Vec<Link> {
         let named = git::commit_of(item.root, base).is_ok_and(|at| at == base)
             && git::commit_of(item.root, head).is_ok_and(|at| at == head);
         if !named
-            || crate::attack::failed(&one.report).is_some()
+            || crate::attack::unanswered(&one.report)
             || crate::attack::followed_up(&one.report)
         {
             continue;
@@ -268,7 +284,11 @@ pub fn print_of(root: &Path, files: &[String]) -> String {
     let mut hasher = Sha256::new();
     for file in files {
         let at = root.join(file);
-        let held = match std::fs::symlink_metadata(&at) {
+        let meta = std::fs::symlink_metadata(&at);
+        if meta.as_ref().is_ok_and(runs_as_program) {
+            hasher.update(b"executable");
+        }
+        let held = match meta {
             Ok(meta) if meta.is_symlink() => std::fs::read_link(&at)
                 .map(|to| format!("link {}", to.display()).into_bytes())
                 .ok(),
@@ -286,6 +306,31 @@ pub fn print_of(root: &Path, files: &[String]) -> String {
         }
     }
     format!("sha256:{:x}", hasher.finalize())
+}
+
+#[cfg(unix)]
+fn runs_as_program(meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    meta.is_file() && meta.permissions().mode() & 0o100 != 0
+}
+
+#[cfg(not(unix))]
+fn runs_as_program(_: &std::fs::Metadata) -> bool {
+    false
+}
+
+/// Whether the checkout still holds exactly what `link` read: the commit it
+/// ended at with the uncommitted code it said it read, committed since or
+/// not. What a submodule holds is never told, so one with changes is not.
+fn as_read(item: &Item, link: &Link) -> Result<bool, git::GitError> {
+    let Some(print) = link.loose.as_ref().filter(|print| !print.is_empty()) else {
+        return Ok(false);
+    };
+    let now = git::code_since(item.root, &link.head, None)?;
+    Ok(
+        !now.iter().any(|file| item.root.join(file).is_dir())
+            && *print == print_of(item.root, &now),
+    )
 }
 
 /// Whether `file` was written after `run` began.
@@ -324,15 +369,21 @@ pub fn read(item: &Item, proofs: &[String]) -> Result<Covered, git::GitError> {
     let mut found = Covered::default();
     match links.last() {
         Some(link) => {
-            found.files = since(item, link, &own)?;
-            let same = found.files.is_empty()
-                && match &link.loose {
-                    Some(print) => *print == print_of(item.root, &dirty),
+            let same = if as_read(item, link)? {
+                true
+            } else {
+                found.files = since(item, link, &own)?;
+                match &link.loose {
+                    Some(_) => dirty.is_empty(),
                     // An attack kept before it said so is read by the clock.
-                    None => !dirty
-                        .iter()
-                        .any(|file| written_since(item.root, file, &link.run)),
-                };
+                    None => {
+                        found.files.is_empty()
+                            && !dirty
+                                .iter()
+                                .any(|file| written_since(item.root, file, &link.run))
+                    }
+                }
+            };
             if !same {
                 found.loose = dirty;
             }
@@ -356,6 +407,9 @@ pub fn read(item: &Item, proofs: &[String]) -> Result<Covered, git::GitError> {
             found.files.push(file.clone());
         }
     }
+    let outside = !real(&item.runs.home).starts_with(real(item.root));
+    found.unkept =
+        !outside && (item.lineage.is_none() || kept.last().is_some_and(|one| !one.trusted));
     proven(item, &kept, &mut found);
     Ok(found)
 }
@@ -392,24 +446,53 @@ fn proven(item: &Item, kept: &[Kept], found: &mut Covered) {
         }
     }
     // The newest attack ran every open hole again but those proven at its
-    // very HEAD: they are its word only while the code is the same.
+    // very HEAD: they are its word only while the code is the same. So is a
+    // proof an earlier run was given after it.
     let at = word(&newest.report, "head").to_owned();
-    if !moved(&at) {
-        return;
-    }
-    for one in kept[..kept.len() - 1]
-        .iter()
-        .flat_map(|one| holes(&one.report))
-        .filter(|one| word(&one["proof"]["head"], "commit") == at)
-    {
-        let title = word(&one, "title").to_owned();
-        let named = holes(&newest.report)
-            .iter()
-            .any(|now| word(now, "title") == title);
-        if !named && crate::attack::holds_by_proof(&one) && !found.reopened.contains(&title) {
-            found.reopened.push(title);
+    let stamp = runs::order_of(&newest.run).map(|(stamp, _)| stamp.to_owned());
+    let named = |title: &str| {
+        newest.report["hypotheses"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|now| word(now, "title") == title)
+    };
+    // Of a hole more than one run holds, its last proof is the one said.
+    let mut last: Vec<(Reopened, Value)> = Vec::new();
+    for kept in &kept[..kept.len() - 1] {
+        for one in holes(&kept.report) {
+            let proof = &one["proof"];
+            let after = stamp
+                .as_deref()
+                .is_some_and(|stamp| word(proof, "ran_at") >= stamp);
+            let title = word(&one, "title");
+            if (word(&proof["head"], "commit") != at && !after)
+                || named(title)
+                || !crate::attack::holds_by_proof(&one)
+            {
+                continue;
+            }
+            let hole = Reopened {
+                run: kept.run.clone(),
+                title: title.to_owned(),
+                severity: crate::attack::held_severity(&one),
+            };
+            match last.iter_mut().find(|(had, _)| had.title == title) {
+                Some(had) if word(proof, "ran_at") >= word(&had.1, "ran_at") => {
+                    *had = (hole, proof.clone());
+                }
+                Some(_) => {}
+                None => last.push((hole, proof.clone())),
+            }
         }
     }
+    found.reopened = last
+        .into_iter()
+        .filter(|(_, proof)| {
+            moved(word(&proof["head"], "commit")) || word(&proof["head"], "result") != "green"
+        })
+        .map(|(hole, _)| hole)
+        .collect();
 }
 
 #[cfg(test)]

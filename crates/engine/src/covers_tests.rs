@@ -134,7 +134,12 @@ fn an_attack_with_a_gap_before_it_covers_nothing() {
     assert_eq!(left.last, None);
     assert_eq!(left.files, ["a.rs", "b.rs"]);
     let failed = json!({ "attackers": [{ "agent": "claude", "reason": "no login" }] });
-    at.attacked(2, &base, &last, failed);
+    at.attacked(2, &base, &last, failed.clone());
+    assert_eq!(at.read(&base).last, None);
+    // Nor with an earlier hole it ran again: nobody read the change.
+    let mut again = failed;
+    again["hypotheses"] = json!([{ "title": "before", "status": "confirmed" }]);
+    at.attacked(2, &base, &last, again);
     assert_eq!(at.read(&base).last, None);
 }
 
@@ -148,6 +153,7 @@ fn a_narrower_attack_edited_in_the_checkout_covers_nothing() {
     let fix = at.commit(&[("a.rs", "hole\n")]);
     at.kept(2, &first, &fix, json!({}), &at.runs);
     assert_eq!(at.read(&base).files, ["a.rs"], "no copy of it");
+    assert!(at.read(&base).unkept);
     at.kept(2, &first, &fix, json!({ "verdict": "other" }), &at.copies);
     assert_eq!(at.read(&base).files, ["a.rs"], "its copy says otherwise");
     at.kept(2, &first, &fix, json!({}), &at.copies);
@@ -195,6 +201,11 @@ fn uncommitted_code_is_covered_only_as_it_was_attacked() {
         (left.files, left.loose),
         (vec!["b.rs".to_owned()], vec!["b.rs".to_owned()])
     );
+    // Committed as it was read, it is read; made a program, it is not.
+    at.commit(&[("b.rs", "loose\n")]);
+    assert!(at.read(&base).files.is_empty());
+    at.write("a.rs", "a2\n");
+    assert_eq!(at.read(&base).files, ["b.rs", "a.rs"]);
 }
 
 /// Code in devflow's folders is code; only its records of the work are not.
@@ -261,7 +272,25 @@ fn a_proof_left_behind_by_the_code_is_said() {
     at.attacked(2, &first, &fix, json!({}));
     assert!(at.read(&base).reopened.is_empty());
     let moved = at.commit(&[("a.rs", "a3\n")]);
-    assert_eq!(at.read(&base).reopened, ["forged"]);
+    let titles = |found: Covered| -> Vec<String> {
+        found.reopened.into_iter().map(|one| one.title).collect()
+    };
+    assert_eq!(titles(at.read(&base)), ["forged"]);
+    // Proven again in its own run after the newest attack: red, it is open
+    // still; green, until the code changes once more.
+    let proven = |result: &str| {
+        let mut again = hole(&moved);
+        again["hypotheses"][0]["proof"]["head"]["result"] = json!(result);
+        again["hypotheses"][0]["proof"]["ran_at"] = json!("20990101T000003Z");
+        again
+    };
+    at.attacked(1, &base, &first, proven("red"));
+    assert_eq!(titles(at.read(&base)), ["forged"]);
+    at.attacked(1, &base, &first, proven("green"));
+    assert!(at.read(&base).reopened.is_empty());
+    at.commit(&[("a.rs", "a4\n")]);
+    assert_eq!(titles(at.read(&base)), ["forged"]);
+    git(&at.root, &["reset", "-q", "--hard", &moved]);
     at.attacked(3, &fix, &moved, hole(&fix));
     assert_eq!(at.read(&base).stale, [fix]);
 }
@@ -307,4 +336,27 @@ fn rounds_in_a_row_end_at_a_clean_attack_or_a_decision() {
     assert_eq!(counted(None).count, 5);
     it.attacked(5, &base, &head, json!({ "verdict": "approve" }));
     assert_eq!(counted(None).count, 0);
+}
+
+/// Code of the item merged into the default branch itself was not brought
+/// by it, and origin's branch is asked before a local one left behind.
+#[test]
+fn only_what_the_default_branch_had_is_brought_by_a_merge() {
+    let at = place();
+    let base = at.commit(&[("a.rs", "a\n")]);
+    git(&at.root, &["branch", "-M", "main"]);
+    git(&at.root, &["switch", "-q", "-c", "side"]);
+    let side = at.commit(&[("hole.rs", "hole\n")]);
+    git(&at.root, &["switch", "-q", "main"]);
+    git(&at.root, &["merge", "-q", "--no-ff", "--no-edit", "side"]);
+    let brought = |from: &str| git::merged_from_default(&at.root, from, "HEAD");
+    assert_eq!(brought(&base), None, "worked on main itself");
+    git(&at.root, &["switch", "-q", "-c", "item", &base]);
+    let mine = at.commit(&[("b.rs", "b\n")]);
+    git(&at.root, &["merge", "-q", "--no-edit", "side"]);
+    assert_eq!(brought(&mine), Some(side.clone()));
+    git(&at.root, &["branch", "-f", "main", &base]);
+    assert_eq!(brought(&mine), None);
+    git(&at.root, &["update-ref", "refs/remotes/origin/main", &side]);
+    assert_eq!(brought(&mine), Some(side));
 }

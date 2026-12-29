@@ -868,52 +868,79 @@ fn proved_first(
     use devflow_engine::{covers, git};
     let root = project.root.as_path();
     let lineage = project.lineage().ok();
-    let Some((run, report)) = covers::newest(&project.runs(), lineage.as_ref(), &item.id) else {
-        return Ok(None);
-    };
-    let block_on = &config.review.block_on;
-    let open = attack::to_prove(&report, block_on);
-    // Only a run beside the item is proven: one kept only in its copy has
-    // its holes run again by the attack.
-    let beside = project
-        .runs()
-        .found(&item.id, Some(&run), attack::REPORT)
-        .is_some();
-    if open.is_empty() || !beside || config.stages.attack.test.is_none() {
+    let all = covers::all(&project.runs(), lineage.as_ref(), &item.id);
+    if all.is_empty() || config.stages.attack.test.is_none() {
         return Ok(None);
     }
+    let block_on = &config.review.block_on;
+    // The newest run's open holes, and an earlier one's whose proof the code
+    // left behind.
+    let reopened = super::covering::standing(project, config, &item.id, None)
+        .map(|standing| standing.left.covered.reopened)
+        .unwrap_or_default();
+    let moved =
+        |at: &str| git::code_since(root, at, Some("HEAD")).map_or(true, |files| !files.is_empty());
+    // Only a run beside the item is proven: a hole kept only in a copy is
+    // run again by the attack.
+    let beside = |run: &str| {
+        let runs = project.runs();
+        runs.found(&item.id, Some(run), attack::REPORT).is_some()
+    };
+    let changed = |report: &Value, one: &Value| {
+        let at = one["proof"]["head"]["commit"].as_str();
+        moved(at.or(report["head"].as_str()).unwrap_or_default())
+    };
+    let mut to_prove: Vec<&str> = Vec::new();
+    let (newest, earlier) = all.split_last().ok_or("an item has an attack")?;
+    for hole in &reopened {
+        let held = earlier.iter().rev().find_map(|(run, report)| {
+            let one = report["hypotheses"]
+                .as_array()?
+                .iter()
+                .find(|one| one["title"] == hole.title.as_str() && attack::holds_by_proof(one))?;
+            beside(run).then_some((run.as_str(), changed(report, one)))
+        });
+        if let Some((run, true)) = held {
+            if !to_prove.contains(&run) {
+                to_prove.push(run);
+            }
+        }
+    }
+    let (run, report) = newest;
+    let open = attack::to_prove(report, block_on);
+    if open.iter().any(|one| changed(report, one)) && beside(run) {
+        to_prove.push(run);
+    }
+    let Some(newest) = to_prove.last() else {
+        return Ok(None);
+    };
     if !covers::loose(root)
         .map_err(|err| err.to_string())?
         .is_empty()
     {
         return Err(format!(
-            "run {run} has holes to prove shut: commit the fix first, the proof runs at HEAD's commit"
+            "run {newest} has holes to prove shut: commit the fix first, the proof runs at HEAD's commit"
         ));
     }
-    let moved = |one: &&Value| {
-        let at = one["proof"]["head"]["commit"]
-            .as_str()
-            .or(report["head"].as_str())
-            .unwrap_or_default();
-        git::code_since(root, at, Some("HEAD")).map_or(true, |files| !files.is_empty())
-    };
-    if !open.iter().any(moved) {
-        return Ok(None);
+    let mut last = Value::Null;
+    for run in to_prove {
+        let (mut answer, report) = match proved(server, project, config, (item, run, reach)) {
+            Ok(done) => done,
+            // One that cannot run here is the attack's to run again.
+            Err(why) => return Ok(Some((json!({ "run": run, "error": why }), false))),
+        };
+        let still = attack::to_prove(&report, block_on)
+            .into_iter()
+            .any(|one| one["proof"]["head"]["result"] == "red" || one["bypass_of"].is_string());
+        if still {
+            answer["next"] = json!(format!(
+                "No attacker read the change: a fix of run {run} does not hold yet. Fix what is still open there, all of it together, commit, and call the attack again: it proves the fixes first."
+            ));
+            return Ok(Some((answer, true)));
+        }
+        last = answer;
     }
-    let (mut answer, report) = match proved(server, project, config, (item, &run, reach)) {
-        Ok(done) => done,
-        // One that cannot run here is the attack's to run again.
-        Err(why) => return Ok(Some((json!({ "run": run, "error": why }), false))),
-    };
-    let still = attack::to_prove(&report, block_on)
-        .into_iter()
-        .any(|one| one["proof"]["head"]["result"] == "red" || one["bypass_of"].is_string());
-    if still {
-        answer["next"] = json!(format!(
-            "No attacker read the change: a fix of run {run} does not hold yet. Fix what is still open there, all of it together, commit, and call the attack again: it proves the fixes first."
-        ));
-    }
-    Ok(Some((answer, still)))
+    Ok(Some((last, false)))
 }
 
 /// The attack on an item, or the session's runs kept on one of its reports.
@@ -980,7 +1007,8 @@ pub fn on_item(
     let said = |err: devflow_engine::git::GitError| err.to_string();
     let named = super::text(params, "base");
     // By itself it proves the fixes first, then reads what no attack read.
-    let by_itself = named.is_none() && !whole;
+    // A flow named is read with all of the change.
+    let by_itself = named.is_none() && !whole && super::text(params, "flow").is_none();
     let mut proven = None;
     if by_itself {
         match proved_first(server, project, config, (&item, reach))? {
@@ -1022,7 +1050,12 @@ pub fn on_item(
     }
     let cache = project.cache();
     let item_files = read.files.clone();
+    // One of only what changed counts by its copy outside the checkout:
+    // where that cannot be kept, the whole change is read.
     let since = standing.as_ref().and_then(|standing| {
+        if standing.left.covered.unkept {
+            return None;
+        }
         let last = standing.left.covered.last.as_ref()?;
         let diff = standing.diff(root).ok()?;
         (!diff.trim().is_empty()).then(|| (last, diff))

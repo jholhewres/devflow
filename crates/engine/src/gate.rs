@@ -737,9 +737,14 @@ fn unread_by_attacks(left: &Left, per_item: bool, missing: &mut Vec<String>) {
         ));
     }
     if !covered.reopened.is_empty() {
-        let titles: Vec<String> = covered.reopened.iter().take(NAMED).cloned().collect();
+        let titles: Vec<String> = covered
+            .reopened
+            .iter()
+            .take(NAMED)
+            .map(|one| format!("{} (run {})", one.title, one.run))
+            .collect();
         missing.push(format!(
-            "the code changed since these holes were proven shut: {}: run the attack stage again (devflow-attack), which runs their exploits again",
+            "no proof shows these holes shut in the code as it stands: {}: run the attack stage again (devflow-attack), which proves them again first",
             titles.join("; ")
         ));
     }
@@ -850,31 +855,36 @@ fn exploits_green(looked: &Looked, missing: &mut Vec<String>) {
         let kept = crate::findings::exploits_in(review.findings);
         let confirmed = crate::findings::exploits(list(review.findings, "findings"));
         wanted = crate::findings::with_exploits(&kept, &confirmed);
+        // One below `block_on` is pending: its hole asks for no fix now.
+        // Each list lets go only of its own.
+        let rules = &looked.config.review;
+        let findings = list(review.findings, "findings");
+        let below = crate::findings::exploits_below(findings, &rules.block_on, rules.verify);
+        wanted.retain(|exploit| {
+            let test = word(exploit, "test").trim();
+            let holds = |finding: &&Value| {
+                crate::findings::blocks(finding, &rules.block_on, rules.verify)
+                    && word(&finding["verified"], "test").trim() == test
+            };
+            !below.iter().any(|one| one == test) || findings.iter().any(|one| holds(&one))
+        });
     }
-    if let Some(Some((_, report))) = attack_report(looked) {
-        wanted = crate::findings::with_exploits(&wanted, &crate::attack::exploits(report));
-    }
-    // One below `block_on` is pending: its hole asks for no fix now.
-    let review = &looked.config.review;
-    let mut below = looked.review.as_ref().map_or(Vec::new(), |seen| {
-        let findings = list(seen.findings, "findings");
-        crate::findings::exploits_below(findings, &review.block_on, review.verify)
-    });
-    let mut held = Vec::new();
     if let Some(Some((_, report))) = attack_report(looked) {
         let test = |one: &Value| word(&one["exploit"], "test").trim().to_owned();
-        let pending = crate::attack::pending(report, &review.block_on);
-        below.extend(pending.iter().map(|one| test(one)));
-        held = list(report, "hypotheses")
+        let pending = crate::attack::pending(report, &looked.config.review.block_on);
+        let below: Vec<String> = pending.iter().map(|one| test(one)).collect();
+        let held: Vec<String> = list(report, "hypotheses")
             .iter()
             .filter(|one| word(one, "status") == "confirmed" && !pending.contains(one))
             .map(test)
             .collect();
+        let mut shown = crate::attack::exploits(report);
+        shown.retain(|exploit| {
+            let test = word(exploit, "test").trim().to_owned();
+            !below.contains(&test) || held.contains(&test)
+        });
+        wanted = crate::findings::with_exploits(&wanted, &shown);
     }
-    wanted.retain(|exploit| {
-        let test = word(exploit, "test").trim().to_owned();
-        !below.contains(&test) || held.contains(&test)
-    });
     let passed = |test: &str| {
         list(run.evidence, "red")
             .iter()

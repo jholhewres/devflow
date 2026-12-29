@@ -2085,6 +2085,20 @@ pub fn failed(report: &Value) -> Option<String> {
     (none && !attackers.is_empty() && reasons.len() == attackers.len()).then(|| reasons.join("; "))
 }
 
+/// Whether none of its attackers answered, though it may hold what earlier
+/// runs left, run again: nobody read its change.
+pub fn unanswered(report: &Value) -> bool {
+    failed(report).is_some()
+        || report["attackers"].as_array().is_some_and(|attackers| {
+            !attackers.is_empty()
+                && attackers.iter().all(|one| {
+                    one["reason"]
+                        .as_str()
+                        .is_some_and(|why| !why.trim().is_empty())
+                })
+        })
+}
+
 /// Each tried exploit run in the engine's sandbox at HEAD, in a throwaway
 /// worktree: red that names its test, failing as it said it would
 /// ([`as_said`]), confirms it, green refutes it. One it

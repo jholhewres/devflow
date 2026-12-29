@@ -329,8 +329,8 @@ impl Consent {
         self.kept().rounds.get(&key_of(root))?.get(item).cloned()
     }
 
-    /// Keeps the person's decision that `item` goes on from `decided`: the
-    /// newest [`MOST_COMMANDS`] items of a project are kept.
+    /// Keeps the person's decision that `item` goes on from `decided`, with
+    /// those of [`MOST_COMMANDS`] items of a project at most.
     pub fn go_on(
         &self,
         root: &Path,
@@ -344,7 +344,11 @@ impl Consent {
         let items = kept.rounds.entry(key.clone()).or_default();
         items.insert(item.to_owned(), decided);
         while items.len() > MOST_COMMANDS {
-            items.pop_first();
+            // Never the one just decided.
+            let Some(first) = items.keys().find(|name| *name != item).cloned() else {
+                break;
+            };
+            items.remove(&first);
         }
         let what = format!("{item} goes on after its rounds of attack");
         kept.recorded(&key, &what, how, "attack", at);

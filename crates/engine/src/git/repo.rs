@@ -351,11 +351,17 @@ pub fn code_since(root: &Path, from: &str, to: Option<&str>) -> Result<Vec<Strin
 }
 
 /// The commit of the default branch the newest merge in `from..to` brought
-/// in: origin's, or `main` or `master` where origin names none.
+/// in: origin's, or the local `main` or `master` where there is no origin's.
+/// A merge the default branch holds itself brought its other side to it.
 pub fn merged_from_default(root: &Path, from: &str, to: &str) -> Option<String> {
-    let default = ["refs/remotes/origin/HEAD", "main", "master"]
-        .iter()
-        .find_map(|name| commit_of(root, name).ok())?;
+    let names = [
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/main",
+        "refs/remotes/origin/master",
+        "refs/heads/main",
+        "refs/heads/master",
+    ];
+    let default = names.iter().find_map(|name| commit_of(root, name).ok())?;
     let range = format!("{from}..{to}");
     let raw = run(
         root,
@@ -369,8 +375,14 @@ pub fn merged_from_default(root: &Path, from: &str, to: &str) -> Option<String> 
     )
     .ok()?;
     raw.lines()
-        .filter_map(|line| line.split_whitespace().nth(2))
-        .find(|parent| is_ancestor(root, parent, &default))
+        .filter_map(|line| {
+            let mut commits = line.split_whitespace();
+            Some((commits.next()?, commits.nth(1)?))
+        })
+        .find(|(merge, parent)| {
+            is_ancestor(root, parent, &default) && !is_ancestor(root, merge, &default)
+        })
+        .map(|(_, parent)| parent)
         .map(str::to_owned)
 }
 

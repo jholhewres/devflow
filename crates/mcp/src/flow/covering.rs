@@ -46,7 +46,11 @@ pub fn stopped(
     consent: &crate::consent::Consent,
     item: &str,
 ) -> Option<(usize, covers::Decided)> {
-    if models::attack_run(config) == AttackRun::Off {
+    // A release's attack is asked by name each time, and holds no item.
+    if matches!(
+        models::attack_run(config),
+        AttackRun::Off | AttackRun::Release
+    ) {
         return None;
     }
     let (runs, lineage) = (project.runs(), project.lineage().ok());
@@ -86,7 +90,12 @@ pub fn standing(
         base: &base,
         head: &head,
     };
-    let covered = covers::read(&asked, &proofs).ok()?;
+    let mut covered = covers::read(&asked, &proofs).ok()?;
+    let block_on = &config.review.block_on;
+    covered.reopened.retain(|one| {
+        one.severity
+            .is_none_or(|severity| block_on.contains(&severity))
+    });
     let due = due(root, config, &base, &head, &covered);
     Some(Standing {
         base,

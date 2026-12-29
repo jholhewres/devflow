@@ -804,11 +804,19 @@ What the gate promises, by `stages.attack.run`:
 
 The attacks are followed by content, not by date: one from where the item
 began, then each from where a followed one ended. An attack given a `base` of
-its own counts only when it starts at one of those. A commit amended or
-rebased asks for what its content changed. With `sensitive`, what a merge
-brings from the default branch as it is there makes no attack due; a file the
-item had changed, or one the merge resolved by hand, does. A narrow attack
-counts only when its report matches the copy kept outside the checkout.
+its own counts only when it starts at one of those, and one no attacker
+answered counts never. A commit amended or rebased asks for what its content
+changed; uncommitted code committed as it was attacked asks for nothing. With
+`sensitive`, what a merge brings from the default branch (origin's, or the
+local one where there is no origin) as it is there makes no attack due; a
+file the item had changed, or one the merge resolved by hand, does. A narrow
+attack counts only when its report matches the copy kept outside the
+checkout; where that copy cannot be kept, the whole change is attacked. A
+file git does not track is no part of the change: with `per-item` one written
+since the attack holds the item, an older one is read once it is committed.
+
+A proof speaks for the code it ran at. When that code changes, the hole is
+proven again before anything else, in the run that holds it.
 
 A **round** is an attack that ends with a hole open at `block_on`, or a proof
 whose fix does not hold or is got past. After `stages.attack.rounds` in a row
