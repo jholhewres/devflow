@@ -39,9 +39,10 @@ fn failed(why: &str) -> ExitCode {
 
 /// The key, asked without echo on a terminal.
 fn asked_key() -> Result<String, String> {
-    print!("OpenRouter key (input hidden; Enter keeps the one set): ");
-    let _ = std::io::stdout().flush();
     let quiet = echo(false);
+    let shown = if quiet { "hidden" } else { "shown" };
+    print!("OpenRouter key (input {shown}; Enter keeps the one set): ");
+    let _ = std::io::stdout().flush();
     let mut said = String::new();
     let read = std::io::stdin().lock().read_line(&mut said);
     if quiet {
@@ -54,13 +55,17 @@ fn asked_key() -> Result<String, String> {
 
 /// Turns the terminal's echo off or on; whether it could.
 fn echo(on: bool) -> bool {
-    #[cfg(unix)]
-    {
-        std::process::Command::new("stty")
+    let stty = || {
+        devflow_engine::env::command("stty")
             .arg(if on { "echo" } else { "-echo" })
             .stdin(std::process::Stdio::inherit())
+            .stderr(std::process::Stdio::null())
             .status()
             .is_ok_and(|status| status.success())
+    };
+    #[cfg(unix)]
+    {
+        stty()
     }
     #[cfg(windows)]
     {
@@ -68,12 +73,12 @@ fn echo(on: bool) -> bool {
             GetConsoleMode, GetStdHandle, SetConsoleMode, ENABLE_ECHO_INPUT, STD_INPUT_HANDLE,
         };
         // SAFETY: this process's own console input; the mode's place is a
-        // local. With no console the first call fails and nothing is set.
+        // local. Git Bash's own terminal is no console: its `stty` does it.
         unsafe {
             let input = GetStdHandle(STD_INPUT_HANDLE);
             let mut mode = 0;
             if GetConsoleMode(input, &mut mode) == 0 {
-                return false;
+                return stty();
             }
             let mode = if on {
                 mode | ENABLE_ECHO_INPUT
