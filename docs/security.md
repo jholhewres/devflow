@@ -780,6 +780,17 @@ An item is attacked whole once. After that the attack goes by what changed:
    (`devflow attack <item> --whole`) attacks all of it again and counts as
    any round.
 
+One synthetic `per-item` item, two holes and a first fix that shuts only one
+of them, driven to its gate as the skills of each version say
+(`the_same_item_takes_fewer_attacks_and_suites.rs`):
+
+| | 0.13.0 | Now |
+|---|---|---|
+| Attacks of the whole change | 3 | 1 |
+| Attacks of only what changed | none | 1 |
+| Turns to get past a fix | 1 | 2 |
+| Runs of the whole suite | 4 | 2 |
+
 What this gives up: a narrow attack does not go back to look for holes in
 code already attacked, beyond running again every hole found there. A
 release's range is always attacked whole.
