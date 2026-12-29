@@ -86,7 +86,7 @@ fn a_finding_closes_a_cell_only_when_it_blocks_with_its_quote_at_head() {
 #[test]
 fn an_attack_read_again_counts_its_round_once() {
     let mut coverage = query();
-    let mut report = json!({ "run": "r1", "attackers": [], "hypotheses": [] });
+    let mut report = json!({ "run": "r1", "attackers": [{ "found": 1 }], "hypotheses": [] });
     attacked(&mut coverage, &report);
     assert_eq!(coverage.cells[0].rounds, 1);
     report["coverage"] = devflow_engine::coverage::summary(&coverage);

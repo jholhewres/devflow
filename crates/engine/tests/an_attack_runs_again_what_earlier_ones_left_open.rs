@@ -1130,30 +1130,37 @@ fn a_not_run_hypothesis_three_attacks_leave_unnamed_is_dropped() {
         "file": SESSION, "line": 5, "severity": "medium", "status": "not_run",
         "reason": "needs a running instance" });
     let first = project.earlier(card, &project.first, &[(not_run, "exit 0\n")]);
-    let attack = |at: u64| {
-        let nothing = json!({ "version": 1, "hypotheses": [] });
+    let attack = |at: u64, hypotheses: Value| {
+        let answer = json!({ "version": 1, "hypotheses": hypotheses });
         let (base, head) = (&project.first, &project.second);
         project.attack_answered_at(
             card,
             base,
             head,
             SANDBOX_OFF,
-            nothing,
+            answer,
             1_793_000_000 + at * 60,
         )
     };
+    let other = json!([{ "id": "h1", "title": "a title runs as markup", "class": "xss",
+        "file": SESSION, "line": 40, "severity": "low", "status": "refuted",
+        "reason": "nothing renders it" }]);
     for times in 1..=2 {
-        let (report, _) = attack(times);
+        let (report, _) = attack(times, other.clone());
         assert_eq!(report["carried"][0]["unnamed"], times, "{report:#}");
         assert_eq!(report["dropped"], json!([]), "{report:#}");
     }
-    let (report, prompt) = attack(3);
+    // An answer that names nothing leaves nothing unnamed.
+    let (report, _) = attack(3, json!([]));
+    assert_eq!(report["carried"][0]["unnamed"], 2, "{report:#}");
+    assert_eq!(report["dropped"], json!([]), "{report:#}");
+    let (report, prompt) = attack(4, other.clone());
     assert!(prompt.contains("## Not run before"), "{prompt}");
     assert_eq!(report["carried"], json!([]), "{report:#}");
     let dropped = &report["dropped"][0];
     assert_eq!(dropped["dropped"], "not_named", "{report:#}");
     assert_eq!(dropped["again"]["run"], json!(first), "{report:#}");
-    let (report, prompt) = attack(4);
+    let (report, prompt) = attack(5, other);
     assert!(!prompt.contains("## Not run before"), "{prompt}");
     assert_eq!(report["dropped"], json!([]), "{report:#}");
 }
@@ -1222,7 +1229,8 @@ fn a_hole_a_newer_run_showed_shut_is_not_brought_back_by_an_older_one() {
         &project.first,
         &project.second,
         SANDBOX_OFF,
-        json!([]),
+        json!([{ "id": "h1", "title": "a way in", "class": "xss", "file": SESSION, "line": 900,
+            "severity": "low", "status": "refuted", "reason": "nothing renders it" }]),
     );
     assert_eq!(report["run_again"], 0, "{report:#}");
     assert_eq!(report["carried"], json!([]), "{report:#}");
@@ -1315,8 +1323,8 @@ fn a_refutation_no_run_showed_shuts_nothing() {
     );
     assert_eq!(report["run_again"], 1, "{report:#}");
     assert_eq!(
-        report["verdict"], "approve",
-        "sandbox off: run again, tried"
+        report["verdict"], "inconclusive",
+        "the attacker named nothing: the hole run again is no answer"
     );
     assert_eq!(report["carried"], json!([]));
 }

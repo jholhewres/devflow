@@ -75,6 +75,17 @@ fn a_cell_of_a_role_closes_only_on_a_hole_that_names_it() {
     assert_eq!(state("admin"), Some(State::Open));
 }
 
+/// An answer with no hypothesis counts no round of the cells it left open.
+#[test]
+fn an_empty_answer_counts_no_round() {
+    let mut coverage = boundary(&[]);
+    let report = |found: u64| json!({ "run": "r1", "attackers": [{ "agent": "claude", "found": found }], "hypotheses": [] });
+    attacked(&mut coverage, &report(0));
+    assert!(coverage.cells.iter().all(|cell| cell.rounds == 0));
+    attacked(&mut coverage, &report(1));
+    assert!(coverage.cells.iter().all(|cell| cell.rounds == 1));
+}
+
 #[test]
 fn an_item_crosses_a_boundary_by_its_abuse_case_or_a_sensitive_file() {
     let config = Config::default();
@@ -122,7 +133,7 @@ fn an_earlier_attacks_rounds_are_carried_to_the_same_hunk_moved() {
     let mut earlier = seeds(4);
     attacked(
         &mut earlier,
-        &json!({ "run": "r1", "attackers": [], "hypotheses": [] }),
+        &json!({ "run": "r1", "attackers": [{ "found": 1 }], "hypotheses": [] }),
     );
     let mut now = seeds(9);
     assert_ne!(now.cells[0].id, earlier.cells[0].id);

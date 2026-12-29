@@ -36,7 +36,7 @@ fn a_confirmed_hypothesis_at_block_on_is_followed_up_on_a_range_in_production() 
 fn a_confirmed_hole_carried_past_the_cap_holds_at_block_on() {
     let block_on = [Severity::Critical, Severity::High];
     let report = |why: &str, status: &str| {
-        json!({ "hypotheses": [], "carried": [{ "status": status, "severity": "high", "carried": why,
+        json!({ "hypotheses": [{ "id": "h1", "severity": "low", "status": "refuted" }], "carried": [{ "status": status, "severity": "high", "carried": why,
             "again": { "item": "card_1", "run": "20261119T120000Z", "id": "h13", "was": status } }] })
     };
     assert_eq!(
@@ -3998,6 +3998,24 @@ fn the_bypass_turn_is_kept_on_the_attacker_of_its_lens() {
     assert_eq!(report["attackers"][1]["turns"], 2);
 }
 
+/// A bypass turn taken by an attacker the run did not ask makes no answer of
+/// a run nobody answered; a report with no attacker but it is judged by its
+/// hypotheses.
+#[test]
+fn a_bypass_turn_alone_does_not_stand_for_an_answer() {
+    let hypotheses = json!([{ "id": "h1", "severity": "high", "status": "refuted" }]);
+    let silent = json!([{ "agent": "codex", "reason": "its answer holds no JSON object" }]);
+    for (attackers, nobody) in [(silent, true), (json!([]), false)] {
+        let mut report = json!({ "hypotheses": hypotheses, "attackers": attackers });
+        bypass_added(
+            &mut report,
+            &CLAUDE,
+            json!({ "result": "answered", "duration_ms": 5 }),
+        );
+        assert_eq!(unanswered(&report), nobody, "{report}");
+    }
+}
+
 /// A surface's attack has no diff: a variant found past its paths is said
 /// to be outside the surface, in the answer and in the comment.
 #[test]
@@ -4979,4 +4997,33 @@ fn at_most_so_many_run_at_once_in_their_order() {
     assert_eq!(gave, want);
     assert!((2..=3).contains(&peak.load(Ordering::SeqCst)));
     assert!(at_most(3, &[], &|one: &usize| *one).is_empty());
+}
+
+/// An attack nobody answered, or with no hypothesis, approves nothing; what
+/// an earlier run left still holds as it did.
+#[test]
+fn a_report_that_shows_nothing_is_inconclusive() {
+    let block_on = [Severity::High];
+    let refuted = json!([{ "id": "h1", "severity": "low", "status": "refuted" }]);
+    let silent = json!([{ "agent": "claude", "reason": "its answer holds no JSON object" }]);
+    for report in [
+        json!({ "hypotheses": [], "attackers": [{ "agent": "claude" }] }),
+        json!({ "attackers": [] }),
+        json!({ "hypotheses": refuted, "attackers": silent }),
+        // Only an earlier run's hole, run again.
+        json!({ "hypotheses": refuted, "attackers": [{ "agent": "claude", "found": 0 }] }),
+        // Only the defender's turn beside one that failed.
+        json!({ "hypotheses": refuted, "attackers": [silent[0], { "agent": "codex", "turns": 1, "asked": false }] }),
+    ] {
+        for retro in [false, true] {
+            assert_eq!(verdict(&report, &block_on, retro), INCONCLUSIVE, "{report}");
+        }
+        assert!(!answered_whole(&report), "{report}");
+    }
+    // What it named was all refuted before: an answer.
+    let again = json!({ "hypotheses": [], "attackers": [{ "agent": "claude", "found": 1 }] });
+    assert_eq!(verdict(&again, &block_on, false), "approve");
+    let open = json!([{ "id": "h1", "severity": "high", "status": "confirmed" }]);
+    let report = json!({ "hypotheses": open, "attackers": silent });
+    assert_eq!(verdict(&report, &block_on, false), "request_changes");
 }

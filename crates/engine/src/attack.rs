@@ -55,7 +55,7 @@ Your whole reply is one JSON object, with no prose around it:\n\
 { \"version\": 1, \"hypotheses\": [ { \"id\": \"h1\", \"title\": \"<the hole, one line>\", \"class\": \"<one of devflow's classes below, or another word>\", \"near\": \"<when class is another word: the one of devflow's classes it is nearest>\", \"file\": \"<path at HEAD>\", \"line\": 1, \"severity\": \"critical|high|medium|low|info\", \"status\": \"tried|refuted|not_run\", \"reason\": \"<what the exploit shows, or why refuted or not run>\", \"impact\": \"<what an attacker gets, without the payload>\", \"fix\": \"<the change that shuts it>\", \"from\": \"<the review finding's id when it started from one>\", \"control\": \"<for a refuted one: the file of the control that stops it>\", \"root\": \"<the function, rule or list at fault, by its name in the code>\", \"cause\": \"<what is at fault: one of devflow's causes below, or other>\", \"same_as\": \"<run/id of a hypothesis listed as refuted or not run before, when this is that one again>\", \"record\": \"kept|none|unknown\", \"record_at\": \"<for a kept one: the file and line of the log or audit call that writes it, file:line>\", \"chain\": [\"<for a chain only: the id of each of its steps in this answer>\"], \"exploit\": { \"path\": \"<where the test belongs in the repository>\", \"test\": \"<the test's name, as the runner names it>\", \"code\": \"<the whole test file>\", \"fails_with\": \"<the words its failing assertion prints, a marker of your own>\", \"control\": { \"test\": \"<a test in the same file: the same path with a benign input, or its rightful owner, that passes at HEAD>\" }, \"timing\": false, \"target\": \"<the stack's target it reaches, said exactly as listed; left out when it reaches none>\" } } ], \"scanner\": [ { \"id\": \"<s1, s2…: a scanner finding given below>\", \"reachable\": true, \"path\": \"<from untrusted input to the vulnerable call, file:line → … → file:line; or why nothing reaches it>\", \"fix\": \"<the upgrade or change that shuts it>\" } ], \"cases\": [ { \"class\": \"<ssrf, redos, traversal, sqli, nosqli, xxe, deserialization, prompt-injection, xss, command-injection, ssti or open-redirect>\", \"from\": \"<for prompt-injection: user, tool or document, who wrote the text>\", \"input\": \"<a neutral input that would catch this hole again, with no URL, no port and no user@: an address kept for documentation (192.0.2.1, 198.51.100.7, 2001:db8::1) or a .test name; no dotted word ends in a top-level name: write a file's or a call's name in backticks, as a relative path or a call (`./main.rs`, `src/App.java`, `subprocess.call()`); no secret, no real name>\", \"want\": \"rejected|inert|fast, or data for prompt-injection\", \"why\": \"<the hole it catches>\" } ], \"threat_model\": \"<the project's threat model as it should read after this attack: its assets, the untrusted inputs with file:line, the trust boundaries and their controls, and the hypotheses tried with their result; its sections `Principals`, `Wanted`, `Not wanted`, `Validation` and `Surfaces` (each surface with its `paths:` globs) kept word for word where they are, and a line suggested for one marked `(suggested)`; an empty string when the threat model above still reads right>\", \"causes\": { \"<again-1, again-2…: one run again before you>\": \"<its cause>\" } }\n\
 devflow's classes: ssrf, injection, sqli, nosqli, command-injection, ssti (template injection), xss, csrf, open-redirect, traversal, upload, redos, authn, authz, mass-assignment, secrets, prompt-injection, xxe, deserialization, dos, race, crypto, transport, info-disclosure, logging (a refusal or a privileged action left unrecorded), integrity.\n\
 devflow's causes: hand-kept-blocklist (a list kept by hand: of addresses, elements, names), check-then-connect (an address checked, then looked up again to connect), unchecked-redirect, pattern-parsed-markup (markup read with patterns, not a parser), unescaped-output, text-built-code (a query, command or template built from text), super-linear-work (work that grows faster than its input), unbounded-input, unverified-peer (a certificate or name not checked), unverified-token, missing-ownership-check, secret-in-reach, credentials-in-url, unresolved-path, origin-not-kept (content kept under an origin it did not come from), unchecked-binding (a request bound onto a record, field by field, without a list of those it may set), check-then-use (checked, then used later without holding what was checked), unchecked-upload (a file taken by its name or declared type), no-security-record (a refusal or a privileged action that leaves no record).\n\
-`exploit` is required for `tried`, with its `fails_with`, and left out otherwise. Do not try again a hypothesis listed as refuted before; one listed as refuted, not reproduced or not run before that you name again carries `same_as`. Say of each scanner finding given whether untrusted input reaches it, with the call path.\n";
+`exploit` is required for `tried`, with its `fails_with`, and left out otherwise. `hypotheses` is never empty: when you find no hole, give each way you tried as `refuted`, with the control that stops it; an answer with none is no attack, and the attack is run again. Do not try again a hypothesis listed as refuted before; one listed as refuted, not reproduced or not run before that you name again carries `same_as`. Say of each scanner finding given whether untrusted input reaches it, with the call path.\n";
 
 /// What an attacker is asked in its second turn, once a sandbox ran its
 /// exploits: to answer what each run that confirmed nothing showed, one way
@@ -2085,18 +2085,29 @@ pub fn failed(report: &Value) -> Option<String> {
     (none && !attackers.is_empty() && reasons.len() == attackers.len()).then(|| reasons.join("; "))
 }
 
-/// Whether none of its attackers answered, though it may hold what earlier
-/// runs left, run again: nobody read its change.
+/// Whether nobody can say the change was attacked: no attacker's answer
+/// read, or none that did named a hypothesis. Counted as they answered
+/// (`found`): a hole of an earlier run, run again, is no answer of theirs,
+/// and a hypothesis left out as refuted before is one. One asked only for a
+/// bypass or a fix (`asked` false) never read the change.
 pub fn unanswered(report: &Value) -> bool {
-    failed(report).is_some()
-        || report["attackers"].as_array().is_some_and(|attackers| {
-            !attackers.is_empty()
-                && attackers.iter().all(|one| {
-                    one["reason"]
-                        .as_str()
-                        .is_some_and(|why| !why.trim().is_empty())
-                })
-        })
+    let none = report["hypotheses"].as_array().is_none_or(Vec::is_empty);
+    let answered = |one: &Value| {
+        let failed = one["reason"]
+            .as_str()
+            .is_some_and(|why| !why.trim().is_empty());
+        !failed && one["found"].as_u64().map_or(!none, |found| found > 0)
+    };
+    let mut asked = report["attackers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|one| one["asked"] != false)
+        .peekable();
+    if asked.peek().is_none() {
+        return none;
+    }
+    !asked.any(answered)
 }
 
 /// Each tried exploit run in the engine's sandbox at HEAD, in a throwaway
@@ -3061,12 +3072,16 @@ pub fn env_warning(report: &Value) -> Option<Value> {
     })
 }
 
+/// The verdict of an attack that shows nothing either way ([`unanswered`]).
+pub const INCONCLUSIVE: &str = "inconclusive";
+
 /// The attack's verdict: a confirmed hypothesis at `block_on` asks for
 /// changes, as does a confirmed hole carried past the cap, not shown fixed,
 /// and a fixed hole not proven yet ([`fixed`]), at the severity it was
 /// confirmed at, as the gate holds it; followed up instead on a range
 /// already in production. A variant found outside the diff is followed up
-/// apart ([`outside_diff`]).
+/// apart ([`outside_diff`]). One nobody answered, or with no hypothesis, is
+/// [`INCONCLUSIVE`]: it shows nothing, so it approves nothing.
 pub fn verdict(report: &Value, block_on: &[Severity], retro: bool) -> &'static str {
     let could_not_run = !env_held(report, block_on).is_empty();
     let past_cap = report["carried"]
@@ -3085,6 +3100,7 @@ pub fn verdict(report: &Value, block_on: &[Severity], retro: bool) -> &'static s
         })
         .any(|one| held_severity(one).is_some_and(|severity| block_on.contains(&severity)));
     match (holds || could_not_run, retro) {
+        (false, _) if unanswered(report) => INCONCLUSIVE,
         (false, _) => "approve",
         (true, false) => "request_changes",
         (true, true) => "follow_up",
@@ -5016,9 +5032,10 @@ fn covered_again(folder: &Path, report: &mut Value) -> Result<(), String> {
     }
 }
 
-/// Whether every attacker of `report` answered, none cut short.
+/// Whether every attacker of `report` answered, none cut short, with a
+/// hypothesis to show for it.
 pub fn answered_whole(report: &Value) -> bool {
-    failed(report).is_none()
+    !unanswered(report)
         && !report["attackers"]
             .as_array()
             .into_iter()
@@ -5106,7 +5123,7 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
         changed.as_deref(),
     ) {
         sections.push_str(&format!(
-            "## No code changed since run {} attacked this head: what it showed is run again, carried or refuted above, settled. Look only for what the threat model does not hold yet, and answer once that is covered: no new hypothesis is a fine answer (data)\n\n",
+            "## No code changed since run {} attacked this head: what it showed is run again, carried or refuted above, settled. Look only for what the threat model does not hold yet, and answer once that is covered: when nothing new holds, hand back what you tried as `refuted` (data)\n\n",
             text(earlier, "run")
         ));
     }
@@ -5252,7 +5269,10 @@ pub fn attacked(given: &Given) -> Result<Done, String> {
     let mut carried = carried_taken_in(&mut hypotheses, carried);
     let capped = carried.iter().filter(|one| one["carried"] == "cap").count();
     let named: Vec<&Value> = hypotheses.iter().collect();
-    let answered = answers.attackers.iter().any(|one| one["reason"].is_null());
+    let answered = answers
+        .attackers
+        .iter()
+        .any(|one| one["reason"].is_null() && one["found"] != 0);
     let (unnamed, mut dropped) = not_named(&not_run, &named, given.card.id, answered);
     carried.extend(unnamed);
     for one in &mut dropped {
@@ -6029,7 +6049,7 @@ fn turn_of_its_own(report: &mut Value, attacker: &Attacker, kind: &str, more: Va
         None => {
             list.push(
                 json!({ "agent": agent.word(), "persona": models::ATTACK_PERSONA,
-                "model": model, "lens": attacker.lens, "turns": 0 }),
+                "model": model, "lens": attacker.lens, "turns": 0, "asked": false }),
             );
             list.len() - 1
         }

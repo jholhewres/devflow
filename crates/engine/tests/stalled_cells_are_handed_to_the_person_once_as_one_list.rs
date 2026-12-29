@@ -32,7 +32,7 @@ fn after(earlier: Option<&Coverage>, run: &str) -> Coverage {
     }
     attacked(
         &mut cells,
-        &json!({ "run": run, "attackers": [], "hypotheses": [] }),
+        &json!({ "run": run, "attackers": [{ "found": 1 }], "hypotheses": [] }),
     );
     cells
 }

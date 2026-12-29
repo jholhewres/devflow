@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use super::item::{git, started, write, Started, ITEM};
+use super::item::{git, refuted, started, write, Started, ITEM};
 use super::Mcp;
 
 pub const SESSION: &str = "src/auth/session.txt";
@@ -31,10 +31,10 @@ fn yaml(run: &str, more: &str) -> String {
 }
 
 /// The script that answers as claude: `<turn>-<n>.json` for the nth turn of
-/// its kind, `attack` or `bypass`, else that it found nothing.
+/// its kind, `attack` or `bypass`, else that what it tried is refuted.
 fn attacker(bin: &Path) {
     std::fs::create_dir_all(bin).unwrap();
-    std::fs::write(bin.join("nothing.json"), said(&json!([]))).unwrap();
+    std::fs::write(bin.join("nothing.json"), said(&json!([refuted()]))).unwrap();
     super::written_apart(
         &bin.join("claude"),
         &format!(

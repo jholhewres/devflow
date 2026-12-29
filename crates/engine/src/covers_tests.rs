@@ -75,7 +75,9 @@ impl Place {
 
     fn kept(&self, at: u8, base: &str, head: &str, more: Value, runs: &Runs) {
         let mut report = json!({ "base": base, "head": head, "mode": "item",
-            "attackers": [{ "agent": "claude" }], "hypotheses": [], "covers": { "loose": "" } });
+            "attackers": [{ "agent": "claude" }], "covers": { "loose": "" },
+            "hypotheses": [{ "id": "h1", "title": "a way in", "file": "a.rs", "line": 1,
+                "severity": "low", "status": "refuted", "reason": "a control stops it" }] });
         for (key, value) in more.as_object().expect("fields") {
             report[key] = value.clone();
         }

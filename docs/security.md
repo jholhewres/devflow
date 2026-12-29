@@ -810,7 +810,9 @@ What the gate promises, by `stages.attack.run`:
 The attacks are followed by content, not by date: one from where the item
 began, then each from where a followed one ended. An attack given a `base` of
 its own counts only when it starts at one of those, and one no attacker
-answered counts never. A commit amended or rebased asks for what its content
+answered, or that holds no hypothesis, counts never: its verdict is
+`inconclusive`, `status` says the attack did not run, and the gate asks for it
+again, also when an older devflow kept it as `approve`. A commit amended or rebased asks for what its content
 changed; uncommitted code committed as it was attacked asks for nothing. With
 `sensitive`, what a merge brings from the default branch (origin's, or the
 local one where there is no origin) as it is there makes no attack due; a
@@ -840,6 +842,11 @@ show what is open, and a yes grants as many rounds again. It accepts no hole:
 each still holds the item until its fix is proven. The yes is kept outside
 the checkout (`consent.json`), and raising `rounds` in the item's own change
 is held as any change that loosens its review.
+
+devflow's own Stop hook asks nothing of the reviewers and attackers devflow
+starts (they run with `DEVFLOW_READER=1`): the gate is the working session's.
+The variable silences devflow's hooks in any session that has it, as a CLI's
+own settings can; the gate, and `finish` with it, hold whatever it says.
 
 The agent is told to stop and call the person, never the command. That is no
 barrier by itself: the terminal's yes is the one described in "Only the
@@ -1219,7 +1226,7 @@ pipeline runs it, with the stage's settings:
   confirmed exploit is, or one that severe could not run for its environment
   or build, and 2 when the attack could not run: a devflow.yaml that does
   not read, devflow on with its attack stage off (as in a devflow.yaml that
-  names none), or no attacker answering.
+  names none), or no attacker answering or trying a hypothesis.
 - A hypothesis no sandbox ran proves nothing either way. Each is warned of
   on stderr (and as a `::warning` on GitHub Actions), with why and the step
   that fits it, and is a skipped case
