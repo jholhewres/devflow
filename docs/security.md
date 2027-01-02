@@ -1802,8 +1802,10 @@ own, and stays there. Nothing else does:
   read-only disk, a cap on memory (the copy's size added, since it is held
   there), processors and processes. A docker that cannot hold one of them is
   refused. None of this machine's environment goes in.
-- It ends by itself when its time is up or this side goes away, and is removed
-  by its name. devflow never prunes.
+- It ends when its time is up or this side goes away, watched over ssh from
+  outside it, where no exploit reaches, and is removed by its name. devflow
+  never prunes. Through a context there is no such watch: a hostile exploit
+  whose connection drops for good may stay there until you remove it.
 - ssh is run with no question asked, no agent and no port lent to it, and the
   host key held to what your ssh knows.
 

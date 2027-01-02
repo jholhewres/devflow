@@ -81,9 +81,9 @@ fn ssh_of(said: &str) -> Result<Via, String> {
 /// OrbStack's or a rootless one's among them, and a loopback port are not.
 pub fn elsewhere(endpoint: &str) -> bool {
     // Docker reads an address with no scheme as tcp's.
-    let bare = || {
-        let (host, port) = endpoint.rsplit_once(':').unwrap_or((endpoint, "2375"));
-        plain_word(host) && host.contains('.') && port.parse::<u16>().is_ok()
+    let bare = || match endpoint.rsplit_once(':') {
+        Some((host, port)) => plain_word(host) && port.parse::<u16>().is_ok(),
+        None => plain_word(endpoint) && endpoint.contains('.'),
     };
     let (scheme, rest) = match endpoint.split_once("://") {
         Some(parts) => parts,
@@ -324,6 +324,19 @@ impl PartialEq for Reached {
 
 impl Eq for Reached {}
 
+/// The `docker run` of `args` as the server's own shell runs it, its container
+/// `name` watched from there: once the input ends, however it did, the
+/// container has a few seconds to end and is then removed by its name. Nothing
+/// in it reaches this.
+fn watched(args: &[String], name: &str) -> String {
+    let name = crate::sandbox::quoted(name);
+    let run = format!(
+        "{{ cat; exec >&-; i=0; while [ $i -lt 10 ] && docker inspect {name} >/dev/null 2>&1; do i=$((i+1)); sleep 0.3 2>/dev/null || sleep 1; done; docker rm -f {name} >/dev/null 2>&1; }} | docker {}",
+        words(args)
+    );
+    format!("sh -c {}", crate::sandbox::quoted(&run))
+}
+
 /// Each of `args` as one word of a shell.
 fn words(args: &[String]) -> String {
     args.iter()
@@ -367,10 +380,11 @@ impl Reached {
         Ok(reached)
     }
 
-    /// The server's docker client, given `args`: over ssh with no question
+    /// The server's docker client, given `args`, the container `watching`
+    /// names watched from there: over ssh with no question
     /// asked, no agent and no port of this machine lent to it, and its host
     /// key held to what the person's ssh knows.
-    fn client(&self, args: &[String]) -> Command {
+    fn client(&self, args: &[String], watching: Option<&str>) -> Command {
         let mut command = match &self.via {
             Via::Ssh { to, port } => {
                 let mut command = Command::new(self.ssh.as_deref().unwrap_or(Path::new("ssh")));
@@ -390,7 +404,11 @@ impl Reached {
                 if let Some(port) = port {
                     command.args(["-p", port]);
                 }
-                command.args(["--", to, &format!("docker {}", words(args))]);
+                let there = match watching {
+                    Some(name) => watched(args, name),
+                    None => format!("docker {}", words(args)),
+                };
+                command.args(["--", to, &there]);
                 command
             }
             Via::Context(name) => {
@@ -422,7 +440,7 @@ impl Reached {
 
     fn asked(&self, args: &[&str], time: Duration) -> Result<String, String> {
         let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
-        answered(self.client(&args), time)
+        answered(self.client(&args, None), time)
     }
 
     /// Whether the server has `image`.
@@ -945,9 +963,10 @@ struct Run<'a> {
 /// image reads on into the next), then runs the command and says
 /// how it ended. The shell is the container's first process, which nothing in
 /// it can kill or freeze, and it waits on its input alone, with no process of
-/// its own to freeze: this side closes it when the run ended or its time is
-/// up, and it closes by itself when this side is gone. The container ends with
-/// it. The clock inside is for this side frozen, not for a hostile test.
+/// its own to freeze: this side ends it when the run ended or its time is up,
+/// and it closes by itself when this side is gone. The container ends with
+/// it. A test that holds that input open is ended from outside ([`watched`]).
+/// The clock inside is for this side frozen, not for a hostile test.
 fn script(run: &Run, sizes: [u64; 3], wants: Option<&str>) -> String {
     let nonce = &run.nonce;
     let tree = crate::sandbox::quoted(&run.tree.display().to_string());
@@ -1048,7 +1067,11 @@ fn args(run: &Run, script: &str, whole: u64) -> Vec<String> {
 #[derive(Debug, Default)]
 struct Told {
     said: Vec<String>,
+    /// The test's own: from when it began until it ended.
     rest: Vec<u8>,
+    /// What came before it began or after it ended: ssh's and docker's own,
+    /// which may name the server. Read for why it did not run, never kept.
+    around: Vec<u8>,
 }
 
 /// Reads a run's error output as it comes, calling `ended` once it says that
@@ -1079,8 +1102,16 @@ fn listened(from: impl Read, nonce: &str, ended: &dyn Fn()) -> Told {
                     told.said.push(one.to_owned());
                 }
             }
-            None if (told.rest.len() as u64) < MOST_SAID => told.rest.extend(&line),
-            None => {}
+            None => {
+                let last = told.said.last().map(String::as_str);
+                let part = match last == Some("began") {
+                    true => &mut told.rest,
+                    false => &mut told.around,
+                };
+                if (part.len() as u64) < MOST_SAID {
+                    part.extend(&line);
+                }
+            }
         }
     }
 }
@@ -1273,7 +1304,7 @@ impl Reached {
     /// The client started with `args`, its input the files of `sent`, then
     /// kept open until the run says it ended or its time is up.
     fn sent(&self, args: &[String], sent: &[PathBuf], run: &Run) -> Result<Given, String> {
-        let mut command = self.client(args);
+        let mut command = self.client(args, Some(&run.name));
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -1309,6 +1340,8 @@ impl Reached {
                 let _ = input.flush();
                 arrived.store(true, Ordering::SeqCst);
                 let _ = closed.recv();
+                // A line ends its wait, though something there holds it open.
+                let _ = input.write_all(b"\n").and_then(|()| input.flush());
             })
         };
         let time = run.limits.time;
@@ -1348,7 +1381,7 @@ impl Reached {
                 (true, false) => {
                     Ended::Failed("the server did not take the copies in time".to_owned())
                 }
-                _ => ended_by(&told.said, code, &told.rest),
+                _ => ended_by(&told.said, code, &told.around),
             },
             out: out.and_then(|out| out.join().ok()).unwrap_or_default(),
             err: told.rest,

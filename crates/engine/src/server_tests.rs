@@ -53,6 +53,7 @@ fn a_docker_on_this_machine_is_not_elsewhere() {
         "tcp://localhost.lab.test:2376",
         "tcp://127.0.0.1@lab.test:2376",
         "192.0.2.1:2375",
+        "lab:2375",
         "lab.test:2375",
     ] {
         assert!(elsewhere(there), "{there}");
@@ -253,7 +254,7 @@ fn dependencies_built_for_another_machine_are_told_before_a_run() {
 fn a_run_that_never_said_it_ended_is_not_run() {
     let ended = |err: &str, code: i32| {
         let told = listened(err.as_bytes(), "n0nce", &|| {});
-        ended_by(&told.said, Some(code), &told.rest)
+        ended_by(&told.said, Some(code), &told.around)
     };
     assert_eq!(
         ended("\nn0nce began\nwords\nn0nce ended 1\n", 0),
@@ -282,11 +283,14 @@ fn a_run_that_never_said_it_ended_is_not_run() {
         assert!(said.contains(why), "{err}: {said}");
         assert!(!said.contains("lab.test"), "no address: {said}");
     }
-    let told = listened(&b"a\nn0nce began\nb\n"[..], "n0nce", &|| {});
-    assert_eq!(
-        (told.said, told.rest),
-        (vec!["began".to_owned()], b"a\nb\n".to_vec())
+    // What ssh says around a run names the server: it is no output of it.
+    let told = listened(
+        &b"Warning: lab.test\nn0nce began\nb\n\nn0nce ended 1\nConnection to lab.test closed\n"[..],
+        "n0nce",
+        &|| {},
     );
+    assert_eq!(told.said, ["began", "ended 1"]);
+    assert_eq!(told.rest, b"b\n\n");
 }
 
 #[test]
@@ -397,11 +401,13 @@ fn another_projects_git_dependencies_stay_here() {
 /// ceiling.
 #[test]
 fn a_run_that_prints_without_end_is_still_heard_ending() {
-    let mut said = vec![b'x'; MOST_SAID as usize + 3 * 1024 * 1024];
+    let mut said = b"n0nce began\n".to_vec();
+    said.extend(vec![b'x'; MOST_SAID as usize + 3 * 1024 * 1024]);
     said.extend(b"\nn0nce ended 1\n");
     let heard = std::cell::Cell::new(0);
     let told = listened(&said[..], "n0nce", &|| heard.set(heard.get() + 1));
-    assert_eq!((heard.get(), told.said), (1, vec!["ended 1".to_owned()]));
+    assert_eq!(heard.get(), 1);
+    assert_eq!(told.said, ["began", "ended 1"]);
     assert!(told.rest.len() as u64 <= MOST_SAID + 64 * 1024);
 }
 
@@ -411,6 +417,11 @@ fn a_run_that_prints_without_end_is_still_heard_ending() {
 fn a_lock_that_is_a_link_names_nothing() {
     let dir = tempfile::tempdir().expect("dir");
     std::os::unix::fs::symlink("/dev/zero", dir.path().join("Cargo.lock")).expect("link");
+    assert!(of_lock(dir.path()).crates.is_empty());
+    // Nor is one larger than any lock.
+    std::fs::remove_file(dir.path().join("Cargo.lock")).expect("link");
+    let huge = std::fs::File::create(dir.path().join("Cargo.lock")).expect("lock");
+    huge.set_len(MOST_LOCK + 1).expect("size");
     assert!(of_lock(dir.path()).crates.is_empty());
 }
 
