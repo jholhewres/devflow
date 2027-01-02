@@ -5153,6 +5153,9 @@ fn an_attack_with_a_high_hypothesis_never_run_does_not_approve() {
             "{below}"
         );
     }
+    let mut unreached = report("low", "tried");
+    unreached["hypotheses"][1]["ran"] = json!({ "result": "not_run", "unreached": true });
+    assert_eq!(verdict(&unreached, &block_on, false), UNPROVEN);
     let stopped = json!({ "attackers": [{ "agent": "claude", "found": 1 }], "hypotheses": [
         { "id": "h1", "status": "tried", "severity": "high", "ran": { "env_error": "no such module" } }] });
     assert_eq!(verdict(&stopped, &block_on, false), "request_changes");

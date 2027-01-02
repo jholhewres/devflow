@@ -458,10 +458,11 @@ const SHOWED: &str = "crates/engine/tests/the_attacker_answers_what_the_sandbox_
 
 /// Every test of devflow's own that returns early where no sandbox is, so
 /// `cargo xtask sandbox-check` names each; [`for_test`] refuses any other.
-pub const TESTS: [SandboxTest; 45] = [
+pub const TESTS: [SandboxTest; 46] = [
     needs(THERE, "an_exploit_goes_with_the_code_and_comes_back_red_or_green"),
     needs(THERE, "a_run_past_its_time_ends_there_with_what_it_started"),
     needs(THERE, "a_connection_lost_midway_leaves_nothing_there"),
+    needs(THERE, "an_exploit_that_kills_what_watches_it_does_not_stay"),
     needs(THERE, "a_server_that_does_not_answer_runs_nothing_anywhere"),
     needs(
         "crates/engine/tests/a_control_beside_its_red_exploit_is_run_alone.rs",
@@ -1400,7 +1401,7 @@ fn user() -> String {
 }
 
 /// `command` after the lines [`Seen`] runs before it.
-fn with_prelude(seen: &Seen, command: &str) -> String {
+pub(crate) fn with_prelude(seen: &Seen, command: &str) -> String {
     match &seen.prelude {
         Some(prelude) => format!("{prelude}{command}"),
         None => command.to_owned(),

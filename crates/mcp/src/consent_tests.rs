@@ -316,3 +316,31 @@ fn an_agents_yes_is_kept_and_an_unknown_way_leaves_the_rest_readable() {
     );
     assert_eq!(serde_json::json!(How::Agent), "agent");
 }
+
+/// Many setups at once, each in a project of its own: every yes is kept.
+#[test]
+fn yeses_given_at_the_same_time_are_all_kept() {
+    let folder = tempfile::tempdir().expect("folder");
+    let roots: Vec<_> = (0..12)
+        .map(|_| tempfile::tempdir().expect("root"))
+        .collect();
+    std::thread::scope(|scope| {
+        for root in &roots {
+            let consent = Consent::at(folder.path());
+            scope.spawn(move || {
+                consent
+                    .remember(root.path(), Ask::Enable, true)
+                    .expect("kept");
+                let at = std::time::SystemTime::now();
+                consent
+                    .record(root.path(), "enabled", How::Terminal, "setup", at)
+                    .expect("recorded");
+            });
+        }
+    });
+    let consent = Consent::at(folder.path());
+    for root in &roots {
+        assert!(consent.made(root.path(), Ask::Enable));
+        assert_eq!(consent.given(root.path()).len(), 1);
+    }
+}

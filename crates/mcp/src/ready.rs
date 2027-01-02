@@ -378,7 +378,9 @@ pub fn wanted(
     let exploit = detect::exploit_test_at(root, &detected);
     let docker = devflow_engine::env::found_on(path, OsStr::new("docker")).is_some();
     let suggested = exploit.as_ref().map(|found| found.image.clone());
+    let chosen = consent.server(root).is_some();
     let here = match sandbox::found(SandboxChoice::Auto, suggested.as_deref(), path) {
+        _ if chosen => "the docker of the server you chose",
         Ok(found) => found.kind.word(),
         // docker, short of an image: the one thing then asked.
         Err(_) if docker => "docker",
@@ -408,6 +410,7 @@ pub fn wanted(
         test: (attacks && attack.test.is_none() && open("test")).then_some(exploit),
         sandbox: attacks.then(|| {
             match attack.sandbox {
+                _ if chosen => here,
                 None | Some(SandboxChoice::Auto) => here,
                 Some(SandboxChoice::Bwrap) => "bwrap",
                 Some(SandboxChoice::Docker) => "docker",

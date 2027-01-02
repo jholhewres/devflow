@@ -184,6 +184,8 @@ const PULLING: Duration = Duration::from_secs(20 * 60);
 const SENDING: Duration = Duration::from_secs(15 * 60);
 /// The most a run copies, before it is compressed: it is held in memory.
 pub const MOST_COPIED: u64 = 1536 * 1024 * 1024;
+/// The most of what a run prints that is kept.
+const MOST_SAID: u64 = 32 * 1024 * 1024;
 /// The most names of what was left out a report lists.
 pub const MOST_LEFT: usize = 20;
 
@@ -225,7 +227,11 @@ fn answered(mut command: Command, time: Duration) -> Result<String, String> {
 fn drained(mut from: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
     std::thread::spawn(move || {
         let mut said = Vec::new();
-        let _ = from.read_to_end(&mut said);
+        let _ = Read::by_ref(&mut from)
+            .take(MOST_SAID)
+            .read_to_end(&mut said);
+        // The rest is read and dropped, so the other side never waits on it.
+        let _ = std::io::copy(&mut from, &mut std::io::sink());
         said
     })
 }
@@ -321,10 +327,11 @@ impl Reached {
     pub fn to(server: &Server, path: &std::ffi::OsStr) -> Result<Reached, String> {
         let on_path = |name: &str| crate::env::found_on(path, std::ffi::OsStr::new(name));
         let docker = on_path("docker");
-        let now = Server::named(&server.name, docker.as_deref())?;
-        if now != *server {
+        // Why is not said as it is: it names the context, and this reaches reports.
+        let now = Server::named(&server.name, docker.as_deref()).ok();
+        if now.as_ref() != Some(server) {
             return Err(
-                "the docker context leads to another place than when the person chose it: they choose it again with `devflow setup --attack --server <name>`"
+                "the docker context the person chose is gone, or leads to another place than it did then: they choose again with `devflow setup --attack --server <name>`"
                     .to_owned(),
             );
         }
@@ -392,8 +399,8 @@ impl Reached {
         command
     }
 
-    /// What of the code stayed here, by name: an environment file or a key a
-    /// test may have needed.
+    /// What of the code and its dependencies stayed here, by name: an
+    /// environment file or a key a test may have needed.
     pub fn left(&self) -> Vec<String> {
         let left = self
             .left
@@ -489,6 +496,16 @@ const KEPT_FILES: [&str; 10] = [
     "credentials.json",
     "credentials.toml",
 ];
+/// Files a project keeps its secrets in.
+const SECRETS: [&str; 7] = [
+    "auth.json",
+    ".htpasswd",
+    "secrets.json",
+    "secrets.yml",
+    "secrets.yaml",
+    "secrets.toml",
+    "service-account.json",
+];
 /// How a file that holds a key ends.
 const KEY_ENDS: [&str; 8] = [
     ".pem",
@@ -511,7 +528,8 @@ pub fn left_out(name: &str) -> bool {
     KEPT_FOLDERS.contains(&lower.as_str())
         || KEPT_FILES.contains(&lower.as_str())
         || KEY_ENDS.iter().any(|end| lower.ends_with(end))
-        || lower == ".env"
+        || lower.ends_with(".env")
+        || SECRETS.contains(&lower.as_str())
         || lower.starts_with(".env.")
         || lower == ".envrc"
         || key
@@ -595,6 +613,8 @@ impl Drop for Copied {
 
 /// Which files of a folder a copy takes, by their place in it.
 type Takes<'a> = &'a dyn Fn(&Path, bool) -> bool;
+/// [`Takes`], made for one cache.
+type Owned<'a> = Box<dyn Fn(&Path, bool) -> bool + 'a>;
 
 /// Where a link at `at`, leading to `to`, leads, by name alone: `None` when
 /// that is an absolute place or one outside the copy.
@@ -730,9 +750,9 @@ fn looked(file: &mut std::fs::File, size: u64) -> Native {
 /// What of a cache goes: of cargo's registry, its index and the packages
 /// `Cargo.lock` names; of Go's modules, the downloads `go.sum` names. The
 /// rest is every project's of this machine.
-fn of_lock(tree: &Path) -> (BTreeSet<String>, BTreeSet<String>) {
+fn of_lock(tree: &Path) -> Locks {
     let read = |name: &str| std::fs::read_to_string(tree.join(name)).unwrap_or_default();
-    let mut crates = BTreeSet::new();
+    let (mut crates, mut commits) = (BTreeSet::new(), BTreeSet::new());
     let mut name = String::new();
     for line in read("Cargo.lock").lines() {
         let value = |key: &str| {
@@ -743,6 +763,10 @@ fn of_lock(tree: &Path) -> (BTreeSet<String>, BTreeSet<String>) {
             name = said;
         } else if let Some(version) = value("version = ") {
             crates.insert(format!("{name}-{version}.crate"));
+        } else if let Some(source) = value("source = ").filter(|said| said.starts_with("git+")) {
+            if let Some((_, commit)) = source.rsplit_once('#') {
+                commits.insert(commit.to_owned());
+            }
         }
     }
     let mut modules = BTreeSet::new();
@@ -753,7 +777,48 @@ fn of_lock(tree: &Path) -> (BTreeSet<String>, BTreeSet<String>) {
             modules.insert(format!("{}/@v/{}", escaped(module), escaped(version)));
         }
     }
-    (crates, modules)
+    Locks {
+        crates,
+        commits,
+        modules,
+    }
+}
+
+/// What a project's locks name, as the caches keep it.
+#[derive(Debug, Default)]
+struct Locks {
+    /// `<name>-<version>.crate`.
+    crates: BTreeSet<String>,
+    /// The commit of each git dependency of cargo's.
+    commits: BTreeSet<String>,
+    /// `<module>/@v/<version>`.
+    modules: BTreeSet<String>,
+}
+
+/// The repositories of cargo's git folder at `git` the project depends on,
+/// each with the checkouts of the commits it names: cargo keeps a checkout by
+/// the start of its commit, under its repository's folder. Every other one
+/// there is another project's, and may be private.
+fn repositories(git: &Path, commits: &BTreeSet<String>) -> BTreeSet<String> {
+    let folders = |at: &Path| -> Vec<String> {
+        std::fs::read_dir(at)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .collect()
+    };
+    let checkouts = git.join("checkouts");
+    let mut named = BTreeSet::new();
+    for repository in folders(&checkouts) {
+        for short in folders(&checkouts.join(&repository)) {
+            if short.len() >= 7 && commits.iter().any(|commit| commit.starts_with(&short)) {
+                named.insert(format!("checkouts/{repository}/{short}"));
+                named.insert(format!("db/{repository}"));
+            }
+        }
+    }
+    named
 }
 
 /// A module's path as Go's cache spells it: `!x` for `X`.
@@ -768,14 +833,27 @@ fn escaped(module: &str) -> String {
     out
 }
 
-/// Whether a cache mounted at `to` gives its file at `own`.
+/// Whether a cache mounted at `to` gives its file at `own`; `git` is what it
+/// gives of cargo's repositories.
 fn cache_takes(
     to: &Path,
     own: &Path,
     folder: bool,
-    (crates, modules): &(BTreeSet<String>, BTreeSet<String>),
+    (locks, git): (&Locks, &BTreeSet<String>),
 ) -> bool {
+    let Locks {
+        crates, modules, ..
+    } = locks;
     let own = crate::paths::slashed(own);
+    if to == Path::new(crate::sandbox::CARGO_HOME).join("git") {
+        let under = |one: &str, other: &str| {
+            one.strip_prefix(other)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        };
+        return git
+            .iter()
+            .any(|named| under(&own, named) || (folder && under(named, &own)));
+    }
     if to == Path::new(crate::sandbox::CARGO_HOME).join("registry") {
         return match own.split('/').next() {
             Some("cache") => {
@@ -835,37 +913,44 @@ struct Run<'a> {
 }
 
 /// What the container's shell does, given the command as `$1`: takes the
-/// copies from its input, each of its size; ends all it runs once the time
-/// is up, or once its input closes, which is this side gone; runs the
-/// command and says how it ended.
+/// copies from its input, each of its size to the byte (`head -c` of a small
+/// image reads on into the next), then runs the command and says
+/// how it ended. The shell is the container's first process, which nothing in
+/// it can signal: it alone watches the clock and its input, whose end is this
+/// side gone, and the container ends with it.
 fn script(run: &Run, sizes: [u64; 3], wants: Option<&str>) -> String {
-    let (nonce, tree) = (
-        &run.nonce,
-        crate::sandbox::quoted(&run.tree.display().to_string()),
-    );
+    let nonce = &run.nonce;
+    let tree = crate::sandbox::quoted(&run.tree.display().to_string());
     let time = run.limits.time.as_secs();
     let libc = match wants {
-        Some("gnu") => {
-            format!("if ls /lib/ld-musl-* >/dev/null 2>&1; then say 'unfit musl'; exit 1; fi\n")
-        }
+        Some("gnu") => "if ls /lib/ld-musl-* >/dev/null 2>&1; then say 'unfit musl'; exit 1; fi\n",
         Some("musl") => {
-            format!("if ! ls /lib/ld-musl-* >/dev/null 2>&1; then say 'unfit gnu'; exit 1; fi\n")
+            "if ! ls /lib/ld-musl-* >/dev/null 2>&1; then say 'unfit gnu'; exit 1; fi\n"
         }
-        _ => String::new(),
+        _ => "",
     };
     let [own, deps, caches] = sizes;
     format!(
         "say() {{ printf '\\n%s %s\\n' '{nonce}' \"$1\" >&2; }}\n\
          export EXTRACT_UNSAFE_SYMLINKS=1\n\
-         take() {{ [ \"$1\" = 0 ] || head -c \"$1\" | gzip -dc | tar -xf - -C \"$2\" || {{ say unpacked; exit 1; }}; }}\n\
+         exact() {{\n\
+         [ $(( $1 / 65536 )) = 0 ] || dd bs=65536 count=$(( $1 / 65536 )) iflag=fullblock 2>/dev/null\n\
+         [ $(( $1 % 65536 )) = 0 ] || dd bs=$(( $1 % 65536 )) count=1 iflag=fullblock 2>/dev/null\n\
+         }}\n\
+         take() {{ [ \"$1\" = 0 ] || exact \"$1\" | gzip -dc | tar -xf - -C \"$2\" || {{ say unpacked; exit 1; }}; }}\n\
          {libc}take {own} {tree}\ntake {deps} {tree}\ntake {caches} /\n\
-         exec 3<&0\n\
-         ( cat <&3 >/dev/null 2>&1; kill -9 -1 ) >/dev/null 2>&1 &\n\
-         ( sleep {time}; say timeout; kill -9 -1 ) >/dev/null 3<&- &\n\
          cd {tree} || exit 1\n\
+         exec 3<&0\n\
+         cat <&3 >/dev/null 2>&1 &\ninput=$!\n\
          say began\n\
-         sh -c \"$1\" </dev/null 3<&-\n\
-         say \"ended $?\"\n"
+         sh -c \"$1\" </dev/null 3<&- &\ntest=$!\n\
+         end=$(( $(date +%s) + {time} ))\n\
+         while kill -0 $test 2>/dev/null; do\n\
+         kill -0 $input 2>/dev/null || {{ say lost; exit 1; }}\n\
+         [ \"$(date +%s)\" -lt $end ] || {{ say timeout; exit 1; }}\n\
+         sleep 0.2 2>/dev/null || sleep 1\n\
+         done\n\
+         wait $test\nsay \"ended $?\"\n"
     )
 }
 
@@ -876,7 +961,6 @@ fn args(run: &Run, script: &str, whole: u64) -> Vec<String> {
         "run",
         "--rm",
         "-i",
-        "--init",
         "--pull",
         "never",
         "--name",
@@ -931,7 +1015,7 @@ fn args(run: &Run, script: &str, whole: u64) -> Vec<String> {
         "-c".to_owned(),
         script.to_owned(),
         "sh".to_owned(),
-        run.command.to_owned(),
+        crate::sandbox::with_prelude(run.seen, run.command),
     ]);
     args
 }
@@ -970,8 +1054,7 @@ fn ended_by(said: &[String], code: Option<i32>, err: &[u8]) -> Ended {
     }
     if said.iter().any(|one| one == "unpacked") {
         return Ended::Failed(
-            "the copy could not be unpacked there: its image needs sh, head, gzip and tar"
-                .to_owned(),
+            "the copy could not be unpacked there: its image needs sh, dd, gzip and tar".to_owned(),
         );
     }
     let err = String::from_utf8_lossy(err);
@@ -1015,18 +1098,27 @@ impl Reached {
             .map(|(from, to)| (from, to, &whole as Takes))
             .collect();
         let own = copied(&beside(&tree.at, "deps"), &roots, false)?;
-        let takes: Vec<(&Mount, Box<dyn Fn(&Path, bool) -> bool + '_>)> = seen
+        let git: Vec<BTreeSet<String>> = seen
             .caches
             .iter()
-            .map(|mount| {
+            .map(|mount| repositories(&mount.from, &locks.commits))
+            .collect();
+        let takes: Vec<Owned> = seen
+            .caches
+            .iter()
+            .zip(&git)
+            .map(|(mount, git)| {
                 let locks = &locks;
-                let one: Box<dyn Fn(&Path, bool) -> bool + '_> =
-                    Box::new(move |own, folder| cache_takes(&mount.to, own, folder, locks));
-                (mount, one)
+                let takes = move |own: &Path, folder: bool| {
+                    cache_takes(&mount.to, own, folder, (locks, git))
+                };
+                Box::new(takes) as Owned
             })
             .collect();
-        let roots: Vec<(PathBuf, PathBuf, Takes)> = takes
+        let roots: Vec<(PathBuf, PathBuf, Takes)> = seen
+            .caches
             .iter()
+            .zip(&takes)
             .map(|(mount, takes)| {
                 let to = mount.to.strip_prefix("/").unwrap_or(&mount.to);
                 (
@@ -1078,7 +1170,12 @@ impl Reached {
             Err(why) => return failed(why),
         };
         // A worktree's own `.git` is no file of the project.
-        let left = own.left.iter().filter(|one| *one != ".git").cloned();
+        let left = own
+            .left
+            .iter()
+            .chain(&shared.0.left)
+            .filter(|one| *one != ".git")
+            .cloned();
         self.left
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)

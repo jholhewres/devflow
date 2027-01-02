@@ -2151,6 +2151,9 @@ fn proven(
             };
             for at in &tried {
                 hypotheses[*at]["ran"] = json!({ "result": "not_run", "reason": reason });
+                if given.config.stages.attack.server.is_some() {
+                    hypotheses[*at]["ran"]["unreached"] = json!(true);
+                }
             }
             return 0;
         }
@@ -2403,6 +2406,9 @@ impl Exploits<'_> {
         });
         // What the copy left out, which the exploit may have needed.
         if let Some(server) = &self.found.server {
+            if matches!(ran.outcome, sandbox::Outcome::Failed(_)) {
+                one["ran"]["unreached"] = json!(true);
+            }
             let left = server.left();
             if !left.is_empty() {
                 one["ran"]["left_out"] = json!(left);
@@ -3162,7 +3168,9 @@ pub const UNPROVEN: &str = "unproven";
 
 /// The hypotheses at `block_on` no run settled, one its environment stopped
 /// aside ([`env_held`]): each is run, or read and refuted, before the attack
-/// approves. A variant outside the diff is followed up apart.
+/// approves. So is one of any severity the person's server did not run
+/// (`unreached`): a machine that does not answer shows nothing. A variant
+/// outside the diff is followed up apart.
 pub fn unrun<'a>(report: &'a Value, block_on: &[Severity]) -> Vec<&'a Value> {
     report["hypotheses"]
         .as_array()
@@ -3170,7 +3178,10 @@ pub fn unrun<'a>(report: &'a Value, block_on: &[Severity]) -> Vec<&'a Value> {
         .flatten()
         .filter(|one| one["status"] == "tried" || one["status"] == "not_run")
         .filter(|one| !outside_diff(one) && !one["ran"]["env_error"].is_string())
-        .filter(|one| held_severity(one).is_some_and(|severity| block_on.contains(&severity)))
+        .filter(|one| {
+            one["ran"]["unreached"] == true
+                || held_severity(one).is_some_and(|severity| block_on.contains(&severity))
+        })
         .collect()
 }
 

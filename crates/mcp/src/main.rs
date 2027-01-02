@@ -56,7 +56,8 @@ struct Cli {
 struct Headless {
     /// Attack a release range, `A..B`, headless for CI: SARIF and JUnit
     /// are written, and the exit code is 1 when a confirmed exploit is
-    /// in review.block_on, 2 when the attack could not run.
+    /// in review.block_on, 2 when the attack could not run, or left a
+    /// hypothesis in review.block_on not run.
     #[arg(long, value_name = "A..B", group = "headless", conflicts_with_all = ["item", "base", "prove", "report", "flow", "promote", "run"])]
     range: Option<String>,
     /// Attack these files and folders of the repository as they stand at

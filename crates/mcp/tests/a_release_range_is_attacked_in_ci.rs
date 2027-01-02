@@ -118,8 +118,9 @@ fn a_release_range_is_attacked_headless_with_its_sarif_and_junit_written() {
     );
     let stderr = String::from_utf8_lossy(&ran.stderr);
     let stdout = String::from_utf8_lossy(&ran.stdout);
-    assert!(ran.status.success(), "{stderr}");
     // Its exploit had no sandbox to run in: said loudly, never a quiet pass.
+    assert_eq!(ran.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("1 at block_on never run"), "{stderr}");
     assert!(
         stderr.contains("warning: devflow attack: h1 was not run, so it proves nothing either way"),
         "{stderr}"
@@ -193,8 +194,9 @@ fn a_release_range_is_attacked_headless_with_its_sarif_and_junit_written() {
             "a.xml",
         ],
     );
-    assert!(
-        named.status.success(),
+    assert_eq!(
+        named.status.code(),
+        Some(2),
         "{}",
         String::from_utf8_lossy(&named.stderr)
     );

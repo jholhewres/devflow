@@ -118,6 +118,9 @@ fn what_holds_a_secret_by_its_name_stays_here() {
         "credentials.json",
         "release.keystore",
         "prod.tfstate",
+        "prod.env",
+        "auth.json",
+        "secrets.yml",
     ] {
         assert!(left_out(secret), "{secret}");
     }
@@ -128,6 +131,8 @@ fn what_holds_a_secret_by_its_name_stays_here() {
         "key.go",
         "monkey",
         "credentials.go",
+        "secrets.go",
+        "env",
         "git.rs",
         ".github",
         ".gitignore",
@@ -293,7 +298,12 @@ fn a_cache_gives_only_what_the_projects_lock_names() {
     .expect("sum");
     let locks = of_lock(dir.path());
     let takes = |to: &str, own: &str, folder: bool| {
-        cache_takes(Path::new(to), Path::new(own), folder, &locks)
+        cache_takes(
+            Path::new(to),
+            Path::new(own),
+            folder,
+            (&locks, &BTreeSet::new()),
+        )
     };
     let cargo = "/tmp/devflow-cargo/registry";
     assert!(takes(cargo, "cache/index.test-1/cfg-if-1.0.0.crate", false));
@@ -334,4 +344,45 @@ fn a_docker_that_cannot_hold_a_limit_is_refused() {
     assert_eq!(facts.arch, "x86_64");
     assert_eq!(facts.lacks, ["processes"]);
     assert!(!facts_of(&serde_json::json!({ "SecurityOptions": ["name=seccomp"] })).rootless);
+}
+
+/// Cargo keeps every project's git dependencies in one folder: only the
+/// repositories and the commits this project's lock names go.
+#[test]
+fn another_projects_git_dependencies_stay_here() {
+    let dir = tempfile::tempdir().expect("dir");
+    let commit = "0123456789abcdef0123456789abcdef01234567";
+    std::fs::write(
+        dir.path().join("Cargo.lock"),
+        format!("[[package]]\nname = \"kept\"\nversion = \"0.1.0\"\nsource = \"git+https://git.test/kept?branch=main#{commit}\"\n"),
+    )
+    .expect("lock");
+    let git = dir.path().join("git");
+    for at in [
+        "checkouts/kept-0011223344556677/0123456/src",
+        "checkouts/kept-0011223344556677/7654321/src",
+        "checkouts/private-8899aabbccddeeff/abcdef0/src",
+        "db/kept-0011223344556677/objects",
+        "db/private-8899aabbccddeeff/objects",
+    ] {
+        std::fs::create_dir_all(git.join(at)).expect("folder");
+        std::fs::write(git.join(at).join("lib.rs"), "x").expect("file");
+    }
+    let locks = of_lock(dir.path());
+    let named = repositories(&git, &locks.commits);
+    let to = Path::new(crate::sandbox::CARGO_HOME).join("git");
+    let takes = |own: &Path, folder: bool| cache_takes(&to, own, folder, (&locks, &named));
+    let at = dir.path().join("copy.tar.gz");
+    let copy = copied(&at, &[(git.clone(), PathBuf::from("git"), &takes)], true).expect("copied");
+    let files: Vec<String> = names(&copy)
+        .into_iter()
+        .filter(|name| name.ends_with(".rs"))
+        .collect();
+    assert_eq!(
+        files,
+        [
+            "git/db/kept-0011223344556677/objects/lib.rs",
+            "git/checkouts/kept-0011223344556677/0123456/src/lib.rs"
+        ]
+    );
 }

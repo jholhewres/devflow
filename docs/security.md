@@ -564,7 +564,7 @@ stage confirm` take `--yes`, for an agent the person asked to do it. It is
 said on each command: no environment variable, no file and no tool's argument
 turns it on, and without it, with no terminal, everything is refused. What is
 accepted is shown, each thing on its own (the exact exploit command, the
-image, where the exploits run, the switch), and each yes is kept with `how:
+image, where the exploits run, the switch), and each yes is kept with `by:
 agent`.
 
 It is a flag an agent types, so it proves nothing about the person: it
@@ -1269,7 +1269,7 @@ pipeline runs it, with the stage's settings:
   the project's vault, outside the checkout.
 - It exits 0 when nothing confirmed is in `review.block_on`, 1 when a
   confirmed exploit is, or one that severe could not run for its environment
-  or build, and 2 when the attack could not run: a devflow.yaml that does
+  or build, and 2 when it left a hypothesis there not run, or when the attack could not run: a devflow.yaml that does
   not read, devflow on with its attack stage off (as in a devflow.yaml that
   names none), or no attacker answering or trying a hypothesis.
 - A hypothesis no sandbox ran proves nothing either way. Each is warned of
@@ -1792,10 +1792,11 @@ own, and stays there. Nothing else does:
   archives through the container's input, into memory the container alone has.
   No folder and no docker socket is mounted, and no file is written there.
 - `.git`, `.env` files, keys and tools' credentials stay here, told by their
-  names, and a run lists what of the code stayed (`ran.left_out`). That is by
+  names, and a run lists what of the code and its dependencies stayed (`ran.left_out`). That is by
   name alone: **a secret written in the code goes with it**.
-- A link that leads out of the project is left out. Of cargo's registry and
-  Go's module cache only what the project's lock names goes. At most 1536 MB,
+- A link that leads out of the project is left out. Of cargo's registry, its
+  git dependencies and Go's module cache only what the project's lock names
+  goes. At most 1536 MB,
   before compression.
 - The container has the limits it has here: no network, no capability, a
   read-only disk, a cap on memory (the copy's size added, since it is held

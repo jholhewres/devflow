@@ -581,9 +581,8 @@ fn test_set(attack: &devflow_engine::config::Attack) -> bool {
         .is_some_and(|test| !test.trim().is_empty())
 }
 
-/// Where the attack's exploits run here, and why bwrap does not when
-/// `auto` fell back to docker; with a command to run them, what proves
-/// both.
+/// Where the attack's exploits run: the server the person chose, docker here,
+/// or bwrap and why not docker; with a command to run them, what proves both.
 fn sandbox(root: &Path, attack: &devflow_engine::config::Attack, path: &std::ffi::OsStr) -> Said {
     use devflow_engine::sandbox::{self, Kind};
     match sandbox::chosen(root, attack, false, path) {
