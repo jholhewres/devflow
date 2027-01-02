@@ -2144,9 +2144,16 @@ fn proven(
     let (scratch, (command, found, stacked)) = match found {
         Ok(found) => found,
         Err(why) => {
+            // On the server the person chose, or nowhere.
+            let reason = match given.config.stages.attack.server {
+                Some(_) => format!("{why}: nothing runs here instead"),
+                None => format!("{why}: the session runs it"),
+            };
             for at in &tried {
-                hypotheses[*at]["ran"] =
-                    json!({ "result": "not_run", "reason": format!("{why}: the session runs it") });
+                hypotheses[*at]["ran"] = json!({ "result": "not_run", "reason": reason });
+                if given.config.stages.attack.server.is_some() {
+                    hypotheses[*at]["ran"]["unreached"] = json!(true);
+                }
             }
             return 0;
         }
@@ -2272,8 +2279,7 @@ fn sandboxes<'a>(
         .filter(|test| !test.trim().is_empty())
         .ok_or("stages.attack.test is not set, the command that runs one exploit")?;
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let choice = sandbox_for(attack.sandbox, given.stack.is_some());
-    let found = sandbox::found(choice, attack.image.as_deref(), &path)?;
+    let found = sandbox::chosen(given.root, attack, given.stack.is_some(), &path)?;
     let mut stacked = found.clone();
     if let Some(stack) = given.stack {
         if found.kind != sandbox::Kind::Docker {
@@ -2389,7 +2395,7 @@ impl Exploits<'_> {
         let tail: String = said[said.len().saturating_sub(MOST_TAIL)..]
             .iter()
             .collect();
-        let (by, head) = (self.found.kind.word(), &self.head);
+        let (by, head) = (self.found.word(), &self.head);
         // When it ran, as the attack's run is named.
         let when = crate::runs::stamp(given.at);
         one["status"] = json!(status);
@@ -2398,6 +2404,16 @@ impl Exploits<'_> {
             "by": by, "at": head, "result": result, "reason": (given.redact)(&why), "when": when,
             "exit": ran.exit, "duration_ms": ran.duration_ms, "tail": (given.redact)(&tail),
         });
+        // What the copy left out, which the exploit may have needed.
+        if let Some(server) = &self.found.server {
+            if matches!(ran.outcome, sandbox::Outcome::Failed(_)) {
+                one["ran"]["unreached"] = json!(true);
+            }
+            let left = server.left();
+            if !left.is_empty() {
+                one["ran"]["left_out"] = json!(left);
+            }
+        }
         if timing {
             one["ran"]["timing"] = json!({ "runs": runs.0, "red": runs.1 });
         }
@@ -2521,7 +2537,7 @@ fn ended(ran: &sandbox::Ran) -> (&'static str, &'static str, String) {
         Outcome::Green if ran.none_ran => (
             "tried",
             "not_run",
-            "green, but the output says no test ran: its name or place matched none of the runner's".to_owned(),
+            "green, but the output says no test ran, or that one was skipped: its name or place matched none of the runner's, or its file skips it".to_owned(),
         ),
         Outcome::Green => (
             "refuted",
@@ -2722,6 +2738,43 @@ pub fn as_said(said: &str, words: &str, code: &str) -> bool {
 /// Whether a run's output says it ran no test: a green one shows nothing.
 pub fn none_ran(said: &str) -> bool {
     NONE_RAN.iter().any(|marker| said.contains(marker)) || bun_ran_none(said)
+}
+
+/// What a line starts with when it names a test that was skipped: Bun's,
+/// Go's, jest's and vitest's.
+const SKIPS: [&str; 6] = ["(skip) ", "(todo) ", "--- SKIP: ", "○ ", "↓ ", "✎ "];
+
+/// Whether a green run skipped the exploit's own test: a line names it as
+/// skipped, or, where the command runs a `whole` file, its counts say one
+/// was, which may be it. Of a command that picks the test by its name, the
+/// others it skips say nothing.
+pub fn skipped(said: &str, test: &str, whole: bool) -> bool {
+    let by_name = said.lines().map(str::trim).any(|line| {
+        let says = SKIPS.iter().any(|sign| line.starts_with(sign))
+            || line.ends_with("... ignored")
+            || line.contains("... ignored, ")
+            || line.contains(" SKIPPED")
+            || line.contains(" XFAIL");
+        says && named(line, test)
+    });
+    by_name || (whole && said.lines().any(counts_a_skip))
+}
+
+/// Whether a line counts a test that was skipped, or that failed as its
+/// file expected: `1 passed | 1 skipped (2)`, ` 1 skip`, `Skipped: 1`.
+fn counts_a_skip(line: &str) -> bool {
+    const AFTER: [&str; 5] = ["skipped", "skip", "todo", "xfailed", "ignored"];
+    const BEFORE: [&str; 2] = ["Skipped:", "Incomplete:"];
+    let some = |word: &str| {
+        word.trim_matches(|one: char| !one.is_ascii_digit())
+            .parse::<u32>()
+            .is_ok_and(|count| count > 0)
+    };
+    let words: Vec<&str> = line.split_whitespace().collect();
+    words.windows(2).any(|pair| {
+        let plain = pair[1].trim_end_matches([',', ';', '.', ')']);
+        (some(pair[0]) && AFTER.contains(&plain)) || (BEFORE.contains(&pair[0]) && some(pair[1]))
+    })
 }
 
 /// Whether the output says the test broke before it began: one of
@@ -3109,13 +3162,37 @@ pub fn env_warning(report: &Value) -> Option<Value> {
 /// The verdict of an attack that shows nothing either way ([`unanswered`]).
 pub const INCONCLUSIVE: &str = "inconclusive";
 
+/// The verdict of an attack with a hypothesis at `block_on` nobody ran
+/// ([`unrun`]): nothing shows its hole, and nothing shows it is not there.
+pub const UNPROVEN: &str = "unproven";
+
+/// The hypotheses at `block_on` no run settled, one its environment stopped
+/// aside ([`env_held`]): each is run, or read and refuted, before the attack
+/// approves. So is one of any severity the person's server did not run
+/// (`unreached`): a machine that does not answer shows nothing. A variant
+/// outside the diff is followed up apart.
+pub fn unrun<'a>(report: &'a Value, block_on: &[Severity]) -> Vec<&'a Value> {
+    report["hypotheses"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|one| one["status"] == "tried" || one["status"] == "not_run")
+        .filter(|one| !outside_diff(one) && !one["ran"]["env_error"].is_string())
+        .filter(|one| {
+            one["ran"]["unreached"] == true
+                || held_severity(one).is_some_and(|severity| block_on.contains(&severity))
+        })
+        .collect()
+}
+
 /// The attack's verdict: a confirmed hypothesis at `block_on` asks for
 /// changes, as does a confirmed hole carried past the cap, not shown fixed,
 /// and a fixed hole not proven yet ([`fixed`]), at the severity it was
 /// confirmed at, as the gate holds it; followed up instead on a range
 /// already in production. A variant found outside the diff is followed up
 /// apart ([`outside_diff`]). One nobody answered, or with no hypothesis, is
-/// [`INCONCLUSIVE`]: it shows nothing, so it approves nothing.
+/// [`INCONCLUSIVE`]: it shows nothing, so it approves nothing. Nor does one
+/// that left a hypothesis at `block_on` not run: it is [`UNPROVEN`].
 pub fn verdict(report: &Value, block_on: &[Severity], retro: bool) -> &'static str {
     let could_not_run = !env_held(report, block_on).is_empty();
     let past_cap = report["carried"]
@@ -3135,6 +3212,7 @@ pub fn verdict(report: &Value, block_on: &[Severity], retro: bool) -> &'static s
         .any(|one| held_severity(one).is_some_and(|severity| block_on.contains(&severity)));
     match (holds || could_not_run, retro) {
         (false, _) if unanswered(report) => INCONCLUSIVE,
+        (false, _) if !unrun(report, block_on).is_empty() => UNPROVEN,
         (false, _) => "approve",
         (true, false) => "request_changes",
         (true, true) => "follow_up",
@@ -3205,6 +3283,16 @@ pub fn settled(report: &mut Value, block_on: &[Severity]) {
         .collect();
     report["pending"] = json!(pending);
     report["verdict"] = json!(verdict(report, block_on, retro));
+    let left: Vec<Value> = unrun(report, block_on)
+        .iter()
+        .map(|one| one["id"].clone())
+        .collect();
+    match (left.is_empty(), report.as_object_mut()) {
+        (true, Some(report)) => {
+            report.remove("unrun");
+        }
+        _ => report["unrun"] = json!(left),
+    }
     report["metrics"] = crate::attack_metrics::of_report(report);
 }
 
@@ -3770,20 +3858,6 @@ fn on_stack(targets: Option<&[String]>, one: &Value) -> bool {
     targets.is_some_and(|targets| {
         !said.is_empty() && targets.iter().any(|target| origin(target) == said)
     })
-}
-
-/// The sandbox an attack's exploits run in: with a stack, docker unless one
-/// was named, since only docker joins the stack's network.
-fn sandbox_for(
-    said: Option<crate::config::SandboxChoice>,
-    stack: bool,
-) -> crate::config::SandboxChoice {
-    use crate::config::SandboxChoice;
-    match said {
-        None | Some(SandboxChoice::Auto) if stack => SandboxChoice::Docker,
-        Some(choice) => choice,
-        None => SandboxChoice::Auto,
-    }
 }
 
 /// The most scanner findings an attack is given.
@@ -5690,8 +5764,7 @@ fn proved(
         .filter(|test| !test.trim().is_empty())
         .ok_or("proving needs stages.attack.test, the command that runs one exploit")?;
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let choice = sandbox_for(attack.sandbox, given.stack.is_some());
-    let found = sandbox::found(choice, attack.image.as_deref(), &path)
+    let found = sandbox::chosen(given.root, attack, given.stack.is_some(), &path)
         .map_err(|why| format!("proving needs a sandbox: {why}"))?;
     // An exploit confirmed against the stack is proven against it too.
     let mut stacked = found.clone();
@@ -5813,7 +5886,7 @@ fn proved(
         one["proof"] = json!({
             "base": { "commit": base, "result": at_base, "reason": why_base },
             "head": { "commit": given.head, "result": at_head, "reason": why_head },
-            "ran_at": stamp, "by": found.kind.word(), "stack": on_stack,
+            "ran_at": stamp, "by": found.word(), "stack": on_stack,
         });
         proof_again(&earlier, &mut one["proof"], given.head);
         shut.push(Shut {
@@ -5859,7 +5932,7 @@ fn proved(
         };
         let ran = BypassRuns {
             shut: &shut,
-            by: found.kind.word(),
+            by: found.word(),
             at_head: &at_head,
         };
         let turn_at = std::time::Instant::now();
@@ -6383,6 +6456,10 @@ pub fn summary(done: &Done) -> Value {
         "counts": report["counts"],
         "attackers": report["attackers"],
     });
+    // What holds the approval: each run, or read and refuted.
+    if report["unrun"].is_array() {
+        answer["unrun"] = report["unrun"].clone();
+    }
     // Several exploits stopped on one error of their environment: the
     // command to fix before any of them shows anything.
     if report["env_warning"].is_object() {

@@ -4,7 +4,8 @@
 //! the addresses each name resolved to then. A terminal command with a
 //! confirmation writes it (`devflow config set`, `devflow stage confirm`,
 //! `devflow setup --attack`), or the person's own answer to the question the
-//! MCP server asked them through the client (`elicitation/create`). Each yes
+//! MCP server asked them through the client (`elicitation/create`), or an
+//! agent's `--yes`, when the person asked for it ([`crate::yes`]). Each yes
 //! is kept with how it came, when, and what it was asked for. A tool's
 //! arguments never write it.
 
@@ -14,10 +15,16 @@ use std::path::{Path, PathBuf};
 
 use devflow_engine::covers::Decided;
 use devflow_engine::security::{Pins, MOST_PINNED};
+use devflow_engine::server::Server;
 use devflow_engine::Ask;
 use serde::{Deserialize, Serialize};
 
 const FILE: &str = "consent.json";
+/// Whose turn it is to write it: locked, never read.
+const TURN: &str = "consent.lock";
+/// How long a write waits for its turn.
+const WAITED: std::time::Duration =
+    std::time::Duration::from_millis(if cfg!(test) { 1500 } else { 10_000 });
 /// The newest confirmed commands kept: an old one that comes back is asked again.
 const MOST_COMMANDS: usize = 256;
 /// The newest yeses kept with how they came.
@@ -31,10 +38,16 @@ pub enum How {
     Terminal,
     /// To the question the MCP server asked through the client.
     Elicitation,
+    /// By an agent, with `--yes`, at the person's request.
+    Agent,
+    /// In a way a newer devflow keeps: the rest of the file still reads.
+    #[serde(other)]
+    Unknown,
 }
 
 /// One yes: what it allowed in which project, how, when, and what for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "Written", into = "Written")]
 pub struct Given {
     pub project: String,
     pub what: String,
@@ -42,8 +55,52 @@ pub struct Given {
     /// As a run's stamp, UTC.
     pub at: String,
     /// What it was asked for: `attack`, `config set`, `setup`.
-    #[serde(rename = "for")]
     pub asked_for: String,
+}
+
+/// [`Given`] as the file holds it. An agent's yes is written `terminal` with
+/// `by: agent`: a devflow before 0.16 reads a `how` it does not know as a
+/// file it cannot read, and its next write would lose every other yes.
+#[derive(Serialize, Deserialize)]
+struct Written {
+    project: String,
+    what: String,
+    how: How,
+    at: String,
+    #[serde(rename = "for")]
+    asked_for: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    by: Option<String>,
+}
+
+/// Who `by` names: an agent, with `--yes`.
+const BY_AGENT: &str = "agent";
+
+impl From<Written> for Given {
+    fn from(kept: Written) -> Given {
+        let agent = kept.by.as_deref() == Some(BY_AGENT);
+        Given {
+            project: kept.project,
+            what: kept.what,
+            how: if agent { How::Agent } else { kept.how },
+            at: kept.at,
+            asked_for: kept.asked_for,
+        }
+    }
+}
+
+impl From<Given> for Written {
+    fn from(given: Given) -> Written {
+        let agent = given.how == How::Agent;
+        Written {
+            project: given.project,
+            what: given.what,
+            how: if agent { How::Terminal } else { given.how },
+            at: given.at,
+            asked_for: given.asked_for,
+            by: agent.then(|| BY_AGENT.to_owned()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +148,10 @@ struct Kept {
     /// person lets the item be done without.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     waived: BTreeMap<String, BTreeMap<String, BTreeMap<String, Waiver>>>,
+    /// By project: the docker on another machine the person chose for its
+    /// attack's exploits, and where it led then.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    servers: BTreeMap<String, Server>,
     /// By project, then by work item: the round of its attacks the person
     /// decided to go on from.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -153,6 +214,38 @@ impl Consent {
             .unwrap_or_default()
     }
 
+    /// What is kept, and the one writer's turn until it is dropped: two setups
+    /// at once would each read the file, and the last to write would lose the
+    /// other's yes.
+    fn alone(&self) -> Result<(std::fs::File, Kept), String> {
+        let folder = self.file.parent().unwrap_or(Path::new("."));
+        let at = folder.join(TURN);
+        let said = |err: std::io::Error| format!("{}: {err}", at.display());
+        std::fs::create_dir_all(folder).map_err(said)?;
+        let turn = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&at)
+            .map_err(said)?;
+        let until = std::time::Instant::now() + WAITED;
+        loop {
+            match turn.try_lock() {
+                Ok(()) => return Ok((turn, self.kept())),
+                Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < until => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    return Err(format!(
+                        "{}: another devflow is writing it, and did not finish: run this again",
+                        self.file.display()
+                    ));
+                }
+                Err(std::fs::TryLockError::Error(err)) => return Err(said(err)),
+            }
+        }
+    }
+
     fn keep(&self, kept: &Kept) -> Result<(), String> {
         let folder = self.file.parent().unwrap_or(Path::new("."));
         std::fs::create_dir_all(folder).map_err(|err| format!("{}: {err}", folder.display()))?;
@@ -168,7 +261,7 @@ impl Consent {
 
     /// Keeps the person's no to `offer`: it is not made again.
     pub fn decline(&self, offer: &str) -> Result<(), String> {
-        let mut kept = self.kept();
+        let (_alone, mut kept) = self.alone()?;
         if kept.declined.insert(offer.to_owned()) {
             self.keep(&kept)
         } else {
@@ -240,7 +333,7 @@ impl Consent {
         if self.switches.is_some() {
             return Ok(());
         }
-        let mut kept = self.kept();
+        let (_alone, mut kept) = self.alone()?;
         kept.switched(&key_of(root), ask, yes);
         self.keep(&kept)
     }
@@ -257,7 +350,7 @@ impl Consent {
     /// and the SHA-256 of the stack as compose resolved it then; `None`
     /// forgets it.
     pub fn confirm_stack(&self, root: &Path, stack: Option<(&str, &str)>) -> Result<(), String> {
-        let mut kept = self.kept();
+        let (_alone, mut kept) = self.alone()?;
         let key = key_of(root);
         match stack {
             Some((file, digest)) => {
@@ -268,6 +361,39 @@ impl Consent {
                 kept.stacks.remove(&key);
             }
         }
+        self.keep(&kept)
+    }
+
+    /// The server the person chose for the project's attack; `None` when its
+    /// exploits run on this machine.
+    pub fn server(&self, root: &Path) -> Option<Server> {
+        Consent::own_or_main(&mut self.kept().servers, root)
+    }
+
+    /// Keeps `server` as the one the person chose for the project's attack,
+    /// or with `None` this machine: a linked worktree's choice is its
+    /// repository's, which both read.
+    pub fn choose_server(
+        &self,
+        root: &Path,
+        server: Option<&Server>,
+        how: How,
+        at: std::time::SystemTime,
+    ) -> Result<(), String> {
+        let (_alone, mut kept) = self.alone()?;
+        let keys = Consent::keys_of(root);
+        for key in &keys {
+            kept.servers.remove(key);
+        }
+        let key = keys.last().cloned().unwrap_or_else(|| key_of(root));
+        let what = match server {
+            Some(server) => format!("the attack's exploits run on {}", server.name),
+            None => "the attack's exploits run on this machine".to_owned(),
+        };
+        if let Some(server) = server {
+            kept.servers.insert(key.clone(), server.clone());
+        }
+        kept.recorded(&key, &what, how, "attack", at);
         self.keep(&kept)
     }
 
@@ -297,7 +423,7 @@ impl Consent {
         targets: &[String],
         pins: &Pins,
     ) -> Result<(), String> {
-        let mut kept = self.kept();
+        let (_alone, mut kept) = self.alone()?;
         kept.targets_confirmed(&key_of(root), targets, pins);
         self.keep(&kept)
     }
@@ -316,7 +442,7 @@ impl Consent {
     /// the settings `digest` names: the newest [`MOST_COMMANDS`] items of a
     /// project are kept.
     pub fn confirm_loosening(&self, root: &Path, item: &str, digest: &str) -> Result<(), String> {
-        let mut kept = self.kept();
+        let (_alone, mut kept) = self.alone()?;
         let items = kept.loosened.entry(key_of(root)).or_default();
         items.insert(item.to_owned(), digest.to_owned());
         while items.len() > MOST_COMMANDS {
@@ -340,7 +466,7 @@ impl Consent {
         how: How,
         at: std::time::SystemTime,
     ) -> Result<(), String> {
-        let mut kept = self.kept();
+        let (_alone, mut kept) = self.alone()?;
         let key = key_of(root);
         let items = kept.rounds.entry(key.clone()).or_default();
         items.insert(item.to_owned(), decided);
@@ -371,7 +497,7 @@ impl Consent {
         item: &str,
         waivers: &[(String, Waiver)],
     ) -> Result<(), String> {
-        let mut kept = self.kept();
+        let (_alone, mut kept) = self.alone()?;
         let items = kept.waived.entry(key_of(root)).or_default();
         let cells = items.entry(item.to_owned()).or_default();
         cells.extend(waivers.iter().cloned());
@@ -391,7 +517,7 @@ impl Consent {
         asked_for: &str,
         at: std::time::SystemTime,
     ) -> Result<(), String> {
-        let mut kept = self.kept();
+        let (_alone, mut kept) = self.alone()?;
         kept.recorded(&key_of(root), what, how, asked_for, at);
         self.keep(&kept)
     }
@@ -425,7 +551,7 @@ impl Consent {
     /// switched on, the targets they allowed with the addresses shown, each
     /// yes with how it came, and the parts of the question answered.
     pub fn keep_answer(&self, root: &Path, answer: &Answered) -> Result<(), String> {
-        let mut kept = self.kept();
+        let (_alone, mut kept) = self.alone()?;
         let key = key_of(root);
         if answer.switched_on && self.switches.is_none() {
             kept.switched(&key, Ask::Enable, true);
@@ -446,7 +572,7 @@ impl Consent {
     }
 
     pub fn confirm(&self, print: &str) -> Result<(), String> {
-        let mut kept = self.kept();
+        let (_alone, mut kept) = self.alone()?;
         if !kept.commands.iter().any(|one| one == print) {
             kept.commands.push(print.to_owned());
         }

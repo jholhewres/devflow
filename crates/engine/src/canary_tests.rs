@@ -506,6 +506,8 @@ fn stand_in_saying(at: &Path, failed: &str) -> Sandbox {
         prlimit: None,
         network: None,
         env: Vec::new(),
+        server: None,
+        note: None,
     }
 }
 

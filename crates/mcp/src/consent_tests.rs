@@ -286,3 +286,82 @@ fn a_worktree_takes_its_main_checkouts_decisions_unless_it_has_its_own() {
     consent.remember(&main, Ask::Enable, false).unwrap();
     assert_eq!(consent.made_where(&worktree, Ask::Enable), Some(Made::Here));
 }
+
+/// Abuse case: a way of saying yes this version does not know, kept by a
+/// newer one, takes nothing else of the file with it.
+#[test]
+fn an_agents_yes_is_kept_and_an_unknown_way_leaves_the_rest_readable() {
+    let (folder, one) = (
+        tempfile::tempdir().expect("folder"),
+        tempfile::tempdir().expect("one"),
+    );
+    let key = key_of(one.path());
+    let given = |how: &str| {
+        serde_json::json!({ "project": key, "what": "enabled", "how": how,
+            "at": "20261118T110640Z", "for": "setup" })
+    };
+    let hows = ["terminal", "elicitation", "agent", "telepathy"];
+    let file = serde_json::json!({ "enabled": [key], "given": hows.map(given) });
+    std::fs::write(folder.path().join(FILE), file.to_string()).expect("file");
+    let consent = Consent::at(folder.path());
+    assert!(consent.made(one.path(), Ask::Enable), "the rest reads");
+    let read: Vec<How> = consent
+        .given(one.path())
+        .iter()
+        .map(|one| one.how)
+        .collect();
+    assert_eq!(
+        read,
+        [How::Terminal, How::Elicitation, How::Agent, How::Unknown]
+    );
+    assert_eq!(serde_json::json!(How::Agent), "agent");
+}
+
+/// Many setups at once, each in a project of its own: every yes is kept.
+#[test]
+fn yeses_given_at_the_same_time_are_all_kept() {
+    let folder = tempfile::tempdir().expect("folder");
+    let roots: Vec<_> = (0..12)
+        .map(|_| tempfile::tempdir().expect("root"))
+        .collect();
+    std::thread::scope(|scope| {
+        for root in &roots {
+            let consent = Consent::at(folder.path());
+            scope.spawn(move || {
+                consent
+                    .remember(root.path(), Ask::Enable, true)
+                    .expect("kept");
+                let at = std::time::SystemTime::now();
+                consent
+                    .record(root.path(), "enabled", How::Terminal, "setup", at)
+                    .expect("recorded");
+            });
+        }
+    });
+    let consent = Consent::at(folder.path());
+    for root in &roots {
+        assert!(consent.made(root.path(), Ask::Enable));
+        assert_eq!(consent.given(root.path()).len(), 1);
+    }
+}
+
+/// A writer that never finishes is waited for only so long, and nothing of
+/// the file is lost.
+#[test]
+fn a_wait_for_the_consent_file_has_an_end() {
+    let (folder, root) = (
+        tempfile::tempdir().expect("folder"),
+        tempfile::tempdir().expect("root"),
+    );
+    let consent = Consent::at(folder.path());
+    consent
+        .remember(root.path(), Ask::Enable, true)
+        .expect("kept");
+    let (turn, _) = consent.alone().expect("a turn");
+    let why = consent
+        .remember(root.path(), Ask::Enable, false)
+        .expect_err("held");
+    assert!(why.contains("run this again"), "{why}");
+    drop(turn);
+    assert!(consent.made(root.path(), Ask::Enable));
+}

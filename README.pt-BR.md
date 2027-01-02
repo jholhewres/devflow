@@ -180,8 +180,8 @@ devflow ligado.
 `devflow-attack.junit.xml` na pasta atual. Saem com 1 se há um exploit
 confirmado em `block_on`, ou um dessa gravidade cujo ambiente ou build
 falhou, e com 2 se o próprio ataque não conseguiu rodar. Sem um sandbox ou
-comando de teste que funcione, esses comandos não rodam os exploits: isso é
-um aviso, não uma falha.
+comando de teste que funcione, esses comandos não rodam os exploits: cada um é
+um aviso, e se houver um em `block_on` eles saem com 2.
 [Exemplos para GitHub Actions e Jenkins](docs/security.md#in-ci).
 
 ### O que ele nunca faz, e os limites

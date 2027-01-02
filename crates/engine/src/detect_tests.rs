@@ -800,6 +800,80 @@ fn a_project_that_tests_with_bun_has_an_exploit_command() {
     );
 }
 
+/// No script says `bun test`, and the files do: a script of the project's own
+/// runs its tests, or nothing does. Without Bun's lockfile, or with another
+/// runner installed, they prove nothing.
+#[test]
+fn a_project_whose_files_test_with_bun_has_an_exploit_command() {
+    let bun = Some((BUN_EXPLOIT.to_owned(), "oven/bun:1".to_owned()));
+    let own = "{ \"workspaces\": [\"packages/*\"], \"scripts\": { \"test:all\": \"bun scripts/test.ts\" } }";
+    let none = "{ \"workspaces\": [\"packages/*\"] }";
+    let plain = ("packages/api/package.json", "{ \"name\": \"api\" }");
+    let test = (
+        "packages/api/src/verify.test.ts",
+        "import { test } from \"bun:test\";\n",
+    );
+    let quoted = (
+        "packages/api/src/verify.test.ts",
+        "import { test } from 'bun:test';\n",
+    );
+    for (root, one) in [(own, test), (none, test), (own, quoted)] {
+        let files = [("package.json", root), ("bun.lock", ""), plain, one];
+        assert_eq!(bun_found(&files), bun, "{root} {one:?}");
+        assert_eq!(
+            bun_found(&[("package.json", root), plain, one]),
+            None,
+            "no lockfile"
+        );
+    }
+    let set_up = (
+        "bunfig.toml",
+        "[install]\nexact = true\n\n[test]\npreload = [\"./before.ts\"]\n",
+    );
+    assert_eq!(
+        bun_found(&[("package.json", none), ("bun.lock", ""), plain, set_up]),
+        bun
+    );
+    let others = ("bunfig.toml", "[install]\nexact = true\n");
+    let node = (
+        "packages/api/src/verify.test.ts",
+        "import test from \"node:test\";\n",
+    );
+    assert_eq!(
+        bun_found(&[
+            ("package.json", none),
+            ("bun.lock", ""),
+            plain,
+            others,
+            node
+        ]),
+        None
+    );
+    let vitest = (
+        "packages/web/package.json",
+        "{ \"devDependencies\": { \"vitest\": \"3\" } }",
+    );
+    assert_eq!(
+        bun_found(&[
+            ("package.json", none),
+            ("bun.lock", ""),
+            plain,
+            test,
+            vitest
+        ]),
+        None
+    );
+    // A dependency's own tests are not the project's.
+    let theirs = (
+        "node_modules/dep/a.test.ts",
+        "import { test } from \"bun:test\";\n",
+    );
+    assert_eq!(
+        bun_found(&[("package.json", none), ("bun.lock", ""), plain, theirs]),
+        None
+    );
+}
+
 /// The image is of the version the project pins, and never what a tag
 /// could not be.
 #[test]

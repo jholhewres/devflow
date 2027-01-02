@@ -94,6 +94,8 @@ pub mod sandbox;
 #[doc(hidden)]
 pub mod scale;
 pub mod security;
+#[doc(hidden)]
+pub mod server;
 pub mod setup;
 #[doc(hidden)]
 pub mod severity;

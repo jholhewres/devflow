@@ -31,8 +31,10 @@ a terminal,]] never yours.
 - **Activation is [[a yes.**::the person's yes.**]] Writing the file leaves [[devflow]] off; [[the yes::once
   it is written, {{tool:setup}} asks the person one question through the
   client, and their yes to it switches devflow on. Where the client cannot
-  ask, they run `devflow setup` in a terminal. Nothing you pass a tool is
-  their yes. Moving Decisions from `shadow` to `enforce` waits for their
+  ask, they run `devflow setup` in a terminal, or you run it with `--yes`
+  when they asked you to in this conversation, never on your own: it is kept
+  as an agent's, and what it prints is theirs to see. Nothing you pass a tool
+  is their yes. Moving Decisions from `shadow` to `enforce` waits for their
   command in a terminal (`devflow config set decisions.mode enforce`).]]
 
 ## Steps
@@ -226,6 +228,11 @@ terminal (`devflow config set security.targets
 '["http://localhost:8080"]'` shows each target and asks) or ticks them in
 the question the attack asks through the client. `devflow setup --attack`,
 in a terminal, asks everything the attack needs at once.
+
+The attack's exploits run in docker on this machine: `sandbox: auto` takes
+it, and bwrap only where docker has no image for them. Neither ask nor offer
+another place. When the person asks for one, `devflow-attack` says how
+("Another machine"): it is kept on their machine, never in devflow.yaml.
 
 Two optional fields keep a check off what it shares. `requires` is a probe run
 first, such as `pg_isready -q`: when it fails the check is not run rather than

@@ -239,15 +239,17 @@ checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 
 [[package]]
 name = "devflow-engine"
-version = "0.15.2"
+version = "0.16.0"
 dependencies = [
  "dunce",
+ "flate2",
  "idna",
  "libc",
  "quick-xml",
  "serde",
  "serde_json",
  "sha2",
+ "tar",
  "tempfile",
  "windows-sys 0.61.2",
  "yaml-rust2",
@@ -255,7 +257,7 @@ dependencies = [
 
 [[package]]
 name = "devflow-mcp"
-version = "0.15.2"
+version = "0.16.0"
 dependencies = [
  "clap",
  "devflow-engine",

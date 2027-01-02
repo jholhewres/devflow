@@ -219,7 +219,9 @@ fn a_chain_is_confirmed_only_by_its_own_exploits_run_never_by_its_steps() {
     .expect("steps");
     assert_eq!(steps["hypotheses"][2]["status"], "tried", "{steps:#}");
     assert_eq!(steps["counts"]["confirmed"], 2);
-    assert_eq!(steps["verdict"], "approve");
+    // It holds nothing either way, but nobody ran it: no approval yet.
+    assert_eq!(steps["verdict"], "unproven");
+    assert_eq!(steps["unrun"], json!(["h3", "h4"]));
     // Its own exploit red, its steps refuted since: the chain is confirmed
     // and holds the item at its own severity.
     let own = attack::verified(

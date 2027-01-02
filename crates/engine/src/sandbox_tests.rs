@@ -52,6 +52,8 @@ fn go_is_asked_its_version_as_each_sandbox_runs_it() {
         prlimit: None,
         network: None,
         env: Vec::new(),
+        server: None,
+        note: None,
     };
     assert_eq!(words(&go_version(&bwrap).0), ["go", "version"]);
     let docker = Sandbox {
@@ -127,8 +129,11 @@ fn the_sandbox_has_no_network_a_read_only_root_and_limits() {
         prlimit: Some("/usr/bin/prlimit".into()),
         network: None,
         env: Vec::new(),
+        server: None,
+        note: None,
     };
     let seen = Seen {
+        over: Vec::new(),
         deps: vec![Mount {
             from: PathBuf::from("/home/u/shop/node_modules"),
             to: PathBuf::from("/home/u/.cache/t1/node_modules"),
@@ -185,6 +190,8 @@ fn the_sandbox_has_no_network_a_read_only_root_and_limits() {
         prlimit: None,
         network: None,
         env: Vec::new(),
+        server: None,
+        note: None,
     };
     let seen = Seen {
         deps: vec![Mount {
@@ -397,6 +404,8 @@ fn a_stacks_exploit_joins_its_network_and_is_told_its_targets() {
             "DEVFLOW_SECURITY_TARGETS".to_owned(),
             "http://web:8080".to_owned(),
         )],
+        server: None,
+        note: None,
     };
     let seen = Seen::default();
     let argv = argv(
@@ -513,6 +522,8 @@ fn a_rust_run_starts_from_its_attacks_warm_build_read_only() {
         prlimit: None,
         network: None,
         env: Vec::new(),
+        server: None,
+        note: None,
     };
     let argv = argv(
         &docker,
@@ -914,6 +925,8 @@ fn an_image_docker_cannot_start_is_a_run_that_could_not_start() {
             prlimit: None,
             network: None,
             env: Vec::new(),
+            server: None,
+            note: None,
         };
         run_saying(
             &docker,
@@ -959,6 +972,8 @@ fn dockers_own_line_is_read_from_its_stderr_alone_and_holds_no_control_character
             prlimit: None,
             network: None,
             env: Vec::new(),
+            server: None,
+            note: None,
         };
         run_saying(
             &docker,

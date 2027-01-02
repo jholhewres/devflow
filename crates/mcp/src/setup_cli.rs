@@ -4,7 +4,8 @@
 //! there, readying the attack with the same yes, and offers Decisions. Every
 //! step asks first, on a terminal. `devflow setup --attack` asks only what
 //! the attack needs, again: the question an MCP client that can ask shows
-//! the person, for a client that cannot.
+//! the person, for a client that cannot. With `--yes` an agent the person
+//! asked accepts it all but what is theirs alone, which is listed.
 
 use std::ffi::OsStr;
 use std::path::Path;
@@ -16,13 +17,13 @@ use devflow_engine::preset::Preset;
 use devflow_engine::{proposal, setup};
 use serde_json::{Map, Value};
 
-use crate::cli::confirmed;
 use crate::consent::Consent;
 use crate::credentials;
 use crate::flow::setup::SWITCH_ON;
 use crate::project::Project;
 use crate::ready::{Applied, Wanted};
 use crate::register::{self, Machine};
+use crate::yes::{self, Yes};
 
 #[derive(clap::Args)]
 pub struct Wizard {
@@ -54,6 +55,18 @@ pub struct Wizard {
     /// --test is.
     #[arg(long, requires = "attack")]
     image: Option<String>,
+    /// With --attack: where this project's exploits run instead of docker on
+    /// this machine: `ssh://<alias>` or a docker context's name, as the
+    /// person names it; `local` comes back here. Shown with what goes there
+    /// before the yes, and kept on this machine, never in devflow.yaml.
+    #[arg(long, requires = "attack", conflicts_with_all = ["test", "image"])]
+    server: Option<String>,
+    /// For an agent, when the person asked for the setup: says yes for them
+    /// to each step, shown as it is applied and kept as an agent's. What is
+    /// the person's alone is left out and listed: a target off loopback, a
+    /// command or image in place of the one set, the key of Decisions.
+    #[arg(long)]
+    yes: bool,
 }
 
 fn failed(why: &str) -> ExitCode {
@@ -70,8 +83,16 @@ pub fn run(root: &Path, how: &Wizard) -> ExitCode {
     };
     let consent = Consent::of_user();
     let path = std::env::var_os("PATH").unwrap_or_default();
+    let yes = Yes::of(how.yes);
+    let confirm: Confirm = &|question: &str| yes::ask(yes, question);
+    if let Some(name) = &how.server {
+        return match crate::server_cli::choose(root, name, &consent, &path, yes, confirm) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(why) => failed(&why),
+        };
+    }
     if how.attack {
-        return match attack(root, how, &consent, &path, &confirmed) {
+        return match attack(root, how, &consent, &path, confirm) {
             Ok(()) => ExitCode::SUCCESS,
             Err(why) => failed(&why),
         };
@@ -81,26 +102,40 @@ pub fn run(root: &Path, how: &Wizard) -> ExitCode {
         ("project", !how.no_project),
         ("jev", !how.no_jev),
     ];
+    let mut left = Vec::new();
     for (step, wanted) in steps {
         if !wanted {
             continue;
         }
         let done = match step {
-            "tools" => tools(),
-            "project" => project(root, preset, &consent, &path, &confirmed),
-            _ => decisions(),
+            "tools" => tools(confirm).map(|()| Vec::new()),
+            "project" => project(root, preset, &consent, &path, yes, confirm),
+            _ => decisions(yes, confirm),
         };
-        if let Err(why) = done {
-            return failed(&why);
+        match done {
+            Ok(more) => left.extend(more),
+            Err(why) => return failed(&why),
         }
         println!();
     }
+    left_said(&left);
     println!("Done. `devflow doctor` checks it all again.");
     ExitCode::SUCCESS
 }
 
 /// The person's answer to one question, on a terminal.
-type Confirm<'a> = &'a dyn Fn(&str) -> Result<bool, String>;
+pub(crate) type Confirm<'a> = &'a dyn Fn(&str) -> Result<bool, String>;
+
+/// What `--yes` did not accept, each with who decides it and how.
+fn left_said(left: &[String]) {
+    if left.is_empty() {
+        return;
+    }
+    println!("Not accepted with --yes:");
+    for one in left {
+        println!("  - {one}");
+    }
+}
 
 /// `devflow setup --attack`: the attack's question, shown with what was
 /// detected (or given as a flag), applied after one yes; the targets listed
@@ -132,9 +167,19 @@ fn attack(
     if let (Some(image), None) = (&how.image, &image_set) {
         wanted.image = Some(image.clone());
     }
-    let asking = wanted.needed() || wanted.optional();
+    let yes = Yes::of(how.yes);
     // Over what is set, a flag replaces it only on the person's yes.
-    let replacing = replaced(how, (test_set, image_set));
+    let mut replacing = replaced(how, (test_set, image_set));
+    let mut left = Vec::new();
+    if yes == Yes::Agent {
+        (wanted, left) = wanted.for_agent();
+        // What a proof shows would be another command's word.
+        left.extend(replacing.drain(..).map(|(field, old, new)| {
+            let command = setting_said(field, &new);
+            yes::persons_own(&format!("{field} in place of `{old}`"), &command)
+        }));
+    }
+    let asking = wanted.needed() || wanted.optional();
     for (field, old, new) in &replacing {
         match *field {
             TEST => {
@@ -146,6 +191,9 @@ fn attack(
             }
             _ => wanted.image = Some(new.clone()),
         }
+    }
+    if !asking && !left.is_empty() {
+        return Err(format!("--yes accepts nothing here. {}", left.join(". ")));
     }
     if !asking && replacing.is_empty() {
         println!("The attack has what it needs here: nothing to ask.");
@@ -164,10 +212,7 @@ fn attack(
             }
             let lines: Vec<String> = replacing
                 .iter()
-                .map(|(field, _, new)| {
-                    let new = devflow_engine::sandbox::quoted(new);
-                    format!("`devflow config set {field} {new}`")
-                })
+                .map(|(field, _, new)| format!("`{}`", setting_said(field, new)))
                 .collect();
             format!(
                 "{why}. A flag replaces what devflow.yaml sets only on a yes: {}",
@@ -175,11 +220,18 @@ fn attack(
             )
         })
     };
-    match asked(&project, consent, &wanted, &ask, &confirm)? {
+    match asked(&project, consent, &wanted, &ask, yes, &confirm)? {
         Some(applied) => said(&project, &applied),
         None => println!("Nothing was written, and nothing was switched on."),
     }
+    left_said(&left);
     Ok(())
+}
+
+/// The command that sets `field` to `value`, as a shell reads it.
+fn setting_said(field: &str, value: &str) -> String {
+    let value = devflow_engine::sandbox::quoted(value);
+    format!("devflow config set {field} {value}")
 }
 
 /// The exploit test command's field, and the docker image's.
@@ -230,6 +282,7 @@ fn asked(
     consent: &Consent,
     wanted: &Wanted,
     ask: &str,
+    yes: Yes,
     confirm: Confirm,
 ) -> Result<Option<Applied>, String> {
     let (message, schema) = wanted.question(project);
@@ -239,8 +292,21 @@ fn asked(
     if let Some(fields) = shown["properties"].as_object_mut() {
         fields.remove("targets");
     }
-    let shown = crate::ready::shown(&message, &shown, &answer);
-    println!("{}\n", shown.trim_end());
+    match yes {
+        Yes::Person => {
+            let shown = crate::ready::shown(&message, &shown, &answer);
+            println!("{}\n", shown.trim_end());
+        }
+        Yes::Agent => {
+            println!("Accepted with --yes, at the person's request:");
+            for one in wanted.doing(project) {
+                println!("  - {one}");
+            }
+            if let Some(runs) = wanted.runs_in() {
+                println!("  - {runs}");
+            }
+        }
+    }
     if !confirm(ask)? {
         return Ok(None);
     }
@@ -249,19 +315,23 @@ fn asked(
             .as_str()
             .unwrap_or_default();
         println!("\n{about}");
-        let yes = confirm("Allow these targets, on this machine?")?;
-        answer.insert("targets".to_owned(), Value::Bool(yes));
+        let allowed = confirm("Allow these targets, on this machine?")?;
+        answer.insert("targets".to_owned(), Value::Bool(allowed));
     }
-    crate::ready::apply(
+    let applied = crate::ready::apply(
         project,
         consent,
         wanted,
         &answer,
-        crate::consent::How::Terminal,
+        yes.how(),
         std::time::SystemTime::now(),
     )
-    .map(Some)
-    .map_err(|not| not.to_string())
+    .map_err(|not| not.to_string())?;
+    // A file written whole was not seen before the yes: the agent shows it.
+    if let (Yes::Agent, true, State::Valid(text, _)) = (yes, wanted.setup, project.read()) {
+        println!("\n{}\n", text.trim_end());
+    }
+    Ok(Some(applied))
 }
 
 /// What an applied answer did, said to the person.
@@ -281,7 +351,7 @@ fn said(project: &Project, applied: &Applied) {
     }
 }
 
-fn tools() -> Result<(), String> {
+fn tools(confirm: Confirm) -> Result<(), String> {
     let machine = Machine::here();
     let bin = register::named(std::env::current_exe());
     let found: Vec<register::Tool> = register::ALL
@@ -299,7 +369,7 @@ fn tools() -> Result<(), String> {
             println!("{}: devflow is already registered", tool.id());
             continue;
         }
-        if !confirmed(&format!("Register devflow with {}?", tool.id()))? {
+        if !confirm(&format!("Register devflow with {}?", tool.id()))? {
             continue;
         }
         for step in register::register(tool, &bin, &machine) {
@@ -342,13 +412,15 @@ fn project_files(root: &Path, confirm: Confirm) -> Result<(), String> {
     Ok(())
 }
 
+/// The wizard's project step: what `--yes` left for the person.
 fn project(
     root: &Path,
     preset: Preset,
     consent: &Consent,
     path: &OsStr,
+    yes: Yes,
     confirm: Confirm,
-) -> Result<(), String> {
+) -> Result<Vec<String>, String> {
     let project = Project::at(root);
     let layout = project.layout();
     println!("Project: {}", project.root.display());
@@ -385,7 +457,7 @@ fn project(
         }
         if !confirm("\nWrite these files?")? {
             println!("Nothing was written. An agent can set it up with devflow's `setup` tool.");
-            return Ok(());
+            return Ok(Vec::new());
         }
         setup::write(&project.root, &planned)?;
         println!("Written. devflow never commits: these files are yours to commit.");
@@ -393,7 +465,7 @@ fn project(
         println!("{} is there already.", layout.file);
     }
     project_files(&project.root, confirm)?;
-    switch(&project, consent, path, confirm)
+    switch(&project, consent, path, yes, confirm)
 }
 
 /// Each scanner found here, asked about on its own line: a yes is the
@@ -422,11 +494,15 @@ fn switch(
     project: &Project,
     consent: &Consent,
     path: &OsStr,
+    yes: Yes,
     confirm: Confirm,
-) -> Result<(), String> {
+) -> Result<Vec<String>, String> {
     let found = crate::ready::wanted(project, consent, path, false)?;
     let unfound = found.unfound();
-    let wanted = found.for_wizard();
+    let (wanted, left) = match yes {
+        Yes::Person => (found.for_wizard(), Vec::new()),
+        Yes::Agent => found.for_wizard().for_agent(),
+    };
     if !wanted.switch {
         println!("devflow is on here.");
     }
@@ -436,14 +512,14 @@ fn switch(
         } else {
             "Apply it?"
         };
-        match asked(project, consent, &wanted, ask, confirm)? {
+        match asked(project, consent, &wanted, ask, yes, confirm)? {
             Some(applied) => said(project, &applied),
             None if wanted.switch => {
                 println!(
                     "It stays off: `{SWITCH_ON}` asks again, and `devflow config set enabled \
                      true` switches it on too."
                 );
-                return Ok(());
+                return Ok(left);
             }
             None => println!("Nothing was written."),
         }
@@ -451,24 +527,28 @@ fn switch(
     if let Some(unfound) = unfound {
         println!("{unfound}");
     }
-    Ok(())
+    Ok(left)
 }
 
-fn decisions() -> Result<(), String> {
+fn decisions(yes: Yes, confirm: Confirm) -> Result<Vec<String>, String> {
     if credentials::source().is_some() {
         println!("Decisions: a key is set (`devflow jev status`).");
-        return Ok(());
+        return Ok(Vec::new());
+    }
+    if yes == Yes::Agent {
+        let key = yes::persons_own("the key of Decisions", "devflow jev setup");
+        return Ok(vec![key]);
     }
     println!(
         "Decisions (Jev, through OpenRouter) judges a brief, a plan, review findings and the \
          gate on small states — never the diff. It is off until a key is set, and a project uses \
          it only where its devflow.yaml says `decisions: {{ use: true }}`."
     );
-    if !confirmed("Set it up now?")? {
+    if !confirm("Set it up now?")? {
         println!("Later: `devflow jev setup`.");
-        return Ok(());
+        return Ok(Vec::new());
     }
-    crate::jev_cli::set_up(&crate::jev_cli::Setup::default())
+    crate::jev_cli::set_up(&crate::jev_cli::Setup::default()).map(|()| Vec::new())
 }
 
 #[cfg(test)]

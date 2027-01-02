@@ -27,10 +27,12 @@ mod ready;
 mod register;
 mod register_cli;
 mod server;
+mod server_cli;
 mod setup_cli;
 mod status_cli;
 mod tools;
 mod update;
+mod yes;
 
 /// An evidence-gated engineering flow for coding agents: briefing, context,
 /// plan, execution, review and completion, where work is done only when its
@@ -54,7 +56,8 @@ struct Cli {
 struct Headless {
     /// Attack a release range, `A..B`, headless for CI: SARIF and JUnit
     /// are written, and the exit code is 1 when a confirmed exploit is
-    /// in review.block_on, 2 when the attack could not run.
+    /// in review.block_on, 2 when the attack could not run, or left a
+    /// hypothesis in review.block_on not run.
     #[arg(long, value_name = "A..B", group = "headless", conflicts_with_all = ["item", "base", "prove", "report", "flow", "promote", "run"])]
     range: Option<String>,
     /// Attack these files and folders of the repository as they stand at
@@ -232,6 +235,11 @@ enum Configuring {
         /// The value, which may start with `-`: devflow says why it is refused.
         #[arg(allow_hyphen_values = true)]
         value: String,
+        /// For an agent, when the person asked for this change: says yes for
+        /// them, and is kept as an agent's. Never for what loosens a gate, a
+        /// target off loopback, security.stack or Decisions' enforce.
+        #[arg(long)]
+        yes: bool,
     },
     /// Confirm, after your yes on a terminal, that a work item's change may
     /// loosen devflow's own review: what it loosens is shown first.
@@ -310,7 +318,13 @@ enum Personas {
 #[derive(Subcommand)]
 enum Staging {
     /// Let a team layer's command for an own stage run here, at its commit.
-    Confirm { name: String },
+    Confirm {
+        name: String,
+        /// For an agent, when the person asked for it: says yes for them, and
+        /// is kept as an agent's.
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 #[derive(clap::Args)]
@@ -327,8 +341,25 @@ struct Registering {
     bin: Option<PathBuf>,
 }
 
+/// Whether a command was given a `--yes` it does not take.
+fn strays_yes(err: &clap::Error) -> bool {
+    use clap::error::{ContextKind, ContextValue};
+    matches!(
+        err.get(ContextKind::InvalidArg),
+        Some(ContextValue::String(said)) if said == "--yes"
+    )
+}
+
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let cli = Cli::try_parse().unwrap_or_else(|err| {
+        if strays_yes(&err) {
+            eprintln!(
+                "devflow: this command takes no --yes: what it asks, only the person answers, \
+                 on a terminal"
+            );
+        }
+        err.exit()
+    });
     let root = cli.root.unwrap_or_else(|| PathBuf::from("."));
     match cli.command {
         Command::Mcp => {
@@ -410,9 +441,13 @@ fn main() -> ExitCode {
         Command::Hook { event, agent } => hook::run(event, &agent, &root),
         Command::Config { action } => match action {
             Configuring::Get { path } => cli::get(&root, path.as_deref()),
-            Configuring::Set { path, value } => {
-                cli::set(&root, &path, &value, &consent::Consent::of_user())
-            }
+            Configuring::Set { path, value, yes } => cli::set(
+                &root,
+                &path,
+                &value,
+                &consent::Consent::of_user(),
+                yes::Yes::of(yes),
+            ),
             Configuring::Confirm { item } => {
                 guard::confirming(&root, &item, &consent::Consent::of_user())
             }
@@ -426,8 +461,13 @@ fn main() -> ExitCode {
             Judging::Withhold => jev_cli::send(&root, false),
         },
         Command::Stage {
-            action: Staging::Confirm { name },
-        } => cli::confirm_stage(&root, &name, &consent::Consent::of_user()),
+            action: Staging::Confirm { name, yes },
+        } => cli::confirm_stage(
+            &root,
+            &name,
+            &consent::Consent::of_user(),
+            yes::Yes::of(yes),
+        ),
     }
 }
 

@@ -206,8 +206,10 @@ fn a_surface_is_attacked_with_no_devflow_yaml_over_mcp_and_on_a_terminal() {
         "--junit",
         junit.to_str().unwrap(),
     ]);
-    assert!(
-        ran.status.success(),
+    // Its high hypothesis was not run: written, and no approval.
+    assert_eq!(
+        ran.status.code(),
+        Some(2),
         "{}{}",
         String::from_utf8_lossy(&ran.stdout),
         String::from_utf8_lossy(&ran.stderr)
@@ -223,8 +225,9 @@ fn a_surface_is_attacked_with_no_devflow_yaml_over_mcp_and_on_a_terminal() {
         "--junit",
         junit.to_str().unwrap(),
     ]);
-    assert!(
-        ran.status.success(),
+    assert_eq!(
+        ran.status.code(),
+        Some(2),
         "{}",
         String::from_utf8_lossy(&ran.stderr)
     );

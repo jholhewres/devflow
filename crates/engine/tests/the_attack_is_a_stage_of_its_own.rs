@@ -234,7 +234,7 @@ fn the_attack_keeps_each_hypothesis_and_its_exploits_out_of_the_checkout() {
         .expect("reason")
         .starts_with("only a run"));
     assert_eq!(report["hypotheses"][0]["from"], "r0");
-    assert_eq!(report["verdict"], "approve");
+    assert_eq!(report["verdict"], "unproven");
     assert!(report["attackers"][0].get("cost_usd").is_none());
     assert!(
         report["metrics"]["duration_ms"].is_u64(),

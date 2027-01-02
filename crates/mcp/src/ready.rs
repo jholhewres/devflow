@@ -206,11 +206,8 @@ impl Wanted {
         parts
     }
 
-    /// The question, said once: its message and its form. What devflow found
-    /// is said in the message and written on a yes; a field is asked only
-    /// for what has no safe default, so most often there is none, and the
-    /// question is its message, accepted or declined.
-    pub fn question(&self, project: &Project) -> (String, Value) {
+    /// What a yes does here, each thing on its own.
+    pub fn doing(&self, project: &Project) -> Vec<String> {
         let mut doing: Vec<String> = Vec::new();
         if self.setup {
             doing.push(format!(
@@ -239,6 +236,51 @@ impl Wanted {
         if let Some(image) = self.image.as_deref().filter(|image| !image.is_empty()) {
             doing.push(format!("sets the docker image to {image}"));
         }
+        doing
+    }
+
+    /// Where the exploits run, as the question says it.
+    pub fn runs_in(&self) -> Option<String> {
+        match self.sandbox.as_deref()? {
+            "nothing" => Some("No sandbox here: the session runs each exploit.".to_owned()),
+            found => Some(format!("Exploits run in {found}, offline.")),
+        }
+    }
+
+    /// `self` as an agent's `--yes` answers it, and what it leaves, each in a
+    /// line: a target off loopback is the person's, and a field devflow did
+    /// not find stays unanswered, to be asked again.
+    pub fn for_agent(mut self) -> (Wanted, Vec<String>) {
+        let found = &self.found;
+        let (near, off): (Vec<String>, Vec<String>) =
+            (self.targets.drain(..)).partition(|url| crate::yes::loopback(url, found));
+        let mut left: Vec<String> = off
+            .iter()
+            .map(|url| {
+                let shown = crate::cli::shown(url, found);
+                crate::yes::persons_own(&format!("the target {shown}, not loopback"), COMMAND)
+            })
+            .collect();
+        self.targets = near;
+        let set_up = Wanted {
+            setup: false,
+            stage: false,
+            ..self.clone()
+        };
+        left.extend(set_up.unfound());
+        if self.image_asked() {
+            self.image = None;
+        }
+        self.test = self.test.filter(Option::is_some);
+        (self, left)
+    }
+
+    /// The question, said once: its message and its form. What devflow found
+    /// is said in the message and written on a yes; a field is asked only
+    /// for what has no safe default, so most often there is none, and the
+    /// question is its message, accepted or declined.
+    pub fn question(&self, project: &Project) -> (String, Value) {
+        let doing = self.doing(project);
         let name = project.root.file_name().map_or_else(
             || project.root.display().to_string(),
             |name| name.to_string_lossy().into_owned(),
@@ -264,13 +306,7 @@ impl Wanted {
         } else {
             format!("{asking}{written}: accepting {}.", listed(&doing))
         }];
-        match self.sandbox.as_deref() {
-            Some("nothing") => {
-                said.push("No sandbox here: the session runs each exploit.".to_owned())
-            }
-            Some(found) => said.push(format!("Exploits run in {found}, offline.")),
-            None => {}
-        }
+        said.extend(self.runs_in());
         said.push(format!("Nothing is committed; {declined}."));
         let mut fields = Map::new();
         if let Some(None) = &self.test {
@@ -342,7 +378,9 @@ pub fn wanted(
     let exploit = detect::exploit_test_at(root, &detected);
     let docker = devflow_engine::env::found_on(path, OsStr::new("docker")).is_some();
     let suggested = exploit.as_ref().map(|found| found.image.clone());
+    let chosen = consent.server(root).is_some();
     let here = match sandbox::found(SandboxChoice::Auto, suggested.as_deref(), path) {
+        _ if chosen => "the docker of the server you chose",
         Ok(found) => found.kind.word(),
         // docker, short of an image: the one thing then asked.
         Err(_) if docker => "docker",
@@ -372,6 +410,7 @@ pub fn wanted(
         test: (attacks && attack.test.is_none() && open("test")).then_some(exploit),
         sandbox: attacks.then(|| {
             match attack.sandbox {
+                _ if chosen => here,
                 None | Some(SandboxChoice::Auto) => here,
                 Some(SandboxChoice::Bwrap) => "bwrap",
                 Some(SandboxChoice::Docker) => "docker",

@@ -268,14 +268,16 @@ fn its_verdict_is_follow_up_whatever_it_confirmed() {
         "--junit",
         junit.to_str().unwrap(),
     ]);
-    assert!(
-        ran.status.success(),
+    // Its high hypothesis was not run: written, and no approval.
+    assert_eq!(
+        ran.status.code(),
+        Some(2),
         "{}",
         String::from_utf8_lossy(&ran.stderr)
     );
     assert!(sarif.is_file() && junit.is_file());
     let printed: Value = serde_json::from_slice(&ran.stdout).unwrap();
-    assert_eq!(printed["verdict"], "approve", "{printed}");
+    assert_eq!(printed["verdict"], "unproven", "{printed}");
 }
 
 #[test]

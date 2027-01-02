@@ -216,6 +216,11 @@ terminal (`devflow config set security.targets
 the question the attack asks through the client. `devflow setup --attack`,
 in a terminal, asks everything the attack needs at once.
 
+The attack's exploits run in docker on this machine: `sandbox: auto` takes
+it, and bwrap only where docker has no image for them. Neither ask nor offer
+another place. When the person asks for one, `devflow-attack` says how
+("Another machine"): it is kept on their machine, never in devflow.yaml.
+
 Two optional fields keep a check off what it shares. `requires` is a probe run
 first, such as `pg_isready -q`: when it fails the check is not run rather than
 red, since what it needs is down, not the code. `exclusive` names a lock, such

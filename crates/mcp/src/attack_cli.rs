@@ -251,6 +251,18 @@ fn headless(
                 .to_owned(),
         );
     }
+    let unrun = attack::unrun(&report, &block_on);
+    if exit == 0 && !unrun.is_empty() {
+        return could_not(format!(
+            "{} never run, so the attack approves nothing: {}",
+            unrun.len(),
+            unrun
+                .iter()
+                .filter_map(|one| one["id"].as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
     ExitCode::from(exit)
 }
 

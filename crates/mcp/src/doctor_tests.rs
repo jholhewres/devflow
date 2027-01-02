@@ -317,7 +317,7 @@ fn only_a_plugin_named_devflow_without_its_server_hides_devflow() {
 #[cfg_attr(windows, ignore = "the attack does not run on Windows")]
 fn an_attack_with_no_sandbox_here_is_said_to_run_its_exploits_in_the_session() {
     let attack = devflow_engine::config::Attack::default();
-    let said = sandbox(&attack, std::ffi::OsStr::new(""));
+    let said = sandbox(Path::new("."), &attack, std::ffi::OsStr::new(""));
     assert!(!said.ok && said.optional, "{}", said.what);
     assert!(said.what.contains("no sandbox here"), "{}", said.what);
     assert!(
@@ -339,7 +339,7 @@ fn a_php_project_left_on_php_8_is_told_its_image_has_no_mbstring() {
         test: Some("vendor/bin/phpunit \"$DEVFLOW_EXPLOIT\"".to_owned()),
         ..Default::default()
     };
-    let said = sandbox(&attack, bin.path().as_os_str());
+    let said = sandbox(Path::new("."), &attack, bin.path().as_os_str());
     assert!(!said.ok && said.optional, "{}", said.what);
     assert!(
         said.what
@@ -351,7 +351,7 @@ fn a_php_project_left_on_php_8_is_told_its_image_has_no_mbstring() {
         image: Some("composer:2".to_owned()),
         ..attack
     };
-    assert!(sandbox(&fine, bin.path().as_os_str()).ok);
+    assert!(sandbox(Path::new("."), &fine, bin.path().as_os_str()).ok);
 }
 
 #[test]
@@ -916,7 +916,7 @@ fn the_doctor_points_at_the_canary_that_proves_the_attacks_sandbox() {
         test: Some("go test ./...".to_owned()),
         ..Default::default()
     };
-    let found = sandbox(&set, &path);
+    let found = sandbox(Path::new("."), &set, &path);
     assert!(
         found.ok && found.what.contains("`devflow doctor --attack` proves"),
         "{}",
@@ -924,7 +924,7 @@ fn the_doctor_points_at_the_canary_that_proves_the_attacks_sandbox() {
     );
     // With no command there is nothing to prove yet.
     let unset = devflow_engine::config::Attack { test: None, ..set };
-    let found = sandbox(&unset, &path);
+    let found = sandbox(Path::new("."), &unset, &path);
     assert!(
         found.ok && !found.what.contains("doctor --attack"),
         "{}",

@@ -27,7 +27,13 @@ fn without_a_terminal_nothing_is_written() {
     if std::io::stdin().is_terminal() {
         return;
     }
-    let refused = setting(dir.path(), "enabled", &Value::Bool(true), &consent);
+    let refused = setting(
+        dir.path(),
+        "enabled",
+        &Value::Bool(true),
+        &consent,
+        Yes::Person,
+    );
     assert!(refused.is_err());
     assert!(!consent.made(dir.path(), Ask::Enable));
     assert_eq!(

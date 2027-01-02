@@ -1027,9 +1027,19 @@ fn workspaces(files: &Files, package: &serde_json::Value) -> Vec<serde_json::Val
         .collect()
 }
 
+/// Whether a `bunfig.toml` has a `[test]` of its own.
+fn bunfig_tests(files: &Files) -> bool {
+    files.read("bunfig.toml").is_some_and(|text| {
+        text.lines()
+            .map(str::trim)
+            .any(|line| line == "[test]" || line.starts_with("[test.") || line.starts_with("test."))
+    })
+}
+
 /// The Bun exploit test, when the project tests with Bun's own runner: its
-/// scripts say so, or, under a Bun lockfile, those of its packages do and
-/// none installs another runner. Its image is of the version it pins.
+/// scripts say so, or, under a Bun lockfile with no other runner installed,
+/// those of its packages do, its `bunfig.toml` sets that runner up, or its
+/// tests import it: a project may run them from a script of its own. Its image is of the version it pins.
 fn bun_exploit(files: &Files) -> Option<ExploitTest> {
     const FILE: &str = "package.json";
     let package = package_at(files, FILE)?;
@@ -1039,7 +1049,9 @@ fn bun_exploit(files: &Files) -> Option<ExploitTest> {
         files.any_there(&["bun.lock", "bun.lockb"])
             && !has_another_runner(&package)
             && !members.iter().any(has_another_runner)
-            && members.iter().any(scripts_test_with_bun)
+            && (members.iter().any(scripts_test_with_bun)
+                || bunfig_tests(files)
+                || crate::canary::tests_import_bun(files.root))
     };
     if !own && !members() {
         return None;

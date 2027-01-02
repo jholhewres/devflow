@@ -25,8 +25,8 @@ fn a_confirmed_hypothesis_at_block_on_is_followed_up_on_a_range_in_production() 
     tried["hypotheses"][0]["status"] = json!("tried");
     assert_eq!(
         verdict(&tried, &block_on, false),
-        "approve",
-        "only a run confirms"
+        UNPROVEN,
+        "only a run confirms, and only a run or a reading refutes"
     );
 }
 
@@ -680,17 +680,6 @@ fn a_stacks_exploit_is_proven_at_head_and_the_sandbox_is_docker() {
     assert!(
         unproven(&proof("skipped", "green", false)).is_some(),
         "a plain one needs its base"
-    );
-    use crate::config::SandboxChoice;
-    assert_eq!(sandbox_for(None, true), SandboxChoice::Docker);
-    assert_eq!(
-        sandbox_for(Some(SandboxChoice::Auto), true),
-        SandboxChoice::Docker
-    );
-    assert_eq!(sandbox_for(None, false), SandboxChoice::Auto);
-    assert_eq!(
-        sandbox_for(Some(SandboxChoice::Bwrap), true),
-        SandboxChoice::Bwrap
     );
 }
 
@@ -2858,7 +2847,9 @@ fn a_green_run_with_no_control_named_is_not_reproduced() {
     assert_eq!(report["counts"]["refuted"], 4);
     assert_eq!(report["counts"]["not_reproduced"], 2);
     assert_eq!(report["metrics"]["not_reproduced"], 2);
-    assert_eq!(report["verdict"], "approve");
+    // The one no run settled is left to run, by its id.
+    assert_eq!(report["verdict"], UNPROVEN);
+    assert_eq!(report["unrun"], json!(["h5"]));
 
     report["hypotheses"][0]["status"] = json!("tried");
     settled(&mut report, &[Severity::High]);
@@ -4802,6 +4793,8 @@ fn a_run_that_could_not_start_keeps_dockers_line_redacted_and_plain() {
         prlimit: None,
         network: None,
         env: Vec::new(),
+        server: None,
+        note: None,
     };
     let exploits = Exploits {
         given: &given,
@@ -4898,6 +4891,8 @@ fn a_proofs_side_that_could_not_start_keeps_dockers_line_redacted_and_plain() {
         prlimit: None,
         network: None,
         env: Vec::new(),
+        server: None,
+        note: None,
     };
     let redact = |text: &str| text.replace("sk-live-abcdef123456", "[hidden]");
     let (result, why, _) = side(
@@ -5112,5 +5107,97 @@ fn a_bun_run_with_no_test_of_its_own_ran_none() {
         "PASS src/a.test.js\n 0 pass\n 0 fail\n",
     ] {
         assert!(!none_ran(said), "{said}");
+    }
+}
+
+/// A hypothesis at `block_on` nobody ran approves nothing, and is named; one
+/// below it, refuted, or outside the diff holds nothing.
+#[test]
+fn an_attack_with_a_high_hypothesis_never_run_does_not_approve() {
+    let block_on = [Severity::Critical, Severity::High];
+    let report = |severity: &str, status: &str| {
+        json!({ "attackers": [{ "agent": "claude", "found": 2 }], "hypotheses": [
+            { "id": "h1", "status": "refuted", "severity": "info", "estimated_severity": "high" },
+            { "id": "h2", "status": status, "severity": severity },
+        ] })
+    };
+    for severity in ["critical", "high"] {
+        for status in ["tried", "not_run"] {
+            let left = report(severity, status);
+            for retro in [false, true] {
+                assert_eq!(
+                    verdict(&left, &block_on, retro),
+                    UNPROVEN,
+                    "{severity} {status}"
+                );
+            }
+            let ids: Vec<&Value> = unrun(&left, &block_on)
+                .iter()
+                .map(|one| &one["id"])
+                .collect();
+            assert_eq!(ids, ["h2"]);
+        }
+        assert_eq!(
+            verdict(&report(severity, "refuted"), &block_on, false),
+            "approve"
+        );
+        assert_eq!(
+            verdict(&report(severity, "confirmed"), &block_on, false),
+            "request_changes"
+        );
+    }
+    for below in ["medium", "low", "info"] {
+        assert_eq!(
+            verdict(&report(below, "tried"), &block_on, false),
+            "approve",
+            "{below}"
+        );
+    }
+    let mut unreached = report("low", "tried");
+    unreached["hypotheses"][1]["ran"] = json!({ "result": "not_run", "unreached": true });
+    assert_eq!(verdict(&unreached, &block_on, false), UNPROVEN);
+    let stopped = json!({ "attackers": [{ "agent": "claude", "found": 1 }], "hypotheses": [
+        { "id": "h1", "status": "tried", "severity": "high", "ran": { "env_error": "no such module" } }] });
+    assert_eq!(verdict(&stopped, &block_on, false), "request_changes");
+    assert!(unrun(&stopped, &block_on).is_empty());
+}
+
+/// A green run that skipped the exploit's test refutes nothing, whichever
+/// runner says it; the others a name's filter leaves out are no matter.
+#[test]
+fn a_skipped_exploit_is_never_refuted() {
+    let test = "forged sessions accepts a cookie";
+    for (runner, said) in [
+        ("bun", "bun test v1.4.5 (0123456789)\n(pass) control\n(skip) forged sessions > accepts a cookie\n\n 1 pass\n 1 skip\n 0 fail\n"),
+        ("jest", "PASS ./a.test.js\n  ✓ control (1 ms)\n  forged sessions\n    ○ skipped accepts a cookie\n\nTests:       1 skipped, 1 passed, 2 total\n"),
+        ("vitest", " ✓ a.test.js (2 tests | 1 skipped) 3ms\n\n      Tests  1 passed | 1 skipped (2)\n"),
+        ("pytest", "a.py .s   [100%]\n\n=== 1 passed, 1 skipped in 0.01s ===\n"),
+        ("pytest, expected to fail", "a.py .x   [100%]\n\n=== 1 passed, 1 xfailed in 0.01s ===\n"),
+        ("phpunit", "OK, but some tests were skipped!\nTests: 2, Assertions: 1, Skipped: 1.\n"),
+    ] {
+        assert!(skipped(said, test, true), "{runner}");
+    }
+    assert!(skipped(
+        "--- SKIP: TestForged (0.00s)\nok  example.test/shop 0.01s\n",
+        "TestForged",
+        false
+    ));
+    assert!(skipped("running 1 test\ntest forged ... ignored\n\ntest result: ok. 0 passed; 0 failed; 1 ignored\n", "forged", false));
+    for (said, whole) in [
+        // Picked by its name: the others are skipped, and it ran.
+        ("Tests:       3 skipped, 1 passed, 4 total\n", false),
+        ("      Tests  1 passed | 3 skipped (4)\n", false),
+        (
+            "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out\n",
+            true,
+        ),
+        (
+            "bun test v1.4.5 (0123456789)\n(pass) control\n\n 2 pass\n 0 fail\n",
+            true,
+        ),
+        ("=== 2 passed in 0.01s ===\n", true),
+        ("Tests: 2, Assertions: 2, Skipped: 0.\n", true),
+    ] {
+        assert!(!skipped(said, test, whole), "{said}");
     }
 }
