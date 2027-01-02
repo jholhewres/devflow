@@ -2272,8 +2272,7 @@ fn sandboxes<'a>(
         .filter(|test| !test.trim().is_empty())
         .ok_or("stages.attack.test is not set, the command that runs one exploit")?;
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let choice = sandbox_for(attack.sandbox, given.stack.is_some());
-    let found = sandbox::found(choice, attack.image.as_deref(), &path)?;
+    let found = sandbox::chosen(given.root, attack, given.stack.is_some(), &path)?;
     let mut stacked = found.clone();
     if let Some(stack) = given.stack {
         if found.kind != sandbox::Kind::Docker {
@@ -2389,7 +2388,7 @@ impl Exploits<'_> {
         let tail: String = said[said.len().saturating_sub(MOST_TAIL)..]
             .iter()
             .collect();
-        let (by, head) = (self.found.kind.word(), &self.head);
+        let (by, head) = (self.found.word(), &self.head);
         // When it ran, as the attack's run is named.
         let when = crate::runs::stamp(given.at);
         one["status"] = json!(status);
@@ -3770,20 +3769,6 @@ fn on_stack(targets: Option<&[String]>, one: &Value) -> bool {
     targets.is_some_and(|targets| {
         !said.is_empty() && targets.iter().any(|target| origin(target) == said)
     })
-}
-
-/// The sandbox an attack's exploits run in: with a stack, docker unless one
-/// was named, since only docker joins the stack's network.
-fn sandbox_for(
-    said: Option<crate::config::SandboxChoice>,
-    stack: bool,
-) -> crate::config::SandboxChoice {
-    use crate::config::SandboxChoice;
-    match said {
-        None | Some(SandboxChoice::Auto) if stack => SandboxChoice::Docker,
-        Some(choice) => choice,
-        None => SandboxChoice::Auto,
-    }
 }
 
 /// The most scanner findings an attack is given.
@@ -5690,8 +5675,7 @@ fn proved(
         .filter(|test| !test.trim().is_empty())
         .ok_or("proving needs stages.attack.test, the command that runs one exploit")?;
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let choice = sandbox_for(attack.sandbox, given.stack.is_some());
-    let found = sandbox::found(choice, attack.image.as_deref(), &path)
+    let found = sandbox::chosen(given.root, attack, given.stack.is_some(), &path)
         .map_err(|why| format!("proving needs a sandbox: {why}"))?;
     // An exploit confirmed against the stack is proven against it too.
     let mut stacked = found.clone();
@@ -5813,7 +5797,7 @@ fn proved(
         one["proof"] = json!({
             "base": { "commit": base, "result": at_base, "reason": why_base },
             "head": { "commit": given.head, "result": at_head, "reason": why_head },
-            "ran_at": stamp, "by": found.kind.word(), "stack": on_stack,
+            "ran_at": stamp, "by": found.word(), "stack": on_stack,
         });
         proof_again(&earlier, &mut one["proof"], given.head);
         shut.push(Shut {
@@ -5859,7 +5843,7 @@ fn proved(
         };
         let ran = BypassRuns {
             shut: &shut,
-            by: found.kind.word(),
+            by: found.word(),
             at_head: &at_head,
         };
         let turn_at = std::time::Instant::now();

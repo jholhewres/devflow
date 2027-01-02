@@ -444,6 +444,11 @@ pub struct Attack {
     /// The docker image a docker sandbox runs the test in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
+    /// The docker on another machine the person chose for this project, in
+    /// place of any sandbox here. Never read from a file: the person's
+    /// consent says it.
+    #[serde(skip)]
+    pub server: Option<crate::server::Server>,
     /// Payload classes whose cases every attack runs again.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub regression: Vec<String>,
@@ -557,6 +562,7 @@ impl Default for Attack {
             test: None,
             sandbox: None,
             image: None,
+            server: None,
             regression: Vec::new(),
             attackers: Vec::new(),
             concurrency: None,
@@ -1914,6 +1920,7 @@ pub(crate) fn attack_in(fields: &mut Fields) -> Result<Attack, Invalid> {
         test,
         sandbox,
         image,
+        server: None,
         regression,
         attackers,
         concurrency,

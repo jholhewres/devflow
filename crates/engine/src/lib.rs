@@ -94,6 +94,8 @@ pub mod sandbox;
 #[doc(hidden)]
 pub mod scale;
 pub mod security;
+/// A docker on another machine, chosen by the person, as the sandbox.
+pub mod server;
 pub mod setup;
 #[doc(hidden)]
 pub mod severity;

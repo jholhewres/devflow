@@ -242,12 +242,14 @@ name = "devflow-engine"
 version = "0.15.2"
 dependencies = [
  "dunce",
+ "flate2",
  "idna",
  "libc",
  "quick-xml",
  "serde",
  "serde_json",
  "sha2",
+ "tar",
  "tempfile",
  "windows-sys 0.61.2",
  "yaml-rust2",

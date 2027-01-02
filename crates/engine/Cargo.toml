@@ -26,6 +26,9 @@ quick-xml = "0.41"
 idna = "1.1"
 # A resolved path without the prefix Windows adds, which git refuses.
 dunce = "1"
+# The copies an external sandbox takes.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+tar = { version = "0.4", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 # A check's shell leads a process group of its own, ended together.

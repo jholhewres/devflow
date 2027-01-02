@@ -79,6 +79,20 @@ pub struct Sandbox {
     /// What the exploit is told besides its path and test: the stack's
     /// targets.
     pub env: Vec<(String, String)>,
+    /// The person's server whose docker it is, when not this machine's.
+    pub server: Option<std::sync::Arc<crate::server::Reached>>,
+    /// Why it is this one and not docker here, which `auto` would take.
+    pub note: Option<String>,
+}
+
+impl Sandbox {
+    /// What a report calls it: never the server's name.
+    pub fn word(&self) -> &'static str {
+        match &self.server {
+            Some(_) => "external docker",
+            None => self.kind.word(),
+        }
+    }
 }
 
 /// What one test run may take.
@@ -204,7 +218,117 @@ pub fn attacks_here() -> Result<(), String> {
     Ok(())
 }
 
-/// The sandbox `choice` asks for, found on `path`, or why there is none.
+/// The sandbox of the attack `attack` sets up for the project at `root`:
+/// the server the person chose, before whatever the project's file says;
+/// else the one it names; else docker here, with the image set or the one
+/// found for the project's runner; else bwrap, and why not docker. With a
+/// `stack`, docker here or none.
+pub fn chosen(
+    root: &Path,
+    attack: &crate::config::Attack,
+    stack: bool,
+    path: &OsStr,
+) -> Result<Sandbox, String> {
+    attacks_here()?;
+    let choice = attack.sandbox.unwrap_or(SandboxChoice::Auto);
+    let set = attack
+        .image
+        .clone()
+        .filter(|image| !image.trim().is_empty());
+    let detected = || {
+        let detected = crate::detect::detected(root, crate::detect::Machine::default());
+        crate::detect::exploit_test_at(root, &detected).map(|found| found.image)
+    };
+    if choice == SandboxChoice::Off {
+        return found(choice, None, path);
+    }
+    if let Some(server) = &attack.server {
+        if stack {
+            return Err(NO_STACK_THERE.to_owned());
+        }
+        let image = set
+            .or_else(detected)
+            .ok_or("the server needs stages.attack.image, the image the tests run in")?;
+        return on_server(server, image, path);
+    }
+    if stack && choice == SandboxChoice::Auto {
+        return found(SandboxChoice::Docker, set.as_deref(), path);
+    }
+    if choice != SandboxChoice::Auto || set.is_some() {
+        return found(choice, set.as_deref(), path);
+    }
+    // No image is set: docker takes the one found when it is here already,
+    // for pulling it would spend an exploit's own time.
+    let Some(image) = detected() else {
+        return found(choice, None, path);
+    };
+    let docker = found(SandboxChoice::Docker, Some(&image), path);
+    let here = docker
+        .as_ref()
+        .is_ok_and(|docker| docker_answers(&docker.program, &["image", "inspect", &image]));
+    if here {
+        return docker;
+    }
+    let why = match &docker {
+        Ok(_) => format!(
+            "docker here does not have the image {image}: `docker pull {image}`, and it runs there"
+        ),
+        Err(why) => why.clone(),
+    };
+    match found(SandboxChoice::Bwrap, None, path) {
+        Ok(bwrap) => Ok(Sandbox {
+            note: Some(why),
+            ..bwrap
+        }),
+        Err(bwrap_not) => docker.map_err(|why| format!("no sandbox here: {why}; {bwrap_not}")),
+    }
+}
+
+/// Why no exploit of a stack runs on a server.
+pub const NO_STACK_THERE: &str =
+    "security.stack runs on this machine's docker only, and the person chose an external one";
+
+/// The docker of `server`, asked what it is and held to what a run needs.
+fn on_server(
+    server: &crate::server::Server,
+    image: String,
+    path: &OsStr,
+) -> Result<Sandbox, String> {
+    if !image_named(&image) {
+        return Err(format!("`{image}` is not a docker image's name"));
+    }
+    let said = |why: String| format!("the external sandbox cannot run: {why}");
+    let reached = crate::server::Reached::to(server, path).map_err(said)?;
+    reached.holds().map_err(said)?;
+    if !reached.has(&image).map_err(said)? {
+        return Err(said(format!(
+            "it does not have the image {image}; the person lets it be pulled there with `devflow setup --attack --server <name>`"
+        )));
+    }
+    Ok(Sandbox {
+        kind: Kind::Docker,
+        program: PathBuf::from("docker"),
+        image: Some(image),
+        prlimit: None,
+        network: None,
+        env: Vec::new(),
+        server: Some(std::sync::Arc::new(reached)),
+        note: None,
+    })
+}
+
+/// Whether docker here answers `args` well: its daemon may be down.
+fn docker_answers(docker: &Path, args: &[&str]) -> bool {
+    crate::env::command(docker)
+        .args(args)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// The sandbox `choice` asks for on this machine, found on `path`, or why
+/// there is none.
 pub fn found(choice: SandboxChoice, image: Option<&str>, path: &OsStr) -> Result<Sandbox, String> {
     attacks_here()?;
     let on_path = |name: &str| crate::env::found_on(path, OsStr::new(name));
@@ -244,6 +368,8 @@ pub fn found(choice: SandboxChoice, image: Option<&str>, path: &OsStr) -> Result
             prlimit: prlimit.clone(),
             network: None,
             env: Vec::new(),
+            server: None,
+            note: None,
         })
     };
     let docker = || -> Result<Sandbox, String> {
@@ -251,6 +377,13 @@ pub fn found(choice: SandboxChoice, image: Option<&str>, path: &OsStr) -> Result
             .filter(|image| !image.trim().is_empty())
             .ok_or("docker needs stages.attack.image, the image the tests run in")?;
         let program = on_path("docker").ok_or("docker is not installed")?;
+        // Its folders are mounted from here, and the code is the person's:
+        // another machine is a choice of its own.
+        if crate::server::endpoint_here(&program)
+            .is_some_and(|endpoint| crate::server::elsewhere(&endpoint))
+        {
+            return Err(ELSEWHERE.to_owned());
+        }
         Ok(Sandbox {
             kind: Kind::Docker,
             program,
@@ -258,17 +391,33 @@ pub fn found(choice: SandboxChoice, image: Option<&str>, path: &OsStr) -> Result
             prlimit: None,
             network: None,
             env: Vec::new(),
+            server: None,
+            note: None,
         })
     };
     match choice {
         SandboxChoice::Off => Err("stages.attack.sandbox is off".to_owned()),
         SandboxChoice::Bwrap => bwrap(),
         SandboxChoice::Docker => docker(),
-        SandboxChoice::Auto => bwrap().or_else(|bwrap_not| {
-            docker().map_err(|docker_not| format!("no sandbox here: {bwrap_not}; {docker_not}"))
-        }),
+        SandboxChoice::Auto => {
+            let docker_not = match docker() {
+                Ok(docker) if docker_answers(&docker.program, &["version"]) => return Ok(docker),
+                Ok(_) => "docker does not answer here".to_owned(),
+                Err(why) => why,
+            };
+            match bwrap() {
+                Ok(bwrap) => Ok(Sandbox {
+                    note: Some(docker_not),
+                    ..bwrap
+                }),
+                Err(bwrap_not) => Err(format!("no sandbox here: {docker_not}; {bwrap_not}")),
+            }
+        }
     }
 }
+
+/// Why docker here is no sandbox when its client leads to another machine.
+const ELSEWHERE: &str = "docker here leads to another machine (DOCKER_HOST or its context), and the code goes to none the person did not choose: `devflow setup --attack --server <name>` chooses it";
 
 /// The variable naming the docker image devflow's own tests run their
 /// exploits in, where bwrap cannot.
@@ -304,11 +453,16 @@ const fn needs_go(file: &'static str, test: &'static str) -> SandboxTest {
 
 const STAGE: &str = "crates/engine/tests/the_attack_is_a_stage_of_its_own.rs";
 const FIX: &str = "crates/engine/tests/a_fix_is_attacked_before_its_hole_is_shut.rs";
+const THERE: &str = "crates/engine/tests/an_exploit_runs_on_the_server_the_person_chose.rs";
 const SHOWED: &str = "crates/engine/tests/the_attacker_answers_what_the_sandbox_showed.rs";
 
 /// Every test of devflow's own that returns early where no sandbox is, so
 /// `cargo xtask sandbox-check` names each; [`for_test`] refuses any other.
-pub const TESTS: [SandboxTest; 41] = [
+pub const TESTS: [SandboxTest; 45] = [
+    needs(THERE, "an_exploit_goes_with_the_code_and_comes_back_red_or_green"),
+    needs(THERE, "a_run_past_its_time_ends_there_with_what_it_started"),
+    needs(THERE, "a_connection_lost_midway_leaves_nothing_there"),
+    needs(THERE, "a_server_that_does_not_answer_runs_nothing_anywhere"),
     needs(
         "crates/engine/tests/a_control_beside_its_red_exploit_is_run_alone.rs",
         "the_exploits_own_red_is_not_its_controls",
@@ -1439,7 +1593,8 @@ fn from_warm(language: &mut Language, tree: &Tree) {
 /// worktree, so nothing one exploit leaves reaches the next. `None` for a
 /// project that is not Rust, or when nothing was built.
 pub fn warmed(sandbox: &Sandbox, tree: &Tree, limits: Limits) -> Option<PathBuf> {
-    if !tree.at.join("Cargo.toml").is_file() {
+    // What is built on a server stays nowhere.
+    if sandbox.server.is_some() || !tree.at.join("Cargo.toml").is_file() {
         return None;
     }
     let _ = run(sandbox, tree, CARGO_WARM_UP, ("", ""), limits);
@@ -1545,6 +1700,11 @@ pub fn run_saying(
             seen.tools.push(tool);
         }
     }
+    if let Some(server) = &sandbox.server {
+        let image = sandbox.image.as_deref().unwrap_or_default();
+        let given = server.run(image, tree, &seen, command, exploit, limits);
+        return ran_there(given, exploit.1, fails, began);
+    }
     let name = format!(
         "devflow-exploit-{}-{}",
         std::process::id(),
@@ -1649,6 +1809,37 @@ pub fn run_saying(
     };
     let green = matches!(outcome, Outcome::Green);
     let (tail, reached, none_ran, env_error, as_said) = judged(&said, exploit.1, green, fails);
+    Ran {
+        outcome,
+        exit,
+        tail,
+        reached,
+        none_ran,
+        env_error,
+        as_said,
+        duration_ms: began.elapsed().as_millis() as u64,
+        printed: Printed::of(&said),
+    }
+}
+
+/// A run on the server, read as one here is.
+fn ran_there(
+    given: crate::server::Given,
+    test: &str,
+    fails: Option<(&str, &str)>,
+    began: Instant,
+) -> Ran {
+    use crate::server::Ended;
+    let said = [given.out, given.err].concat();
+    let said = String::from_utf8_lossy(&said);
+    let (outcome, exit) = match given.ended {
+        Ended::Exit(0) => (Outcome::Green, Some(0)),
+        Ended::Exit(code) => (Outcome::Red, Some(code)),
+        Ended::TimedOut => (Outcome::TimedOut, None),
+        Ended::Failed(why) => (Outcome::Failed(why), None),
+    };
+    let green = outcome == Outcome::Green;
+    let (tail, reached, none_ran, env_error, as_said) = judged(&said, test, green, fails);
     Ran {
         outcome,
         exit,

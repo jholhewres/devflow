@@ -681,17 +681,6 @@ fn a_stacks_exploit_is_proven_at_head_and_the_sandbox_is_docker() {
         unproven(&proof("skipped", "green", false)).is_some(),
         "a plain one needs its base"
     );
-    use crate::config::SandboxChoice;
-    assert_eq!(sandbox_for(None, true), SandboxChoice::Docker);
-    assert_eq!(
-        sandbox_for(Some(SandboxChoice::Auto), true),
-        SandboxChoice::Docker
-    );
-    assert_eq!(sandbox_for(None, false), SandboxChoice::Auto);
-    assert_eq!(
-        sandbox_for(Some(SandboxChoice::Bwrap), true),
-        SandboxChoice::Bwrap
-    );
 }
 
 /// An exploit joins the stack when the target it declares is one of the
@@ -4802,6 +4791,8 @@ fn a_run_that_could_not_start_keeps_dockers_line_redacted_and_plain() {
         prlimit: None,
         network: None,
         env: Vec::new(),
+        server: None,
+        note: None,
     };
     let exploits = Exploits {
         given: &given,
@@ -4898,6 +4889,8 @@ fn a_proofs_side_that_could_not_start_keeps_dockers_line_redacted_and_plain() {
         prlimit: None,
         network: None,
         env: Vec::new(),
+        server: None,
+        note: None,
     };
     let redact = |text: &str| text.replace("sk-live-abcdef123456", "[hidden]");
     let (result, why, _) = side(
