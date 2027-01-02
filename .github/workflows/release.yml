@@ -292,8 +292,11 @@ jobs:
           gh release upload "$GITHUB_REF_NAME" dist/checksums.txt dist/checksums.txt.minisig --clobber
 
   # What people download, on a runner nothing was built on.
+  # It waits for `publish-macos`, which replaces checksums.txt while it runs,
+  # and goes on when macOS failed.
   windows-installed:
-    needs: publish
+    needs: [publish, publish-macos]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
