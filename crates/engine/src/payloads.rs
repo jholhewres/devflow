@@ -444,16 +444,20 @@ fn url_host(host: &str, port: Option<&str>) -> Result<(), String> {
     }
 }
 
+/// The run of scheme characters `text` ends with, empty when it ends with none.
+fn scheme_ending(text: &str) -> &str {
+    text.rsplit(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '+' | '.' | '-')))
+        .next()
+        .unwrap_or_default()
+}
+
 /// Each URL in `text`, however its slashes are written (`http:/`, `http:\\`,
 /// `HTTP://`): its host, port and userinfo.
 fn urls(text: &str) -> Vec<(String, Option<String>, Option<String>)> {
     let mut found = Vec::new();
     let bytes = text.as_bytes();
     for (colon, _) in text.match_indices(':') {
-        let scheme_start = text[..colon]
-            .rfind(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '+' | '.' | '-')))
-            .map_or(0, |at| at + 1);
-        let scheme = &text[scheme_start..colon];
+        let scheme = scheme_ending(&text[..colon]);
         if scheme.len() < 2 || !scheme.starts_with(|ch: char| ch.is_ascii_alphabetic()) {
             continue;
         }
@@ -1024,10 +1028,7 @@ pub fn host_free(text: &str) -> Result<(), String> {
         return Err("it holds an IPv6 address (`::`)".to_owned());
     }
     for (colon, _) in lower.match_indices(':') {
-        let start = lower[..colon]
-            .rfind(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '+' | '.' | '-')))
-            .map_or(0, |at| at + 1);
-        let before = &lower[start..colon];
+        let before = scheme_ending(&lower[..colon]);
         let after = &lower[colon + 1..];
         if SPECIAL.contains(&before) || (!before.is_empty() && after.starts_with(['/', '\\'])) {
             return Err(format!("it holds a URL (`{before}:`)"));
