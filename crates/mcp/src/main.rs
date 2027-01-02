@@ -27,6 +27,7 @@ mod ready;
 mod register;
 mod register_cli;
 mod server;
+mod server_cli;
 mod setup_cli;
 mod status_cli;
 mod tools;

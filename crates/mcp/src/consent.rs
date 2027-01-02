@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 use devflow_engine::covers::Decided;
 use devflow_engine::security::{Pins, MOST_PINNED};
+use devflow_engine::server::Server;
 use devflow_engine::Ask;
 use serde::{Deserialize, Serialize};
 
@@ -41,6 +42,7 @@ pub enum How {
 
 /// One yes: what it allowed in which project, how, when, and what for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "Written", into = "Written")]
 pub struct Given {
     pub project: String,
     pub what: String,
@@ -48,8 +50,52 @@ pub struct Given {
     /// As a run's stamp, UTC.
     pub at: String,
     /// What it was asked for: `attack`, `config set`, `setup`.
-    #[serde(rename = "for")]
     pub asked_for: String,
+}
+
+/// [`Given`] as the file holds it. An agent's yes is written `terminal` with
+/// `by: agent`: a devflow before 0.16 reads a `how` it does not know as a
+/// file it cannot read, and its next write would lose every other yes.
+#[derive(Serialize, Deserialize)]
+struct Written {
+    project: String,
+    what: String,
+    how: How,
+    at: String,
+    #[serde(rename = "for")]
+    asked_for: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    by: Option<String>,
+}
+
+/// Who `by` names: an agent, with `--yes`.
+const BY_AGENT: &str = "agent";
+
+impl From<Written> for Given {
+    fn from(kept: Written) -> Given {
+        let agent = kept.by.as_deref() == Some(BY_AGENT);
+        Given {
+            project: kept.project,
+            what: kept.what,
+            how: if agent { How::Agent } else { kept.how },
+            at: kept.at,
+            asked_for: kept.asked_for,
+        }
+    }
+}
+
+impl From<Given> for Written {
+    fn from(given: Given) -> Written {
+        let agent = given.how == How::Agent;
+        Written {
+            project: given.project,
+            what: given.what,
+            how: if agent { How::Terminal } else { given.how },
+            at: given.at,
+            asked_for: given.asked_for,
+            by: agent.then(|| BY_AGENT.to_owned()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,6 +143,10 @@ struct Kept {
     /// person lets the item be done without.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     waived: BTreeMap<String, BTreeMap<String, BTreeMap<String, Waiver>>>,
+    /// By project: the docker on another machine the person chose for its
+    /// attack's exploits, and where it led then.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    servers: BTreeMap<String, Server>,
     /// By project, then by work item: the round of its attacks the person
     /// decided to go on from.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -274,6 +324,39 @@ impl Consent {
                 kept.stacks.remove(&key);
             }
         }
+        self.keep(&kept)
+    }
+
+    /// The server the person chose for the project's attack; `None` when its
+    /// exploits run on this machine.
+    pub fn server(&self, root: &Path) -> Option<Server> {
+        Consent::own_or_main(&mut self.kept().servers, root)
+    }
+
+    /// Keeps `server` as the one the person chose for the project's attack,
+    /// or with `None` this machine: a linked worktree's choice is its
+    /// repository's, which both read.
+    pub fn choose_server(
+        &self,
+        root: &Path,
+        server: Option<&Server>,
+        how: How,
+        at: std::time::SystemTime,
+    ) -> Result<(), String> {
+        let mut kept = self.kept();
+        let keys = Consent::keys_of(root);
+        for key in &keys {
+            kept.servers.remove(key);
+        }
+        let key = keys.last().cloned().unwrap_or_else(|| key_of(root));
+        let what = match server {
+            Some(server) => format!("the attack's exploits run on {}", server.name),
+            None => "the attack's exploits run on this machine".to_owned(),
+        };
+        if let Some(server) = server {
+            kept.servers.insert(key.clone(), server.clone());
+        }
+        kept.recorded(&key, &what, how, "attack", at);
         self.keep(&kept)
     }
 

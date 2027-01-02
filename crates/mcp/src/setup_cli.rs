@@ -55,6 +55,12 @@ pub struct Wizard {
     /// --test is.
     #[arg(long, requires = "attack")]
     image: Option<String>,
+    /// With --attack: where this project's exploits run instead of docker on
+    /// this machine: `ssh://<alias>` or a docker context's name, as the
+    /// person names it; `local` comes back here. Shown with what goes there
+    /// before the yes, and kept on this machine, never in devflow.yaml.
+    #[arg(long, requires = "attack", conflicts_with_all = ["test", "image"])]
+    server: Option<String>,
     /// For an agent, when the person asked for the setup: says yes for them
     /// to each step, shown as it is applied and kept as an agent's. What is
     /// the person's alone is left out and listed: a target off loopback, a
@@ -79,6 +85,12 @@ pub fn run(root: &Path, how: &Wizard) -> ExitCode {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let yes = Yes::of(how.yes);
     let confirm: Confirm = &|question: &str| yes::ask(yes, question);
+    if let Some(name) = &how.server {
+        return match crate::server_cli::choose(root, name, &consent, &path, yes, confirm) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(why) => failed(&why),
+        };
+    }
     if how.attack {
         return match attack(root, how, &consent, &path, confirm) {
             Ok(()) => ExitCode::SUCCESS,
@@ -112,7 +124,7 @@ pub fn run(root: &Path, how: &Wizard) -> ExitCode {
 }
 
 /// The person's answer to one question, on a terminal.
-type Confirm<'a> = &'a dyn Fn(&str) -> Result<bool, String>;
+pub(crate) type Confirm<'a> = &'a dyn Fn(&str) -> Result<bool, String>;
 
 /// What `--yes` did not accept, each with who decides it and how.
 fn left_said(left: &[String]) {

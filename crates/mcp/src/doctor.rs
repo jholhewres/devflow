@@ -399,7 +399,8 @@ fn project(root: &Path, consent: &Consent) -> Vec<Said> {
             }
             let path = std::env::var_os("PATH").unwrap_or_default();
             if config.stages_on().contains(&"attack") {
-                said.push(sandbox(&config.stages.attack, &path));
+                let config = crate::flow::attack::on_server(&config, consent, &project.root);
+                said.push(sandbox(&project.root, &config.stages.attack, &path));
                 let here = devflow_engine::sandbox::attacks_here().is_ok();
                 if here && !test_set(&config.stages.attack) {
                     said.push(maybe(format!(
@@ -583,18 +584,12 @@ fn test_set(attack: &devflow_engine::config::Attack) -> bool {
 /// Where the attack's exploits run here, and why bwrap does not when
 /// `auto` fell back to docker; with a command to run them, what proves
 /// both.
-fn sandbox(attack: &devflow_engine::config::Attack, path: &std::ffi::OsStr) -> Said {
-    use devflow_engine::config::SandboxChoice;
+fn sandbox(root: &Path, attack: &devflow_engine::config::Attack, path: &std::ffi::OsStr) -> Said {
     use devflow_engine::sandbox::{self, Kind};
-    let choice = attack.sandbox.unwrap_or(SandboxChoice::Auto);
-    match sandbox::found(choice, attack.image.as_deref(), path) {
+    match sandbox::chosen(root, attack, false, path) {
         Ok(found) => {
-            let mut what = format!("the attack's exploits run in {}", found.kind.word());
-            if choice == SandboxChoice::Auto && found.kind == Kind::Docker {
-                if let Err(why) = sandbox::found(SandboxChoice::Bwrap, None, path) {
-                    what.push_str(&format!(", not bwrap: {why}"));
-                }
-            }
+            let mut what = format!("the attack's exploits run in {}", found.word());
+            what.push_str(&whose(attack, &found));
             // What 0.6.4 to 0.6.6 set for PHP: that image has no mbstring.
             let php = attack.test.as_deref().is_some_and(|test| {
                 test.contains("vendor/bin/phpunit") || test.contains("vendor/bin/pest")
@@ -613,6 +608,10 @@ fn sandbox(attack: &devflow_engine::config::Attack, path: &std::ffi::OsStr) -> S
             }
             ok(what)
         }
+        // No other place stands in for the one the person chose.
+        Err(why) if attack.server.is_some() => bad(format!(
+            "{why}. No exploit runs until it does: `{SERVER} local` brings them back to this machine"
+        )),
         Err(why) => maybe(match sandbox::attacks_here() {
             Err(never) => format!(
                 "{never}: a change it is due on stays held here, and no attack counts as approved"
@@ -621,6 +620,30 @@ fn sandbox(attack: &devflow_engine::config::Attack, path: &std::ffi::OsStr) -> S
                 "the attack has no sandbox here ({why}): the session runs each exploit itself"
             ),
         }),
+    }
+}
+
+/// What chooses where the exploits run.
+pub const SERVER: &str = "devflow setup --attack --server";
+
+/// Whose choice the sandbox found is: the person's server, over what the
+/// project's file says, or docker here when something else stood in for it.
+fn whose(
+    attack: &devflow_engine::config::Attack,
+    found: &devflow_engine::sandbox::Sandbox,
+) -> String {
+    if found.server.is_some() {
+        let over = match attack.sandbox {
+            Some(said) => format!(", over `sandbox: {}` of devflow.yaml", said.word()),
+            None => String::new(),
+        };
+        return format!(
+            ", the server you chose for this project{over} (`{SERVER} local` comes back to this machine)"
+        );
+    }
+    match &found.note {
+        Some(why) => format!(", not docker: {why}"),
+        None => String::new(),
     }
 }
 
@@ -676,7 +699,6 @@ struct Trial {
 /// the attack runs there.
 fn trial(root: &Path, consent: &Consent, path: &std::ffi::OsStr) -> Result<Trial, Said> {
     use devflow_engine::canary::Runner;
-    use devflow_engine::config::SandboxChoice;
     devflow_engine::sandbox::attacks_here().map_err(maybe)?;
     let project = Project::at(root);
     let layout = project.layout();
@@ -706,6 +728,7 @@ fn trial(root: &Path, consent: &Consent, path: &std::ffi::OsStr) -> Result<Trial
             crate::ready::COMMAND
         )));
     }
+    let config = crate::flow::attack::on_server(&config, consent, &project.root);
     let attack = &config.stages.attack;
     let Some(command) = attack.test.as_deref().filter(|_| test_set(attack)) else {
         return Err(maybe(format!(
@@ -714,13 +737,15 @@ fn trial(root: &Path, consent: &Consent, path: &std::ffi::OsStr) -> Result<Trial
             crate::flow::setup::SWITCH_ON
         )));
     };
-    let choice = attack.sandbox.unwrap_or(SandboxChoice::Auto);
     let sandbox =
-        devflow_engine::sandbox::found(choice, attack.image.as_deref(), path).map_err(|why| {
-            maybe(format!(
-                "the attack has no sandbox here ({why}): the session would run each exploit \
+        devflow_engine::sandbox::chosen(&project.root, attack, false, path).map_err(|why| {
+            match &attack.server {
+                Some(_) => bad(format!("{why}. No canary runs here instead")),
+                None => maybe(format!(
+                    "the attack has no sandbox here ({why}): the session would run each exploit \
                  itself, so no canary runs"
-            ))
+                )),
+            }
         })?;
     if Runner::of(command).is_none() {
         let known: Vec<&str> = Runner::ALL.iter().map(|runner| runner.word()).collect();
@@ -755,7 +780,7 @@ impl Trial {
         vec![
             ok(format!(
                 "the attack's exploits run in {}{image}",
-                self.sandbox.kind.word()
+                self.sandbox.word()
             )),
             ok(format!(
                 "its exploit test command is `{}`: the canary runs with it at HEAD {}, no \
@@ -796,6 +821,13 @@ impl Trial {
             came_back("red", "red, naming its test", &canary.red),
             came_back("green", "green, its test run", &canary.green),
         ];
+        let left = self.sandbox.server.as_ref().map(|server| server.left());
+        if let Some(left) = left.filter(|left| !left.is_empty()) {
+            said.push(maybe(format!(
+                "these files stay on this machine, so a test that needs one fails there: {}",
+                left.join(", ")
+            )));
+        }
         if canary.ready() {
             said.push(ok(
                 "the attack is ready here: its sandbox and its command ran an exploit test, \

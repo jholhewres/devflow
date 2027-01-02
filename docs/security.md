@@ -467,7 +467,7 @@ its text and written on a yes:
   project's venv was made with; `composer:2` for PHP, since the official
   `php` image has no `mbstring`, which PHPUnit and Pest need), when docker
   is here;
-- where the exploits run: bwrap, docker, or nowhere here, with no network.
+- where the exploits run: docker, bwrap, or nowhere here, with no network.
 
 A field is asked only for what has no safe default: the command when no
 runner devflow knows was found, the image when docker is the sandbox and
@@ -865,6 +865,12 @@ cleared with devflow's cache, is attacked once more; the gate says why. An item 
 its start is held. A
 file git does not track is no part of the change: with `per-item` one written
 since the attack holds the item, an older one is read once it is committed.
+
+An attack that left a hypothesis at `block_on` not run is `unproven`: nothing
+shows its hole, and nothing shows it is not there. It approves nothing, lists
+each under `unrun`, and the gate names them until a run settles each. A green
+run that skipped the exploit's own test, or whose whole file skipped one,
+refutes nothing.
 
 A proof speaks for the code it ran at. When that code changes, the hole is
 proven again before anything else, in the run that holds it.
@@ -1544,9 +1550,9 @@ the host's network, pid or ipc, privileges, devices, secrets and configs.
 
 Set `stages.attack.test` to the command that runs one exploit test (it gets
 the test's path as `$DEVFLOW_EXPLOIT`), and devflow runs each exploit itself
-in a throwaway worktree of HEAD, as your own user: in bwrap with a network
-namespace of its own, or in docker with no network and the image
-`stages.attack.image` names. With a stack, an exploit that names one of its
+in a throwaway worktree of HEAD, as your own user: in docker with no network
+and the image `stages.attack.image` names, or in bwrap with a network
+namespace of its own. With a stack, an exploit that names one of its
 targets joins only the stack's internal network. A target is matched by its
 origin: `http://web:80/api` names the stack's `http://web`, never
 `http://web:8080`. Each exploit gets a
@@ -1724,10 +1730,14 @@ commented line not read; only when no line runs `go test` are a `go build`,
 so. Cargo and Go run the test
 the exploit names; jest, vitest, bun, pytest, PHPUnit and Pest run the
 exploit's whole file, so green there is every test of that file passing.
-`auto` tries bwrap for real and falls back to docker: bwrap needs
+`auto` takes docker on this machine, with the image set or, when docker has
+it already, the one found for the project's runner; else bwrap, and `devflow
+doctor` says why it is not docker and how to have it. A docker client that
+leads to another machine (`DOCKER_HOST`, a context) is refused: that machine is
+[a choice of its own](#another-machine). bwrap needs
 unprivileged user namespaces, which Ubuntu restricts from 23.10
 (`kernel.apparmor_restrict_unprivileged_userns=1`); `devflow doctor` says
-which one runs here, and why bwrap does not.
+which one runs here.
 Where neither sandbox works (docker needs the image), or the command is not
 set, the exploit stays `tried` with the reason, and the session runs it.
 
@@ -1761,6 +1771,45 @@ session would run the exploits and fails nothing. It has a canary for jest,
 vitest, bun, cargo, go, pytest, PHPUnit and Pest; of a command of any other
 runner it says so, and fails nothing. The plain `devflow doctor` names it
 beside the sandbox it found, and says when `stages.attack.test` is not set.
+
+### Another machine
+
+`devflow setup --attack --server <name>` has a project's exploits run on the
+docker of another machine: `ssh://<alias>`, as your ssh config names it, or a
+docker context whose endpoint is ssh or TLS. Only you choose it, on a terminal
+or through an agent you asked (`--yes`), which is kept as such. The choice
+stays in devflow's own folder on this machine (`consent.json`), for this
+project, over whatever its devflow.yaml says of `sandbox`; a server a
+devflow.yaml names is not read. A context that leads to another endpoint than
+when you chose it is refused until you choose it again. `--server local` comes
+back.
+
+Before your yes it shows that docker's version, whether it is rootless, the
+image, what goes there and what stays. The image is pulled only on a yes of its
+own, and stays there. Nothing else does:
+
+- The commit, the exploit and the installed dependencies go as compressed
+  archives through the container's input, into memory the container alone has.
+  No folder and no docker socket is mounted, and no file is written there.
+- `.git`, `.env` files, keys and tools' credentials stay here, told by their
+  names, and a run lists what of the code stayed (`ran.left_out`). That is by
+  name alone: **a secret written in the code goes with it**.
+- A link that leads out of the project is left out. Of cargo's registry and
+  Go's module cache only what the project's lock names goes. At most 1536 MB,
+  before compression.
+- The container has the limits it has here: no network, no capability, a
+  read-only disk, a cap on memory (the copy's size added, since it is held
+  there), processors and processes. A docker that cannot hold one of them is
+  refused. None of this machine's environment goes in.
+- It ends by itself when its time is up or this side goes away, and is removed
+  by its name. devflow never prunes.
+- ssh is run with no question asked, no agent and no port lent to it, and the
+  host key held to what your ssh knows.
+
+A server that does not answer, or dependencies built for another system,
+processor or C library, leave the exploit not run, with why: never red, and
+never run here instead. Reports say `external docker`, never its name. A
+`security.stack` runs only on this machine.
 
 ### Languages
 

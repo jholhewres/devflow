@@ -123,7 +123,7 @@ fn the_file_says_who_switches_it_on() {
     let text = render(&Config::default());
     assert!(text.starts_with("# Devflow"), "{text}");
     assert!(
-        text.contains("never by an agent.\nenabled: false\n"),
+        text.contains("at their request with `--yes`.\nenabled: false\n"),
         "{text}"
     );
 }

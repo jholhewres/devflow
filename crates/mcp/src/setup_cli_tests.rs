@@ -22,6 +22,7 @@ fn wizard() -> Wizard {
         attack: true,
         test: Some("sh \"$DEVFLOW_EXPLOIT\"".to_owned()),
         image: None,
+        server: None,
         yes: false,
     }
 }

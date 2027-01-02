@@ -435,13 +435,31 @@ fn beside_javascript(tree: &Path) -> Vec<Place> {
 
 /// Whether the test at `at` is a browser tool's.
 fn a_browsers(at: &Path) -> bool {
+    names(at, &BROWSER)
+}
+
+/// Whether the test at `at` names any of `tools`; one too big is not read.
+fn names(at: &Path, tools: &[&str]) -> bool {
     std::fs::File::open(at)
         .ok()
         .and_then(|file| crate::fsguard::read_within(file, MOST_TEST).ok()?)
         .is_some_and(|raw| {
             let text = String::from_utf8_lossy(&raw);
-            BROWSER.iter().any(|tool| text.contains(tool))
+            tools.iter().any(|tool| text.contains(tool))
         })
+}
+
+/// Whether one of the first JavaScript tests of the project at `root`
+/// imports Bun's own runner.
+pub(crate) fn tests_import_bun(root: &Path) -> bool {
+    let read = std::cell::Cell::new(0);
+    first(root, &|at, name| {
+        javascript_test(name).is_some() && read.get() < MOST_TESTS && {
+            read.set(read.get() + 1);
+            names(at, &["\"bun:test\"", "'bun:test'"])
+        }
+    })
+    .is_some()
 }
 
 /// How `name` ends when it is a JavaScript test's: `.test.ts`, `.spec.js`.

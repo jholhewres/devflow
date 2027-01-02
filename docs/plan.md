@@ -1155,6 +1155,15 @@ repository of many brings its own `node_modules`. The canary of `devflow doctor
 --attack` goes where the project's JavaScript runner takes tests from, and when
 it takes none the doctor says so and blames no command.
 
+**0.16: where exploits run is the person's.** Docker on this machine comes first.
+When the person asks, a project's exploits run on the docker of another machine
+they reach (`crates/engine/src/server.rs`, [what goes there](security.md#another-machine)):
+nothing is mounted or left there, and nothing runs here in its place. `--yes` has
+an agent the person asked accept a setup, kept as an agent's, never what only they
+decide. An attack with a hypothesis at `block_on` never run is `unproven`, a skipped
+test refutes nothing, Vitest starts with a configuration of its own, and Bun is told
+by its `bunfig.toml` and its tests when no script names it.
+
 ## Release
 
 `VERSION` is the one version. `cargo xtask version-sync` writes it into the

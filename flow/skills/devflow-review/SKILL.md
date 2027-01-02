@@ -25,6 +25,15 @@ deserialization, template, cipher or credential: the answer's `scale` names
 it) gets it alone; anything else gets `review.reviewers`. A re-review gets it
 alone unless the file says `scale: false`.
 
+## Pace
+
+- Fix every finding that holds in one go, then review again once.
+- Below `review.block_on`, fix nothing in this cycle: list it to follow up.
+- The same cause a second time, at another place: stop patching and change
+  the design that lets it in.
+- The whole suite runs once, on the final candidate; until then, only the
+  tests of what changed.
+
 ## Ground rules
 
 - **Reviewers get the packet, never the history.** Each reviewer reads the

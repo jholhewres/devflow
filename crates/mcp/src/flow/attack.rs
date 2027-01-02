@@ -97,11 +97,23 @@ pub fn runs_on_its_own(state: &devflow_engine::State, switched_on: bool) -> Resu
     }
 }
 
+/// `config` with the server the person chose for the project's exploits, kept
+/// on this machine: nothing in a repository names one.
+pub fn on_server(
+    config: &Config,
+    consent: &crate::consent::Consent,
+    root: &std::path::Path,
+) -> Config {
+    let mut config = config.clone();
+    config.stages.attack.server = consent.server(root);
+    config
+}
+
 /// What an attack on its own runs on: the person's layer over the defaults,
 /// with the command that runs one exploit, and its image, as devflow detects
 /// them where the person's layer names none. No target is in force: one is
 /// the project's to list and the person's to confirm.
-pub fn own_config(project: &Project) -> Result<Config, String> {
+pub fn own_config(project: &Project, consent: &crate::consent::Consent) -> Result<Config, String> {
     let mut config = devflow_engine::layers::personal_only(&project::home())
         .map_err(|invalid| invalid.to_string())?;
     let root = project.root.as_path();
@@ -114,7 +126,7 @@ pub fn own_config(project: &Project) -> Result<Config, String> {
         }
     }
     config.security.targets.clear();
-    Ok(config)
+    Ok(on_server(&config, consent, root))
 }
 
 /// The configuration an attack with no item runs on: its own where devflow
@@ -128,7 +140,7 @@ pub fn config_without_item(
         state,
         consent.made(&project.root, devflow_engine::Ask::Enable),
     )? {
-        return own_config(project);
+        return own_config(project, consent);
     }
     super::config_for(project, state, consent, "attack").cloned()
 }
@@ -159,7 +171,7 @@ pub fn attack(server: &Server, params: Value) -> Result<Value, String> {
             .consent
             .made(&project.root, devflow_engine::Ask::Enable);
         if runs_on_its_own(&state, switched_on)? {
-            let config = own_config(&project)?;
+            let config = own_config(&project, &server.consent)?;
             let mut answer = if params.get("surface").is_some_and(|said| !said.is_null()) {
                 on_surface(server, &project, &config, &params, &super::review::reach)
             } else {
@@ -174,6 +186,7 @@ pub fn attack(server: &Server, params: Value) -> Result<Value, String> {
     let asked = crate::ready::before_attack(server, &project, launching)?;
     let state = project.read();
     let config = super::config_for(&project, &state, &server.consent, "attack")?;
+    let config = &on_server(config, &server.consent, &project.root);
     let mut answer = if params.get("surface").is_some_and(|said| !said.is_null()) {
         on_surface(server, &project, config, &params, &super::review::reach)
     } else if without_item(&params) {
@@ -647,6 +660,12 @@ fn started_stack(
     project: &Project,
     config: &Config,
 ) -> Result<(Option<devflow_engine::stack::Up>, Option<String>), String> {
+    if config.stages.attack.server.is_some() && config.security.stack.is_some() {
+        return Ok((
+            None,
+            Some(devflow_engine::sandbox::NO_STACK_THERE.to_owned()),
+        ));
+    }
     match stack_in_force(server, project, config) {
         Ok(Some((file, docker, confirmed))) => devflow_engine::stack::up(
             &docker,
@@ -963,7 +982,7 @@ pub fn on_item(
     let item = item_here(project, &id)?;
     // A change that loosens its own review is attacked on its BASE's settings.
     let (held, loosened) = crate::guard::in_force(project, &server.consent, config, &item.id);
-    let config = &held;
+    let config = &on_server(&held, &server.consent, &project.root);
     let runs = project.runs();
     // Refused before anything is written when it resolves in the checkout.
     let lineage = project.lineage();

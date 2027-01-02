@@ -2144,9 +2144,13 @@ fn proven(
     let (scratch, (command, found, stacked)) = match found {
         Ok(found) => found,
         Err(why) => {
+            // On the server the person chose, or nowhere.
+            let reason = match given.config.stages.attack.server {
+                Some(_) => format!("{why}: nothing runs here instead"),
+                None => format!("{why}: the session runs it"),
+            };
             for at in &tried {
-                hypotheses[*at]["ran"] =
-                    json!({ "result": "not_run", "reason": format!("{why}: the session runs it") });
+                hypotheses[*at]["ran"] = json!({ "result": "not_run", "reason": reason });
             }
             return 0;
         }
@@ -2397,6 +2401,13 @@ impl Exploits<'_> {
             "by": by, "at": head, "result": result, "reason": (given.redact)(&why), "when": when,
             "exit": ran.exit, "duration_ms": ran.duration_ms, "tail": (given.redact)(&tail),
         });
+        // What the copy left out, which the exploit may have needed.
+        if let Some(server) = &self.found.server {
+            let left = server.left();
+            if !left.is_empty() {
+                one["ran"]["left_out"] = json!(left);
+            }
+        }
         if timing {
             one["ran"]["timing"] = json!({ "runs": runs.0, "red": runs.1 });
         }

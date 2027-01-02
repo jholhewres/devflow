@@ -149,7 +149,7 @@ fn a_setup_with_yes_switches_devflow_on_shows_each_thing_and_keeps_it_as_an_agen
     let consent = shop.consent();
     assert_eq!(consent["enabled"], json!([named(&shop.root)]));
     for one in consent["given"].as_array().unwrap() {
-        assert_eq!(one["how"], "agent", "{consent}");
+        assert_eq!(one["by"], "agent", "{consent}");
     }
     assert!(!shop.home.path().join("config/devflow/credentials").exists());
 }
@@ -218,7 +218,7 @@ fn a_field_set_with_yes_is_shown_and_a_loopback_target_is_kept_as_an_agents() {
     let consent = shop.consent();
     let given = consent["given"].as_array().unwrap().last().unwrap().clone();
     assert_eq!(
-        (&given["what"], &given["how"]),
+        (&given["what"], &given["by"]),
         (&json!("security.targets"), &json!("agent"))
     );
 }
@@ -297,7 +297,7 @@ fn a_teams_command_is_confirmed_with_yes_shown_whole_and_kept_as_an_agents() {
     assert!(said.contains(&format!("\n  {command}\n")), "{said}");
     let given = shop.consent()["given"][0].clone();
     assert_eq!(
-        (&given["how"], &given["for"]),
+        (&given["by"], &given["for"]),
         (&json!("agent"), &json!("stage confirm"))
     );
 }

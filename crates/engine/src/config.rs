@@ -156,9 +156,9 @@ impl Verify {
 }
 
 words!(
-    /// Where the attack's exploits run: the first sandbox found here, bwrap
-    /// (its own network namespace), docker (no network, the image
-    /// `stages.attack.image` names), or none: the session runs them.
+    /// Where the attack's exploits run: docker here, else bwrap (`auto`), one
+    /// of the two by name, or nowhere (`off`: the session runs them). A docker
+    /// on another machine is the person's choice, never the file's.
     SandboxChoice { Auto = "auto", Bwrap = "bwrap", Docker = "docker", Off = "off" }
 );
 words!(
