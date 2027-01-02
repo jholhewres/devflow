@@ -133,6 +133,7 @@ fn the_sandbox_has_no_network_a_read_only_root_and_limits() {
         note: None,
     };
     let seen = Seen {
+        over: Vec::new(),
         deps: vec![Mount {
             from: PathBuf::from("/home/u/shop/node_modules"),
             to: PathBuf::from("/home/u/.cache/t1/node_modules"),

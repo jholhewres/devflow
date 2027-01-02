@@ -745,6 +745,8 @@ pub struct Seen {
     /// Folders made empty and writable for the run, before the caches
     /// mounted into them: a toolchain's home, its lock and build cache.
     pub writable: Vec<PathBuf>,
+    /// Folders inside a dependency folder made empty and writable over it.
+    pub over: Vec<PathBuf>,
     pub env: Vec<(String, String)>,
     pub prelude: Option<String>,
 }
@@ -1302,6 +1304,9 @@ pub fn argv(
             for mount in seen.deps.iter().chain(&seen.caches) {
                 argv.extend(["--ro-bind".into(), shown(&mount.from), shown(&mount.to)]);
             }
+            for at in &seen.over {
+                argv.extend(["--tmpfs".into(), shown(at)]);
+            }
             for (name, value) in &seen.env {
                 argv.extend(["--setenv".into(), name.clone(), value.clone()]);
             }
@@ -1355,6 +1360,9 @@ pub fn argv(
                     "-v".into(),
                     format!("{}:{}:ro", shown(&mount.from), shown(&mount.to)),
                 ]);
+            }
+            for at in &seen.over {
+                argv.extend(["--tmpfs".into(), format!("{}:mode=1777", shown(at))]);
             }
             for name in [EXPLOIT, EXPLOIT_TEST] {
                 argv.extend(["-e".into(), name.to_owned()]);
@@ -1564,6 +1572,53 @@ fn modules_of(root: &Path, folder: &Path) -> Option<PathBuf> {
     (at.real().ok()? == inside && at.is_dir()).then_some(at)
 }
 
+/// Where Vite writes a project's configuration before it loads it, in the
+/// `node_modules` nearest it.
+const VITE_TEMP: &str = ".vite-temp";
+
+/// That folder of each of `deps` that has one: mounted read-only as the rest
+/// is, Vitest would not start.
+fn vite_temps(deps: &[Mount]) -> Vec<PathBuf> {
+    deps.iter()
+        .filter(|dep| dep.from.ends_with(NODE_MODULES) && dep.from.join(VITE_TEMP).is_dir())
+        .map(|dep| dep.to.join(VITE_TEMP))
+        .collect()
+}
+
+/// `command`, told to read Vite's configuration as it is where a
+/// `node_modules` has no folder to write it in: there is nothing to mount
+/// over, and the checkout is never written. Vite does so from 6.1.
+fn vite_read_only(command: &str, tree: &Tree, writable: bool) -> String {
+    const RUN: &str = "vitest run ";
+    let lacks = || {
+        tree.deps
+            .iter()
+            .filter(|dep| dep.from.ends_with(NODE_MODULES))
+            .any(|dep| !dep.from.join(VITE_TEMP).is_dir())
+    };
+    let reads = || {
+        tree.deps.iter().any(|dep| {
+            let text = small_text(&dep.from.join("vite/package.json")).unwrap_or_default();
+            let package: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+            let mut parts = package["version"]
+                .as_str()
+                .unwrap_or_default()
+                .split('.')
+                .map_while(|part| part.parse::<u32>().ok());
+            (parts.next(), parts.next()) >= (Some(6), Some(1))
+        })
+    };
+    if writable
+        || !command.contains(RUN)
+        || command.contains("--configLoader")
+        || !lacks()
+        || !reads()
+    {
+        return command.to_owned();
+    }
+    command.replacen(RUN, &format!("{RUN}--configLoader runner "), 1)
+}
+
 /// A Rust run started from its attack's warm build ([`Tree::warm`]): that
 /// build mounted read-only at [`CARGO_WARM`], and copied first as the
 /// worktree's own `target`, or no `target` at all when the copy fails.
@@ -1681,6 +1736,7 @@ pub fn run_saying(
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let mut language = language(tree, sandbox.kind, home.as_deref(), &path);
     let command = unwrapped(command, &language);
+    let command = &vite_read_only(command, tree, sandbox.server.is_some());
     from_warm(&mut language, tree);
     let mut seen = Seen {
         deps: tree.deps.clone(),
@@ -1694,6 +1750,7 @@ pub fn run_saying(
         writable: language.writable,
         env: language.env,
         prelude: language.prelude,
+        over: vite_temps(&tree.deps),
     };
     for tool in language.tools {
         if !seen.tools.contains(&tool) {
@@ -1703,7 +1760,7 @@ pub fn run_saying(
     if let Some(server) = &sandbox.server {
         let image = sandbox.image.as_deref().unwrap_or_default();
         let given = server.run(image, tree, &seen, command, exploit, limits);
-        return ran_there(given, exploit.1, fails, began);
+        return ran_there(given, (command, exploit.1), fails, began);
     }
     let name = format!(
         "devflow-exploit-{}-{}",
@@ -1809,6 +1866,7 @@ pub fn run_saying(
     };
     let green = matches!(outcome, Outcome::Green);
     let (tail, reached, none_ran, env_error, as_said) = judged(&said, exploit.1, green, fails);
+    let none_ran = none_ran || (green && skipped(&said, exploit.1, command));
     Ran {
         outcome,
         exit,
@@ -1822,10 +1880,16 @@ pub fn run_saying(
     }
 }
 
+/// Whether a green run of `command` skipped its test
+/// ([`crate::attack::skipped`]).
+fn skipped(said: &str, test: &str, command: &str) -> bool {
+    crate::attack::skipped(said, test, !command.contains(EXPLOIT_TEST))
+}
+
 /// A run on the server, read as one here is.
 fn ran_there(
     given: crate::server::Given,
-    test: &str,
+    (command, test): (&str, &str),
     fails: Option<(&str, &str)>,
     began: Instant,
 ) -> Ran {
@@ -1840,6 +1904,7 @@ fn ran_there(
     };
     let green = outcome == Outcome::Green;
     let (tail, reached, none_ran, env_error, as_said) = judged(&said, test, green, fails);
+    let none_ran = none_ran || (green && skipped(&said, test, command));
     Ran {
         outcome,
         exit,

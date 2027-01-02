@@ -2520,7 +2520,7 @@ fn ended(ran: &sandbox::Ran) -> (&'static str, &'static str, String) {
         Outcome::Green if ran.none_ran => (
             "tried",
             "not_run",
-            "green, but the output says no test ran: its name or place matched none of the runner's".to_owned(),
+            "green, but the output says no test ran, or that one was skipped: its name or place matched none of the runner's, or its file skips it".to_owned(),
         ),
         Outcome::Green => (
             "refuted",
@@ -2721,6 +2721,43 @@ pub fn as_said(said: &str, words: &str, code: &str) -> bool {
 /// Whether a run's output says it ran no test: a green one shows nothing.
 pub fn none_ran(said: &str) -> bool {
     NONE_RAN.iter().any(|marker| said.contains(marker)) || bun_ran_none(said)
+}
+
+/// What a line starts with when it names a test that was skipped: Bun's,
+/// Go's, jest's and vitest's.
+const SKIPS: [&str; 6] = ["(skip) ", "(todo) ", "--- SKIP: ", "○ ", "↓ ", "✎ "];
+
+/// Whether a green run skipped the exploit's own test: a line names it as
+/// skipped, or, where the command runs a `whole` file, its counts say one
+/// was, which may be it. Of a command that picks the test by its name, the
+/// others it skips say nothing.
+pub fn skipped(said: &str, test: &str, whole: bool) -> bool {
+    let by_name = said.lines().map(str::trim).any(|line| {
+        let says = SKIPS.iter().any(|sign| line.starts_with(sign))
+            || line.ends_with("... ignored")
+            || line.contains("... ignored, ")
+            || line.contains(" SKIPPED")
+            || line.contains(" XFAIL");
+        says && named(line, test)
+    });
+    by_name || (whole && said.lines().any(counts_a_skip))
+}
+
+/// Whether a line counts a test that was skipped, or that failed as its
+/// file expected: `1 passed | 1 skipped (2)`, ` 1 skip`, `Skipped: 1`.
+fn counts_a_skip(line: &str) -> bool {
+    const AFTER: [&str; 5] = ["skipped", "skip", "todo", "xfailed", "ignored"];
+    const BEFORE: [&str; 2] = ["Skipped:", "Incomplete:"];
+    let some = |word: &str| {
+        word.trim_matches(|one: char| !one.is_ascii_digit())
+            .parse::<u32>()
+            .is_ok_and(|count| count > 0)
+    };
+    let words: Vec<&str> = line.split_whitespace().collect();
+    words.windows(2).any(|pair| {
+        let plain = pair[1].trim_end_matches([',', ';', '.', ')']);
+        (some(pair[0]) && AFTER.contains(&plain)) || (BEFORE.contains(&pair[0]) && some(pair[1]))
+    })
 }
 
 /// Whether the output says the test broke before it began: one of
@@ -3108,13 +3145,32 @@ pub fn env_warning(report: &Value) -> Option<Value> {
 /// The verdict of an attack that shows nothing either way ([`unanswered`]).
 pub const INCONCLUSIVE: &str = "inconclusive";
 
+/// The verdict of an attack with a hypothesis at `block_on` nobody ran
+/// ([`unrun`]): nothing shows its hole, and nothing shows it is not there.
+pub const UNPROVEN: &str = "unproven";
+
+/// The hypotheses at `block_on` no run settled, one its environment stopped
+/// aside ([`env_held`]): each is run, or read and refuted, before the attack
+/// approves. A variant outside the diff is followed up apart.
+pub fn unrun<'a>(report: &'a Value, block_on: &[Severity]) -> Vec<&'a Value> {
+    report["hypotheses"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|one| one["status"] == "tried" || one["status"] == "not_run")
+        .filter(|one| !outside_diff(one) && !one["ran"]["env_error"].is_string())
+        .filter(|one| held_severity(one).is_some_and(|severity| block_on.contains(&severity)))
+        .collect()
+}
+
 /// The attack's verdict: a confirmed hypothesis at `block_on` asks for
 /// changes, as does a confirmed hole carried past the cap, not shown fixed,
 /// and a fixed hole not proven yet ([`fixed`]), at the severity it was
 /// confirmed at, as the gate holds it; followed up instead on a range
 /// already in production. A variant found outside the diff is followed up
 /// apart ([`outside_diff`]). One nobody answered, or with no hypothesis, is
-/// [`INCONCLUSIVE`]: it shows nothing, so it approves nothing.
+/// [`INCONCLUSIVE`]: it shows nothing, so it approves nothing. Nor does one
+/// that left a hypothesis at `block_on` not run: it is [`UNPROVEN`].
 pub fn verdict(report: &Value, block_on: &[Severity], retro: bool) -> &'static str {
     let could_not_run = !env_held(report, block_on).is_empty();
     let past_cap = report["carried"]
@@ -3134,6 +3190,7 @@ pub fn verdict(report: &Value, block_on: &[Severity], retro: bool) -> &'static s
         .any(|one| held_severity(one).is_some_and(|severity| block_on.contains(&severity)));
     match (holds || could_not_run, retro) {
         (false, _) if unanswered(report) => INCONCLUSIVE,
+        (false, _) if !unrun(report, block_on).is_empty() => UNPROVEN,
         (false, _) => "approve",
         (true, false) => "request_changes",
         (true, true) => "follow_up",
@@ -3204,6 +3261,16 @@ pub fn settled(report: &mut Value, block_on: &[Severity]) {
         .collect();
     report["pending"] = json!(pending);
     report["verdict"] = json!(verdict(report, block_on, retro));
+    let left: Vec<Value> = unrun(report, block_on)
+        .iter()
+        .map(|one| one["id"].clone())
+        .collect();
+    match (left.is_empty(), report.as_object_mut()) {
+        (true, Some(report)) => {
+            report.remove("unrun");
+        }
+        _ => report["unrun"] = json!(left),
+    }
     report["metrics"] = crate::attack_metrics::of_report(report);
 }
 
@@ -6367,6 +6434,10 @@ pub fn summary(done: &Done) -> Value {
         "counts": report["counts"],
         "attackers": report["attackers"],
     });
+    // What holds the approval: each run, or read and refuted.
+    if report["unrun"].is_array() {
+        answer["unrun"] = report["unrun"].clone();
+    }
     // Several exploits stopped on one error of their environment: the
     // command to fix before any of them shows anything.
     if report["env_warning"].is_object() {

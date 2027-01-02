@@ -720,7 +720,27 @@ fn attack_missing(looked: &Looked, missing: &mut Vec<String>) {
             proofs(looked, report, missing);
             past_cap(looked, report, missing);
             could_not_run(looked, report, missing);
+            never_run(looked, report, missing);
         }
+    }
+}
+
+/// Each hypothesis at `block_on` nobody ran ([`crate::attack::unrun`]).
+fn never_run(looked: &Looked, report: &Value, missing: &mut Vec<String>) {
+    let left = crate::attack::unrun(report, &looked.config.review.block_on);
+    missing.extend(left.iter().take(NAMED).map(|one| {
+        format!(
+            "the hypothesis `{}:{}` {} was never run, so nothing shows its hole is not there: run its exploit in the session and send `verified`, confirmed or refuted (devflow-attack)",
+            word(one, "file"),
+            one.get("line").and_then(Value::as_u64).unwrap_or_default(),
+            word(one, "title")
+        )
+    }));
+    if left.len() > NAMED {
+        missing.push(format!(
+            "and {} more hypotheses never run (devflow-attack)",
+            left.len() - NAMED
+        ));
     }
 }
 

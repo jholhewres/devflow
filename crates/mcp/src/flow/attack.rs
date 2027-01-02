@@ -1190,6 +1190,7 @@ fn settled(
     // An attack cut short, or with holes it did not run, is not over.
     let over = attack::answered_whole(report)
         && attack::env_held(report, block_on).is_empty()
+        && attack::unrun(report, block_on).is_empty()
         && attack::past_cap(report).next().is_none()
         && covered.reopened.is_empty();
     if !over {
