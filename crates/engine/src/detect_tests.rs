@@ -730,3 +730,121 @@ fn a_scanner_named_in_set_is_added_as_a_check_its_script_runs() {
         "a check named otherwise is no new `gitleaks`"
     );
 }
+
+fn bun_found(files: &[(&str, &str)]) -> Option<(String, String)> {
+    let dir = project(files);
+    let detected = detected(dir.path(), Machine::default());
+    exploit_test_at(dir.path(), &detected).map(|found| (found.command, found.image))
+}
+
+/// Bun's own runner, told by the project's test script, or by its packages'
+/// under a bun lockfile; a project that tests with another keeps it.
+#[test]
+fn a_project_that_tests_with_bun_has_an_exploit_command() {
+    let bun = Some((BUN_EXPLOIT.to_owned(), "oven/bun:1".to_owned()));
+    let script = |test: &str| format!("{{ \"scripts\": {{ \"test\": \"{test}\" }} }}");
+    for test in [
+        "bun test",
+        "NODE_ENV=test bun test --coverage src",
+        "tsc && bun test",
+    ] {
+        assert_eq!(bun_found(&[("package.json", &script(test))]), bun, "{test}");
+    }
+    let typed =
+        "{ \"scripts\": { \"test\": \"bun test\" }, \"devDependencies\": { \"vitest\": \"3\" } }";
+    assert_eq!(bun_found(&[("package.json", typed)]), bun);
+    let split =
+        "{ \"scripts\": { \"test\": \"bun run test:unit\", \"test:unit\": \"bun test src\" } }";
+    assert_eq!(bun_found(&[("package.json", split), ("bun.lock", "")]), bun);
+    let members = "{ \"workspaces\": [\"packages/*\", \"web\"] }";
+    let filtered = "{ \"workspaces\": { \"packages\": [\"packages/*\"] }, \"scripts\": { \"test\": \"turbo test\" } }";
+    let api = script("bun test");
+    for (root, member) in [
+        (members, "packages/api/package.json"),
+        (members, "web/package.json"),
+        (filtered, "packages/api/package.json"),
+    ] {
+        for lock in ["bun.lock", "bun.lockb"] {
+            assert_eq!(
+                bun_found(&[("package.json", root), (lock, ""), (member, &api)]),
+                bun,
+                "{root} {member}"
+            );
+        }
+        assert_eq!(
+            bun_found(&[("package.json", root), (member, &api)]),
+            None,
+            "no bun lockfile"
+        );
+    }
+    for other in [
+        "bun run mocha",
+        "bun run test:unit",
+        "bunx mocha",
+        "node --test",
+        "bun testing",
+    ] {
+        assert_eq!(
+            bun_found(&[("package.json", &script(other)), ("bun.lock", "")]),
+            None,
+            "{other}"
+        );
+    }
+    let vitest =
+        "{ \"scripts\": { \"test\": \"vitest run\" }, \"devDependencies\": { \"vitest\": \"3\" } }";
+    assert_eq!(
+        bun_found(&[("package.json", vitest), ("bun.lock", "")])
+            .expect("vitest")
+            .0,
+        "bunx vitest run \"$DEVFLOW_EXPLOIT\""
+    );
+}
+
+/// The image is of the version the project pins, and never what a tag
+/// could not be.
+#[test]
+fn a_bun_projects_image_is_of_the_version_it_pins() {
+    let image = |extra: &str, files: &[(&str, &str)]| {
+        let package = format!("{{ \"scripts\": {{ \"test\": \"bun test\" }}{extra} }}");
+        let mut all = vec![("package.json", package.as_str())];
+        all.extend(files);
+        bun_found(&all).expect("bun").1
+    };
+    assert_eq!(image("", &[]), "oven/bun:1");
+    assert_eq!(
+        image(", \"packageManager\": \"bun@1.2.3+sha256.ab\"", &[]),
+        "oven/bun:1.2.3"
+    );
+    assert_eq!(
+        image(
+            ", \"packageManager\": \"bun@1.2.3\"",
+            &[(".bun-version", "1.1.0\n")]
+        ),
+        "oven/bun:1.2.3"
+    );
+    assert_eq!(image("", &[(".bun-version", "v1.1.0\n")]), "oven/bun:1.1.0");
+    for (range, tag) in [
+        ("1.2.5", "1.2.5"),
+        ("~1.2.5", "1.2"),
+        ("1.2.x", "1.2"),
+        ("^1.2.5", "1"),
+        (">=1.1.0", "1"),
+        ("1.x", "1"),
+        ("*", "1"),
+        (">=1.0 <2 --privileged", "1"),
+    ] {
+        assert_eq!(
+            image(&format!(", \"engines\": {{ \"bun\": \"{range}\" }}"), &[]),
+            format!("oven/bun:{tag}"),
+            "{range}"
+        );
+    }
+    assert_eq!(
+        image(", \"packageManager\": \"pnpm@9.1.0\"", &[]),
+        "oven/bun:1"
+    );
+    assert_eq!(
+        image("", &[(".bun-version", "canary --network=host\n")]),
+        "oven/bun:1"
+    );
+}

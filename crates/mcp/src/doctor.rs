@@ -772,6 +772,7 @@ impl Trial {
     /// The canary run in a throwaway worktree under `scratch`: how each of
     /// its two tests came back, and whether the attack is ready.
     fn ran(&self, scratch: &Path, limits: devflow_engine::sandbox::Limits) -> Vec<Said> {
+        use devflow_engine::canary::NoCanary;
         let canary = match devflow_engine::canary::run(
             &self.root,
             &self.head,
@@ -781,7 +782,8 @@ impl Trial {
             limits,
         ) {
             Ok(canary) => canary,
-            Err(why) => {
+            Err(NoCanary::NoPlace(places)) => return vec![no_place(&places)],
+            Err(NoCanary::Unwritten(why)) => {
                 return vec![bad(format!(
                     "the canary could not be written in a throwaway worktree of HEAD {}: {why}",
                     self.short()
@@ -800,6 +802,23 @@ impl Trial {
         }
         said
     }
+}
+
+/// That no place took the canary: to fix, for nothing is proven, and with no
+/// field to change, for the command may be right.
+fn no_place(places: &[String]) -> Said {
+    bad(format!(
+        "no place was found for the canary: the command ran and its runner said it ran no test, \
+         with the canary at {}. So this shows nothing of the attack, neither that it works nor \
+         that its command is wrong. The runner takes tests only from where its configuration \
+         says (`include`, `exclude`, `projects`, `testMatch`): run one of the project's own \
+         unit tests with stages.attack.test to see that it does",
+        places
+            .iter()
+            .map(|place| format!("`{place}`"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    ))
 }
 
 /// How one canary came back: as it should, or why not, with the line that

@@ -986,3 +986,53 @@ fn dockers_own_line_is_read_from_its_stderr_alone_and_holds_no_control_character
         other => panic!("{other:?}: {}", escaped.tail),
     }
 }
+
+/// A package of a repository of many sees its own `node_modules` too, from
+/// the checkout or, for a detached tree, from the main one; a link to
+/// another place is not followed.
+#[test]
+fn a_packages_own_node_modules_reach_its_exploit() {
+    let (dir, root) = repo();
+    for folder in ["packages/api", "packages/web", "packages/linked", "docs"] {
+        std::fs::create_dir_all(root.join(folder)).expect("folder");
+    }
+    for folder in ["packages/api", "packages/web", "packages/linked"] {
+        std::fs::write(root.join(folder).join("package.json"), "{}").expect("package");
+    }
+    std::fs::write(root.join("docs/a.md"), "a").expect("docs");
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "packages"]);
+    let head = crate::git::head_of(&root).expect("head");
+    for own in ["packages/api", "docs"] {
+        std::fs::create_dir_all(root.join(own).join("node_modules/lib")).expect("deps");
+    }
+    let outside = dir.path().join("outside");
+    std::fs::create_dir_all(&outside).expect("outside");
+    crate::agents::tests::linked(&outside, root.join("packages/linked/node_modules"))
+        .expect("link");
+    let wanted = |at: &Path, tree: &Tree| {
+        let to: Vec<PathBuf> = tree.deps.iter().map(|one| one.to.clone()).collect();
+        assert_eq!(
+            to,
+            [
+                at.join("node_modules"),
+                at.join("packages/api/node_modules")
+            ]
+        );
+        assert_eq!(
+            tree.deps[1].from.real().unwrap(),
+            root.join("packages/api/node_modules").real().unwrap()
+        );
+    };
+    let at = dir.path().join("own-tree");
+    let tree = tree_at(&root, &head, &at).expect("tree");
+    wanted(&at, &tree);
+    drop(tree);
+    let review = dir.path().join("review");
+    crate::git::add_detached(&root, &review, &head).expect("review tree");
+    let at = dir.path().join("exploit-tree");
+    let tree = tree_at(&review, &head, &at).expect("tree");
+    wanted(&at, &tree);
+    drop(tree);
+    crate::git::remove_detached(&root, &review);
+}

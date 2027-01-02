@@ -5062,3 +5062,55 @@ fn an_answer_with_a_wide_character_before_a_colon_is_read() {
     let read = read_answer(&said.to_string()).expect("read");
     assert_eq!(read["cases"].as_array().map(Vec::len), Some(1), "{read}");
 }
+
+/// Bun shows the code around an error and repeats a filter that matched
+/// nothing, each with the test's name in it: only its `(fail)` line says
+/// the test ran and failed.
+#[test]
+fn a_bun_test_is_reached_only_when_bun_says_it_failed() {
+    let test = "forged sessions accepts a cookie";
+    let failed = "bun test v1.4.5 (0123456789)\n\nt/red.test.ts:\n2 | test(\"accepts\")\nerror: accepted\n(fail) forged sessions > accepts a cookie [0.30ms]\n\n 1 pass\n 1 fail\nRan 2 tests across 1 file. [9.00ms]\n";
+    assert!(reached(failed, test));
+    assert!(!none_ran(failed));
+    assert!(reached(
+        "bun test v1.4.5 (0123456789)\n(fail) who admin [0.52ms]\n 1 pass\n 1 fail\n",
+        "who %s"
+    ));
+    let shown = "1 | describe(\"forged sessions\", () => { /* forged sessions accepts a cookie */ let = ; });\nerror: Unexpected ;\n";
+    for unreached in [
+        // A file that does not load, as newer and older versions say it.
+        format!("bun test v1.4.5 (0123456789)\n\nt/red.test.ts:\n\n# Unhandled error between tests\n-------\n{shown}-------\n\n 0 pass\n 1 fail\n 1 error\n"),
+        format!("bun test v1.1.0 (01234567)\n\nt/red.test.ts:\n{shown}\n 0 pass\n 1 fail\n"),
+        // A hook that broke before the test.
+        format!("bun test v1.4.5 (0123456789)\n{shown}(fail) (unnamed) [0.26ms]\n\n 0 pass\n 1 fail\n"),
+        // A name that matches none.
+        "bun test v1.4.5 (0123456789)\n\nerror: regex \"forged sessions accepts a cookie$\" matched 0 tests. Searched 1 file (skipping 2 tests) [18.00ms]\n".to_owned(),
+    ] {
+        assert!(!reached(&unreached, test), "{unreached}");
+    }
+    let missing = "bun test v1.4.5 (0123456789)\nerror: Cannot find package 'nopkg' from '/w/t/x.test.ts'\n 0 pass\n 1 fail\n";
+    assert!(env_failed(missing, test, false).is_some());
+}
+
+/// Green or not, a bun run that ran no test says so in its counts or its
+/// filter's message.
+#[test]
+fn a_bun_run_with_no_test_of_its_own_ran_none() {
+    for said in [
+        "bun test v1.4.5 (0123456789)\n\n 0 pass\n 0 fail\nRan 0 tests across 1 file. [4.00ms]\n",
+        "bun test v1.4.5 (0123456789)\n(skip) only skipped\n\n 0 pass\n 1 skip\n 0 fail\nRan 1 test across 1 file. [5.00ms]\n",
+        "bun test v1.1.0 (01234567)\n(skip) a\n\n 0 pass\n 2 skip\n 0 fail\nRan 2 tests across 1 files. [25.00ms]\n",
+        "bun test v1.4.5 (0123456789)\nerror: regex \"x$\" matched 0 tests. Searched 1 file (skipping 2 tests) [18.00ms]\n",
+        "bun test v1.4.5 (0123456789)\nThe following filters did not match any test files:\n ./t/x.test.ts\n",
+        "bun test v1.4.5 (0123456789)\nTest filter \"./t/x.test.ts\" had no matches in --cwd=\"/w\"\n",
+    ] {
+        assert!(none_ran(said), "{said}");
+    }
+    for said in [
+        "bun test v1.4.5 (0123456789)\n(pass) plain [0.11ms]\n\n 1 pass\n 0 fail\nRan 1 test across 1 file. [9.00ms]\n",
+        "bun test v1.4.5 (0123456789)\n(fail) plain [0.11ms]\n\n 0 pass\n 1 fail\nRan 1 test across 1 file. [9.00ms]\n",
+        "PASS src/a.test.js\n 0 pass\n 0 fail\n",
+    ] {
+        assert!(!none_ran(said), "{said}");
+    }
+}

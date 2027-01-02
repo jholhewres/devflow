@@ -1343,7 +1343,71 @@ pub fn tree_at(checkout: &Path, commit: &str, at: &Path) -> Result<Tree, String>
             tree.deps.push(Mount { from, to });
         }
     }
+    let mut roots = vec![checkout.to_path_buf()];
+    roots.extend(main_worktree(checkout));
+    for folder in packages_of(at) {
+        let to = at.join(&folder).join(NODE_MODULES);
+        let Some(from) = roots.iter().find_map(|root| modules_of(root, &folder)) else {
+            continue;
+        };
+        if std::fs::symlink_metadata(&to).is_err() {
+            std::fs::create_dir(&to).map_err(|err| format!("{}: {err}", to.display()))?;
+            tree.deps.push(Mount { from, to });
+        }
+    }
     Ok(tree)
+}
+
+const NODE_MODULES: &str = "node_modules";
+/// The most packages of a repository whose own `node_modules` a run sees:
+/// each is a mount.
+const MOST_PACKAGES: usize = 100;
+/// The most folders deep, and the most entries read, looking for them.
+const MOST_PACKAGE_DEPTH: usize = 5;
+const MOST_PACKAGE_ENTRIES: usize = 20_000;
+
+/// The folders below the root of the worktree at `tree` that hold a
+/// `package.json`, from that root: a repository of many packages keeps in
+/// each what the root's `node_modules` does not hold (another version, or
+/// links to it). No link is followed.
+fn packages_of(tree: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut seen = 0;
+    let mut folders = std::collections::VecDeque::from([(PathBuf::new(), 0)]);
+    while let Some((folder, depth)) = folders.pop_front() {
+        let Ok(entries) = std::fs::read_dir(tree.join(&folder)) else {
+            continue;
+        };
+        let mut below = Vec::new();
+        for entry in entries.flatten() {
+            seen += 1;
+            if seen > MOST_PACKAGE_ENTRIES || found.len() == MOST_PACKAGES {
+                return found;
+            }
+            let (Ok(kind), name) = (entry.file_type(), entry.file_name()) else {
+                continue;
+            };
+            if kind.is_file() && name == "package.json" && depth > 0 {
+                found.push(folder.clone());
+            }
+            let hidden = name.to_string_lossy().starts_with('.');
+            let installed = DEPENDENCIES.iter().any(|dep| name == *dep);
+            if kind.is_dir() && depth < MOST_PACKAGE_DEPTH && !hidden && !installed {
+                below.push(folder.join(name));
+            }
+        }
+        below.sort();
+        folders.extend(below.into_iter().map(|folder| (folder, depth + 1)));
+    }
+    found
+}
+
+/// The `node_modules` of the package at `folder` of `root`, when it is a
+/// folder of its own, reached through no link.
+fn modules_of(root: &Path, folder: &Path) -> Option<PathBuf> {
+    let at = root.join(folder).join(NODE_MODULES);
+    let inside = root.real().ok()?.join(folder).join(NODE_MODULES);
+    (at.real().ok()? == inside && at.is_dir()).then_some(at)
 }
 
 /// A Rust run started from its attack's warm build ([`Tree::warm`]): that

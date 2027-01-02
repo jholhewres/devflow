@@ -459,9 +459,10 @@ its text and written on a yes:
   devflow.yaml, and the attack stage on for attacks asked by name where it
   is off);
 - the exploit test command, from the project's runner: `npx jest
-  "$DEVFLOW_EXPLOIT"`, `vitest run`, `cargo test --test`, `go test -run`,
-  `pytest`, `phpunit`, `pest`;
-- the docker image for that runner (`node:22`; `rust:1`, or the version a
+  "$DEVFLOW_EXPLOIT"`, `vitest run`, `bun test`, `cargo test --test`,
+  `go test -run`, `pytest`, `phpunit`, `pest`;
+- the docker image for that runner (`node:22`; `oven/bun:1`, or the version
+  `packageManager`, `.bun-version` or `engines` pins; `rust:1`, or the version a
   `rust-toolchain` pins; `golang:1`; `python:3.N`, the version the
   project's venv was made with; `composer:2` for PHP, since the official
   `php` image has no `mbstring`, which PHPUnit and Pest need), when docker
@@ -1689,7 +1690,7 @@ or `.github/workflows`, a make variable read where the file sets it, a
 commented line not read; only when no line runs `go test` are a `go build`,
 `go vet` or `go run` line's tags taken. The attack's question proposes it
 so. Cargo and Go run the test
-the exploit names; jest, vitest, pytest, PHPUnit and Pest run the
+the exploit names; jest, vitest, bun, pytest, PHPUnit and Pest run the
 exploit's whole file, so green there is every test of that file passing.
 `auto` tries bwrap for real and falls back to docker: bwrap needs
 unprivileged user namespaces, which Ubuntu restricts from 23.10
@@ -1717,10 +1718,15 @@ throwaway worktree, placed as an exploit is: the checkout is never written,
 and a place a link takes out of the worktree is refused. It goes where the
 runner finds a test of the project: a folder of its own in the Go module,
 the `tests` of the first Rust package (a workspace's root holds none),
-beside a JavaScript project's first test file and named as it is, `tests`
-for Python and PHP. With no sandbox here, or no command set, it says the
+beside a JavaScript project's own tests and named as they are, `tests`
+for Python and PHP. A JavaScript runner may leave some of those folders out
+(an `e2e` of browser tests): where it says it ran no test, the canary goes to
+the next, one place of each kind first, five at most and then the root, and a
+test that names Playwright or Cypress gives no place. When none is taken the
+doctor says it found no place and ends non-zero, with no command to change:
+nothing was proven, and a command that runs no test at all ends the same way. With no sandbox here, or no command set, it says the
 session would run the exploits and fails nothing. It has a canary for jest,
-vitest, cargo, go, pytest, PHPUnit and Pest; of a command of any other
+vitest, bun, cargo, go, pytest, PHPUnit and Pest; of a command of any other
 runner it says so, and fails nothing. The plain `devflow doctor` names it
 beside the sandbox it found, and says when `stages.attack.test` is not set.
 
@@ -1733,11 +1739,19 @@ confirmed by the sandbox, green refuted.
 
 | Language | Exploit command | Image | What the run sees besides the worktree |
 |---|---|---|---|
-| Node | `npx jest "$DEVFLOW_EXPLOIT"`, `vitest run` (`pnpm exec`, `yarn`) | `node:22` | `node_modules` |
+| Node | `npx jest "$DEVFLOW_EXPLOIT"`, `vitest run` (`pnpm exec`, `yarn`) | `node:22` | `node_modules`, each package's own too |
+| Bun | `bun test ./<file>`, from the folder of the nearest `bunfig.toml` | `oven/bun:1`, or the version the project pins | `node_modules`, each package's own too |
 | Rust | `cargo test --offline --test <file> -- <name>` | `rust:1`, or the version a `rust-toolchain` pins | `~/.cargo/registry` and `~/.cargo/git` as its `CARGO_HOME`, never its credentials or configuration; `CARGO_NET_OFFLINE`; a target of its own in the worktree, copied from the attack's one build of HEAD |
 | Go | `go test -run <name> ./<folder>` | `golang:1` | the module cache (`go env GOMODCACHE`), `GOPROXY=off`, `GOTOOLCHAIN=local`, a build cache of its own; a committed `vendor/` is used as it is |
 | Python | `python -m pytest "$DEVFLOW_EXPLOIT"` (`uv run`, `poetry run`, `pipenv run`) | `python:3.N`, the venv's | the project's venv (`.venv`, `venv`, or the one poetry or pipenv keeps elsewhere), made the one `python` runs, an editable install pointing at the worktree |
 | PHP | `vendor/bin/phpunit` or `vendor/bin/pest`, also behind `composer test` (a project of each) | `composer:2` | `vendor` |
+
+A project tests with Bun when a test script of its `package.json` runs `bun
+test`, or, under a `bun.lock`, one of its workspaces' does and none installs
+Vitest or Jest. Its `bunfig.toml` holds, what it loads first too, but for
+`pathIgnorePatterns`, which would leave the exploit's file out. Bun shows the
+code around an error that stopped a file from loading, its tests' names in it:
+only its `(fail)` line says a test ran and failed.
 
 In the sandbox, `uv run`, `poetry run` or `pipenv run` before the command
 is dropped: the sandbox makes the project's venv the one `python` runs,

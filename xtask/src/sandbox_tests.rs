@@ -27,7 +27,7 @@ fn none_here() -> Here {
     Here {
         sandbox: Err(NO_SANDBOX.to_owned()),
         go: None,
-        switched: vec![None, None],
+        switched: vec![None, None, None],
     }
 }
 
@@ -59,7 +59,7 @@ fn a_sandbox_without_go_leaves_out_only_the_tests_that_run_go() {
     let here = Here {
         sandbox: Ok(docker("node:24-alpine")),
         go: Some(Err("the image node:24-alpine has no go".to_owned())),
-        switched: vec![None, None],
+        switched: vec![None, None, None],
     };
     let said = said(&here).join("\n");
     assert!(
@@ -78,7 +78,7 @@ fn a_sandbox_that_runs_go_runs_every_test_that_needs_one_and_a_required_check_pa
     let here = Here {
         sandbox: Ok(docker("golang:alpine")),
         go: Some(Ok(())),
-        switched: vec![None, None],
+        switched: vec![None, None, Some("oven/bun:1".to_owned())],
     };
     let said = said(&here);
     assert_eq!(
@@ -88,6 +88,11 @@ fn a_sandbox_that_runs_go_runs_every_test_that_needs_one_and_a_required_check_pa
     let all = said.join("\n");
     assert!(TESTS.iter().all(|test| !all.contains(test.test)), "{all}");
     assert!(passes(&here, true));
+    let without_bun = Here {
+        switched: vec![None, None, None],
+        ..here
+    };
+    assert!(!passes(&without_bun, true), "required, Bun's would not run");
 }
 
 #[test]
@@ -96,7 +101,11 @@ fn a_file_a_variable_switches_on_says_how_until_it_is_on() {
     assert!(off.contains("sandbox-check: crates/engine/tests/a_stack_is_attacked_on_its_private_network.rs did not run: DEVFLOW_STACK_IMAGE switches it on, naming an image with redis-cli, with docker"), "{off}");
     assert!(off.contains("sandbox-check: crates/engine/tests/each_language_runs_its_exploit_in_the_sandbox.rs did not run: DEVFLOW_SANDBOX_LANGUAGES=1 switches it on"), "{off}");
     let mut here = none_here();
-    here.switched = vec![Some("yes".to_owned()), Some("redis:7-alpine".to_owned())];
+    here.switched = vec![
+        Some("yes".to_owned()),
+        Some("redis:7-alpine".to_owned()),
+        None,
+    ];
     let on = said(&here).join("\n");
     assert!(on.contains("sandbox-check: DEVFLOW_STACK_IMAGE switches on crates/engine/tests/a_stack_is_attacked_on_its_private_network.rs"), "{on}");
     assert!(
@@ -170,4 +179,10 @@ fn ci_requires_on_linux_that_the_tests_needing_a_sandbox_run() {
         .expect("the sandbox's image");
     assert!(pinned(image), "{image}");
     assert!(ci.contains("echo \"DEVFLOW_SANDBOX_IMAGE=$sandbox\""));
+    let bun = ci
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("bun="))
+        .expect("bun's image");
+    assert!(pinned(bun), "{bun}");
+    assert!(ci.contains("echo \"DEVFLOW_BUN_IMAGE=$bun\""));
 }

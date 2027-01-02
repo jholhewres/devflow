@@ -243,6 +243,12 @@ impl Files<'_> {
             .is_some_and(|meta| meta.is_file())
     }
 
+    /// Whether any of `names` is there, whatever it holds: a lockfile may
+    /// be no text.
+    fn any_there(&self, names: &[&str]) -> bool {
+        names.iter().any(|name| self.has(name))
+    }
+
     fn any(&self, names: &[&str]) -> Option<String> {
         names
             .iter()
@@ -938,14 +944,171 @@ pub struct ExploitTest {
 /// exploit, its package said from there.
 pub const GO_EXPLOIT: &str = "d=$(dirname -- \"$DEVFLOW_EXPLOIT\"); m=$d; while [ \"$m\" != . ] && [ \"$m\" != / ] && [ ! -f \"$m/go.mod\" ]; do m=$(dirname -- \"$m\"); done; p=.; [ \"$d\" != \"$m\" ] && p=./${d#\"$m\"/}; cd -- \"$m\" && go test -v -run \"$DEVFLOW_EXPLOIT_TEST\" \"$p\"";
 
+/// The Bun exploit test: from the folder of the `bunfig.toml` nearest the
+/// exploit, which names what its tests load first, else from the root. The
+/// exploit is a path (`./`), never a filter; a `pathIgnorePatterns` of the
+/// project, which would leave it out, is set aside for it.
+pub const BUN_EXPLOIT: &str = "d=$(dirname -- \"$DEVFLOW_EXPLOIT\"); while [ \"$d\" != . ] && [ \"$d\" != / ] && [ ! -f \"$d/bunfig.toml\" ]; do d=$(dirname -- \"$d\"); done; f=./${DEVFLOW_EXPLOIT#\"$d\"/}; cd -- \"$d\" && if grep -qs pathIgnorePatterns bunfig.toml; then set -- --path-ignore-patterns=.devflow-none; fi && bun test \"$@\" \"$f\"";
+
+/// Whether `line` runs Bun's own test runner, as words of a command: not
+/// `bun run test`, nor a script named `test:unit`.
+pub(crate) fn runs_bun_test(line: &str) -> bool {
+    let words: Vec<&str> = line
+        .split(|ch: char| ch.is_whitespace() || "\"'`;&|()".contains(ch))
+        .filter(|word| !word.is_empty())
+        .collect();
+    words.windows(2).any(|pair| pair == ["bun", "test"])
+}
+
+/// A `package.json` the project keeps, read.
+fn package_at(files: &Files, name: &str) -> Option<serde_json::Value> {
+    serde_json::from_str(&files.read(name)?).ok()
+}
+
+/// Whether a package's scripts test with Bun's own runner: its `test`, or a
+/// `test:…` one that `test` may run. One whose `test` names Vitest or Jest
+/// tests with that.
+fn scripts_test_with_bun(package: &serde_json::Value) -> bool {
+    let Some(scripts) = package["scripts"].as_object() else {
+        return false;
+    };
+    let said = |name: &str| scripts.get(name).and_then(serde_json::Value::as_str);
+    if said("test").is_some_and(|test| test.contains("vitest") || test.contains("jest")) {
+        return false;
+    }
+    scripts
+        .iter()
+        .filter(|(name, _)| *name == "test" || name.starts_with("test:"))
+        .filter_map(|(_, run)| run.as_str())
+        .any(runs_bun_test)
+}
+
+/// Whether a package installs Vitest or Jest.
+fn has_another_runner(package: &serde_json::Value) -> bool {
+    ["dependencies", "devDependencies"].iter().any(|deps| {
+        ["vitest", "jest"]
+            .iter()
+            .any(|name| package[deps].get(name).is_some())
+    })
+}
+
+/// The `package.json` of each package the root's `workspaces` names, by
+/// folder (`web`) or by a folder's every package (`packages/*`).
+fn workspaces(files: &Files, package: &serde_json::Value) -> Vec<serde_json::Value> {
+    let said = &package["workspaces"];
+    let globs = said.as_array().or_else(|| said["packages"].as_array());
+    let mut folders: Vec<String> = Vec::new();
+    for glob in globs
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_str)
+    {
+        let glob = glob.trim_start_matches("./").trim_end_matches('/');
+        let Some(parent) = glob.strip_suffix("/*") else {
+            folders.push(glob.to_owned());
+            continue;
+        };
+        let Ok(at) = crate::fsguard::resolve(files.root, parent) else {
+            continue;
+        };
+        let mut names: Vec<String> = std::fs::read_dir(at)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .collect();
+        names.sort();
+        folders.extend(names.iter().map(|name| format!("{parent}/{name}")));
+    }
+    folders
+        .iter()
+        .take(MOST_FOLDERS)
+        .filter_map(|folder| package_at(files, &format!("{folder}/package.json")))
+        .collect()
+}
+
+/// The Bun exploit test, when the project tests with Bun's own runner: its
+/// scripts say so, or, under a Bun lockfile, those of its packages do and
+/// none installs another runner. Its image is of the version it pins.
+fn bun_exploit(files: &Files) -> Option<ExploitTest> {
+    const FILE: &str = "package.json";
+    let package = package_at(files, FILE)?;
+    let own = scripts_test_with_bun(&package);
+    let members = || {
+        let members = workspaces(files, &package);
+        files.any_there(&["bun.lock", "bun.lockb"])
+            && !has_another_runner(&package)
+            && !members.iter().any(has_another_runner)
+            && members.iter().any(scripts_test_with_bun)
+    };
+    if !own && !members() {
+        return None;
+    }
+    let text = files.read(FILE)?;
+    let line = match own {
+        true => line_of(&text, "\"test\""),
+        false => line_of(&text, "\"workspaces\""),
+    };
+    Some(ExploitTest {
+        command: BUN_EXPLOIT.to_owned(),
+        source: format!("{FILE}:{line}"),
+        image: format!("oven/bun:{}", pinned_bun(files, &package)),
+    })
+}
+
+/// The Bun version a project pins, as its image's tag: `packageManager`'s,
+/// `.bun-version`'s, or what `engines` holds still (`~1.2.5` is `1.2`);
+/// `1` when none does.
+fn pinned_bun(files: &Files, package: &serde_json::Value) -> String {
+    let exact = |said: &str| {
+        let parts: Vec<&str> = said.split('.').collect();
+        let numbers = parts.len() == 3
+            && parts
+                .iter()
+                .all(|part| !part.is_empty() && part.chars().all(|one| one.is_ascii_digit()));
+        numbers.then(|| said.to_owned())
+    };
+    let manager = package["packageManager"]
+        .as_str()
+        .and_then(|said| said.strip_prefix("bun@"))
+        .and_then(|said| exact(said.split('+').next().unwrap_or(said)));
+    let file = || {
+        let said = files.read(".bun-version")?;
+        let said = said.trim();
+        exact(said.strip_prefix('v').unwrap_or(said))
+    };
+    let engine = || {
+        let said = package["engines"]["bun"].as_str()?.trim();
+        if let Some(version) = exact(said) {
+            return Some(version);
+        }
+        let minor = said.starts_with('~') || said.ends_with(".x") || said.ends_with(".*");
+        let numbers: Vec<&str> = said
+            .trim_start_matches(['^', '~', '>', '=', ' '])
+            .split(|one: char| !one.is_ascii_digit())
+            .take_while(|part| !part.is_empty())
+            .take(if minor { 2 } else { 1 })
+            .collect();
+        (!numbers.is_empty()).then(|| numbers.join("."))
+    };
+    manager
+        .or_else(file)
+        .or_else(engine)
+        .unwrap_or_else(|| "1".to_owned())
+}
+
 /// The command that runs one exploit test, from the runner the project tests
 /// with: none when no runner devflow knows was found.
 pub fn exploit_test(detected: &Detected) -> Option<ExploitTest> {
-    detected.test.iter().find_map(|found| {
-        let said = found.command.as_str();
-        // What runs the runner: `npx`, `pnpm exec`, `uv run `.
-        let before = |word: &str| said.find(word).map(|at| &said[..at]);
-        let (command, image) = match found.report {
+    detected.test.iter().find_map(exploit_of)
+}
+
+/// [`exploit_test`] of one test command found.
+fn exploit_of(found: &Found) -> Option<ExploitTest> {
+    let said = found.command.as_str();
+    // What runs the runner: `npx`, `pnpm exec`, `uv run `.
+    let before = |word: &str| said.find(word).map(|at| &said[..at]);
+    let (command, image) = match found.report {
             Report::Vitest => (
                 format!("{}vitest run \"$DEVFLOW_EXPLOIT\"", before("vitest")?),
                 "node:22",
@@ -983,15 +1146,15 @@ pub fn exploit_test(detected: &Detected) -> Option<ExploitTest> {
             }
             _ => return None,
         };
-        Some(ExploitTest {
-            command,
-            source: found.source.clone(),
-            image: image.to_owned(),
-        })
+    Some(ExploitTest {
+        command,
+        source: found.source.clone(),
+        image: image.to_owned(),
     })
 }
 
-/// [`exploit_test`], from what the project at `root` keeps too: behind a
+/// [`exploit_test`], from what the project at `root` keeps too: Bun's own
+/// runner, when its scripts run that ([`bun_exploit`]); behind a
 /// `composer test` script, the PHPUnit or Pest it requires; for Python, the
 /// image of the version its venv was made with; for Rust, the image of the
 /// version its `rust-toolchain` pins, which a sandbox has no network to
@@ -1001,7 +1164,18 @@ pub fn exploit_test_at(root: &Path, detected: &Detected) -> Option<ExploitTest> 
         root,
         report: String::new(),
     };
-    let mut found = exploit_test(detected).or_else(|| {
+    let bun = bun_exploit(&files);
+    // In the order the project's commands were found: a package.json's
+    // scripts say which runner it is.
+    let first =
+        detected
+            .test
+            .iter()
+            .find_map(|found| match found.source.starts_with("package.json:") {
+                true => bun.clone().or_else(|| exploit_of(found)),
+                false => exploit_of(found),
+            });
+    let mut found = first.or(bun).or_else(|| {
         detected
             .test
             .iter()

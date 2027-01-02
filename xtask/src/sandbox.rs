@@ -14,23 +14,34 @@ pub struct Switched {
     /// What switches it on, said when it is not.
     pub how: &'static str,
     pub file: &'static str,
+    /// Whether `--require` asks for it.
+    pub required: bool,
 }
 
 /// The files a variable switches on, apart from the tests that need a
 /// sandbox: they install or start more than one image, so they are asked
 /// for.
-pub const SWITCHED: [Switched; 2] = [
+pub const SWITCHED: [Switched; 3] = [
     Switched {
         variable: "DEVFLOW_SANDBOX_LANGUAGES",
         value: Some("1"),
         how: "DEVFLOW_SANDBOX_LANGUAGES=1 switches it on, with docker and each language's image pulled",
         file: "crates/engine/tests/each_language_runs_its_exploit_in_the_sandbox.rs",
+        required: false,
     },
     Switched {
         variable: "DEVFLOW_STACK_IMAGE",
         value: None,
         how: "DEVFLOW_STACK_IMAGE switches it on, naming an image with redis-cli, with docker",
         file: "crates/engine/tests/a_stack_is_attacked_on_its_private_network.rs",
+        required: false,
+    },
+    Switched {
+        variable: "DEVFLOW_BUN_IMAGE",
+        value: None,
+        how: "DEVFLOW_BUN_IMAGE switches it on, naming an image with bun, with docker",
+        file: "crates/engine/tests/a_bun_project_is_attacked_in_the_sandbox.rs",
+        required: true,
     },
 ];
 
@@ -72,9 +83,13 @@ pub fn not_run(here: &Here) -> (Vec<&'static SandboxTest>, Option<String>) {
 }
 
 /// Whether the check passes: always, unless a sandbox is required and a
-/// test that needs one would return early.
+/// test that needs one, or a required file, would return early.
 pub fn passes(here: &Here, require: bool) -> bool {
-    !require || not_run(here).0.is_empty()
+    let switched = SWITCHED
+        .iter()
+        .zip(&here.switched)
+        .all(|(group, set)| !group.required || on(group, set.as_deref()));
+    !require || (switched && not_run(here).0.is_empty())
 }
 
 /// The notice, a line each: the sandbox, the tests that would not run and

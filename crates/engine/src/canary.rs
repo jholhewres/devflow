@@ -17,6 +17,7 @@ use crate::sandbox::{Kind, Limits, Outcome, Ran, Sandbox};
 pub enum Runner {
     Jest,
     Vitest,
+    Bun,
     Cargo,
     Go,
     Pytest,
@@ -25,9 +26,10 @@ pub enum Runner {
 }
 
 impl Runner {
-    pub const ALL: [Runner; 7] = [
+    pub const ALL: [Runner; 8] = [
         Runner::Jest,
         Runner::Vitest,
+        Runner::Bun,
         Runner::Cargo,
         Runner::Go,
         Runner::Pytest,
@@ -39,6 +41,7 @@ impl Runner {
         match self {
             Runner::Jest => "jest",
             Runner::Vitest => "vitest",
+            Runner::Bun => "bun",
             Runner::Cargo => "cargo",
             Runner::Go => "go",
             Runner::Pytest => "pytest",
@@ -60,6 +63,7 @@ impl Runner {
         [
             (has("vitest"), Runner::Vitest),
             (has("jest"), Runner::Jest),
+            (crate::detect::runs_bun_test(command), Runner::Bun),
             (has("pytest"), Runner::Pytest),
             (has("phpunit"), Runner::Phpunit),
             (has("pest"), Runner::Pest),
@@ -130,7 +134,7 @@ const GREEN_SAYS: &str = "devflow canary: 1 + 1 is not 2";
 /// package no file of the project shares.
 pub fn pair(runner: Runner, place: &Place) -> (Test, Test) {
     let (fails, passes) = match runner {
-        Runner::Jest | Runner::Vitest | Runner::Pest => {
+        Runner::Jest | Runner::Vitest | Runner::Bun | Runner::Pest => {
             ("devflow canary fails", "devflow canary passes")
         }
         Runner::Cargo => ("devflow_canary_fails", "devflow_canary_passes"),
@@ -141,7 +145,7 @@ pub fn pair(runner: Runner, place: &Place) -> (Test, Test) {
     };
     let one = |colour: &str, name: &str, sum: u8, says: &str| {
         let path = match runner {
-            Runner::Jest | Runner::Vitest => {
+            Runner::Jest | Runner::Vitest | Runner::Bun => {
                 place.under(&format!("devflow_canary_{colour}{}", place.suffix))
             }
             Runner::Cargo => place.under("tests/devflow_canary.rs"),
@@ -155,6 +159,10 @@ pub fn pair(runner: Runner, place: &Place) -> (Test, Test) {
             Runner::Jest => format!("// {WRITTEN_BY}\n{}", javascript(name, sum, says)),
             Runner::Vitest => format!(
                 "// {WRITTEN_BY}\nimport {{ test }} from \"vitest\";\n\n{}",
+                javascript(name, sum, says)
+            ),
+            Runner::Bun => format!(
+                "// {WRITTEN_BY}\nimport {{ test }} from \"bun:test\";\n\n{}",
                 javascript(name, sum, says)
             ),
             Runner::Cargo => format!(
@@ -350,12 +358,12 @@ const NOT_ITS_OWN: [&str; 4] = ["target", "dist", "build", "testdata"];
 /// How a JavaScript test file's name may end, after `.test` or `.spec`.
 const JAVASCRIPT: [&str; 6] = ["js", "jsx", "ts", "tsx", "mjs", "mts"];
 
-/// Where `runner`'s canary goes in the worktree at `tree`, so the runner
-/// finds it as a test of the project: the folder of the first `go.mod`, the
-/// first Rust package (a workspace's root holds none), or beside the first
-/// JavaScript test, named as it is. The usual place when the project shows
-/// none.
-pub fn place_in(tree: &Path, runner: Runner) -> Place {
+/// Where `runner`'s canary may go in the worktree at `tree`, so the runner
+/// finds it as a test of the project, each place to try in turn: the folder
+/// of the first `go.mod`, the first Rust package (a workspace's root holds
+/// none), or beside the JavaScript tests ([`beside_javascript`]), the root
+/// last. The usual place when the project shows none.
+pub fn places_in(tree: &Path, runner: Runner) -> Vec<Place> {
     let usual = Place::usual();
     let folder_of = |found: Option<(String, String)>| {
         found.map(|(folder, _)| Place {
@@ -368,16 +376,72 @@ pub fn place_in(tree: &Path, runner: Runner) -> Place {
         Runner::Cargo => folder_of(first(tree, &|at, name| {
             name == "Cargo.toml" && is_package(at)
         })),
-        Runner::Jest | Runner::Vitest => first(tree, &|_, name| javascript_test(name).is_some())
-            .and_then(|(folder, name)| {
-                Some(Place {
-                    folder,
-                    suffix: javascript_test(&name)?.to_owned(),
-                })
-            }),
+        Runner::Jest | Runner::Vitest | Runner::Bun => {
+            let mut places = beside_javascript(tree);
+            if !places.contains(&usual) {
+                places.push(usual);
+            }
+            return places;
+        }
         Runner::Pytest | Runner::Phpunit | Runner::Pest => None,
     };
-    found.unwrap_or(usual)
+    vec![found.unwrap_or(usual)]
+}
+
+/// The most places a canary is tried beside JavaScript tests: each is a run.
+const MOST_PLACES: usize = 5;
+/// The most JavaScript tests read to choose them.
+const MOST_TESTS: usize = 500;
+/// The most of a test read to tell a browser's.
+const MOST_TEST: u64 = 64 * 1024;
+/// What a browser test names, which no unit runner takes.
+const BROWSER: [&str; 2] = ["@playwright/test", "cypress"];
+
+/// Places beside the project's JavaScript tests, named as they are there,
+/// the shallowest first. A project may keep tests its runner leaves out (an
+/// `e2e` folder), so a place of each kind comes before a second of any: a
+/// kind is the folder at the root and whether it says `.test` or `.spec`.
+fn beside_javascript(tree: &Path) -> Vec<Place> {
+    let tests = all(tree, MOST_TESTS, &|at, name| {
+        javascript_test(name).is_some() && !a_browsers(at)
+    });
+    let mut kinds: Vec<(String, std::collections::VecDeque<Place>)> = Vec::new();
+    for (folder, name) in tests {
+        let Some(suffix) = javascript_test(&name) else {
+            continue;
+        };
+        let kind = format!(
+            "{} {}",
+            folder.split('/').next().unwrap_or_default(),
+            &suffix[..".test".len()]
+        );
+        let place = Place {
+            suffix: suffix.to_owned(),
+            folder,
+        };
+        match kinds.iter_mut().find(|(had, _)| *had == kind) {
+            Some((_, places)) if places.contains(&place) => {}
+            Some((_, places)) => places.push_back(place),
+            None => kinds.push((kind, [place].into())),
+        }
+    }
+    let mut places = Vec::new();
+    while places.len() < MOST_PLACES && kinds.iter().any(|(_, left)| !left.is_empty()) {
+        places.extend(kinds.iter_mut().filter_map(|(_, left)| left.pop_front()));
+    }
+    places.truncate(MOST_PLACES);
+    places
+}
+
+/// Whether the test at `at` is a browser tool's.
+fn a_browsers(at: &Path) -> bool {
+    std::fs::File::open(at)
+        .ok()
+        .and_then(|file| crate::fsguard::read_within(file, MOST_TEST).ok()?)
+        .is_some_and(|raw| {
+            let text = String::from_utf8_lossy(&raw);
+            BROWSER.iter().any(|tool| text.contains(tool))
+        })
 }
 
 /// How `name` ends when it is a JavaScript test's: `.test.ts`, `.spec.js`.
@@ -401,11 +465,18 @@ fn is_package(at: &Path) -> bool {
         })
 }
 
-/// The first file under `tree` that `wanted` takes, the shallowest and
-/// then by name: its folder from the root and its name. No link is
-/// followed, no hidden folder, dependency folder or build folder is
-/// searched, and the search has a ceiling ([`MOST_DEPTH`], [`MOST_ENTRIES`]).
+/// The first file under `tree` that `wanted` takes ([`all`]).
 fn first(tree: &Path, wanted: &dyn Fn(&Path, &str) -> bool) -> Option<(String, String)> {
+    all(tree, 1, wanted).pop()
+}
+
+/// The files under `tree` that `wanted` takes, `most` at most, the
+/// shallowest and then by name: each its folder from the root and its name.
+/// No link is followed, no hidden folder, dependency folder or build folder
+/// is searched, and the search has a ceiling ([`MOST_DEPTH`],
+/// [`MOST_ENTRIES`]), where it ends with what it found.
+fn all(tree: &Path, most: usize, wanted: &dyn Fn(&Path, &str) -> bool) -> Vec<(String, String)> {
+    let mut found = Vec::new();
     let mut seen = 0;
     let mut folders = std::collections::VecDeque::from([(String::new(), 0)]);
     while let Some((folder, depth)) = folders.pop_front() {
@@ -425,7 +496,7 @@ fn first(tree: &Path, wanted: &dyn Fn(&Path, &str) -> bool) -> Option<(String, S
         entries.sort_by(|one, other| one.0.cmp(&other.0));
         seen += entries.len();
         if seen > MOST_ENTRIES {
-            return None;
+            return found;
         }
         let under = |name: &str| match folder.as_str() {
             "" => name.to_owned(),
@@ -433,7 +504,10 @@ fn first(tree: &Path, wanted: &dyn Fn(&Path, &str) -> bool) -> Option<(String, S
         };
         for (name, kind) in &entries {
             if kind.is_file() && wanted(&tree.join(under(name)), name) {
-                return Some((folder, name.clone()));
+                found.push((folder.clone(), name.clone()));
+                if found.len() == most {
+                    return found;
+                }
             }
         }
         let own = |name: &str| {
@@ -447,13 +521,63 @@ fn first(tree: &Path, wanted: &dyn Fn(&Path, &str) -> bool) -> Option<(String, S
             }
         }
     }
-    None
+    found
+}
+
+/// Why no canary came back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoCanary {
+    /// Its runner is none devflow has a canary for, or its worktree or a
+    /// file in it could not be made.
+    Unwritten(String),
+    /// The runner ran no test in any place it was tried, each named: what a
+    /// project that leaves those folders out does, and so does a command
+    /// that runs no test at all. It proves nothing of either.
+    NoPlace(Vec<String>),
+}
+
+impl From<String> for NoCanary {
+    fn from(why: String) -> Self {
+        NoCanary::Unwritten(why)
+    }
+}
+
+/// `runner`'s canaries written in `tree` and run by `run`, in the first of
+/// `places` whose runner takes them. With several, a place where it says it
+/// ran no test is left for the next, and its canary with it.
+fn tried_in(
+    tree: &Path,
+    runner: Runner,
+    places: &[Place],
+    kind: Kind,
+    run: &dyn Fn(Wanted, &Test) -> Ran,
+) -> Result<Canary, NoCanary> {
+    let chosen = matches!(runner, Runner::Jest | Runner::Vitest | Runner::Bun);
+    let mut left = Vec::new();
+    for place in places {
+        let (red, green) = pair(runner, place);
+        // As an exploit is placed: a new file, never through a link out.
+        let at = crate::sandbox::place(tree, &red.path, &red.code)?;
+        let ran = run(Wanted::Red, &red);
+        if chosen && ran.none_ran && !ran.reached {
+            std::fs::remove_file(&at).map_err(|err| format!("{}: {err}", at.display()))?;
+            left.push(red.path);
+            continue;
+        }
+        if green.path != red.path {
+            crate::sandbox::place(tree, &green.path, &green.code)?;
+        }
+        return Ok(Canary {
+            red: judged(Wanted::Red, kind, &ran),
+            green: judged(Wanted::Green, kind, &run(Wanted::Green, &green)),
+        });
+    }
+    Err(NoCanary::NoPlace(left))
 }
 
 /// Both canaries run through `command` in `sandbox`, in a throwaway
 /// worktree of `head` under `scratch`, removed afterwards: the checkout at
-/// `root` is never written. An error when the command's runner has no
-/// canary, or when the worktree or a canary in it could not be made.
+/// `root` is never written.
 pub fn run(
     root: &Path,
     head: &str,
@@ -461,8 +585,9 @@ pub fn run(
     sandbox: &Sandbox,
     scratch: &Path,
     limits: Limits,
-) -> Result<Canary, String> {
-    let runner = Runner::of(command).ok_or("the canary has no test for this command's runner")?;
+) -> Result<Canary, NoCanary> {
+    let runner = Runner::of(command)
+        .ok_or_else(|| "the canary has no test for this command's runner".to_owned())?;
     let at = scratch.join("canary").join(format!(
         "{}-{}",
         std::process::id(),
@@ -471,29 +596,20 @@ pub fn run(
             .map_or(0, |since| since.as_nanos())
     ));
     let tree = crate::sandbox::tree_at(root, head, &at)?;
-    let (red, green) = pair(runner, &place_in(&tree.at, runner));
-    // As an exploit is placed: a new file, never through a link out.
-    crate::sandbox::place(&tree.at, &red.path, &red.code)?;
-    if green.path != red.path {
-        crate::sandbox::place(&tree.at, &green.path, &green.code)?;
-    }
     let ran = |wanted: Wanted, test: &Test| {
         // The red one is held to its words, as an exploit to its `fails_with`.
         let fails = (wanted == Wanted::Red).then_some((FAILS_WITH, test.code.as_str()));
-        let ran = crate::sandbox::run_saying(
+        crate::sandbox::run_saying(
             sandbox,
             &tree,
             command,
             (&test.path, &test.name),
             fails,
             limits,
-        );
-        judged(wanted, sandbox.kind, &ran)
+        )
     };
-    Ok(Canary {
-        red: ran(Wanted::Red, &red),
-        green: ran(Wanted::Green, &green),
-    })
+    let places = places_in(&tree.at, runner);
+    tried_in(&tree.at, runner, &places, sandbox.kind, &ran)
 }
 
 #[cfg(test)]

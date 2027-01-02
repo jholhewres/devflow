@@ -1149,6 +1149,11 @@ gate, which lost its JSON, and an attack that shows nothing approves nothing.
 0.15.1: an attacker's answer with a character of more than one byte right before
 a `name:` no longer ends the attack without its `attack.json`, and an answer
 devflow fails to read costs that turn, never the run.
+0.15.2: a project that tests with `bun test` is attacked in the sandbox, with
+its exploit command, image and canary detected, and each package of a
+repository of many brings its own `node_modules`. The canary of `devflow doctor
+--attack` goes where the project's JavaScript runner takes tests from, and when
+it takes none the doctor says so and blames no command.
 
 ## Release
 

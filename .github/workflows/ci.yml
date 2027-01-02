@@ -43,20 +43,23 @@ jobs:
 
       # On Linux the tests that need a sandbox run for real, in docker: the
       # attack's in an image with sh and go, a stack's with redis-cli and a
-      # second image to retag, each pinned by digest.
+      # second image to retag, and a Bun project's with bun, each pinned by
+      # digest.
       - name: Pull the images the sandbox tests run in
         if: runner.os == 'Linux'
         run: |
           sandbox=golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280
           stack=redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
           other=alpine:3.23.8@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
-          for image in "$sandbox" "$stack" "$other"; do
+          bun=oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8
+          for image in "$sandbox" "$stack" "$other" "$bun"; do
             docker pull -q "$image"
           done
           {
             echo "DEVFLOW_SANDBOX_IMAGE=$sandbox"
             echo "DEVFLOW_STACK_IMAGE=$stack"
             echo "DEVFLOW_STACK_OTHER_IMAGE=$other"
+            echo "DEVFLOW_BUN_IMAGE=$bun"
           } >> "$GITHUB_ENV"
 
       # Fails the job when any test that needs a sandbox would return early.
@@ -65,6 +68,18 @@ jobs:
         run: cargo xtask sandbox-check --require
 
       - run: make test
+
+      # The runner keeps bwrap from making user namespaces until told not to.
+      - name: A Bun project's exploits run in bwrap too
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y -q bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          id="$(docker create "$DEVFLOW_BUN_IMAGE")"
+          docker cp -L "$id:/usr/local/bin/bun" /tmp/bun
+          docker rm "$id"
+          sudo install /tmp/bun /usr/local/bin/bun
+          DEVFLOW_BUN_IMAGE='' DEVFLOW_BUN_BWRAP=1 cargo test --locked -p devflow-engine --test a_bun_project_is_attacked_in_the_sandbox
 
   # The whole suite where paths, line ends and processes differ. No sandbox is
   # there: each test that needs one says why it did not run.

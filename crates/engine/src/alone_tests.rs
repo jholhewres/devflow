@@ -46,3 +46,15 @@ fn a_command_devflow_cannot_narrow_is_run_as_it_is() {
         );
     }
 }
+
+#[test]
+fn a_bun_control_is_picked_by_its_name_whatever_its_command_does_first() {
+    for command in [crate::detect::BUN_EXPLOIT, "bun test \"$DEVFLOW_EXPLOIT\""] {
+        let (narrowed, filter) = of(command, "pages > keeps a page (5 MB)");
+        assert_eq!(
+            narrowed,
+            command.replacen("bun test ", "bun test -t \"$DEVFLOW_EXPLOIT_TEST\" ", 1)
+        );
+        assert_eq!(filter, "pages keeps a page \\(5 MB\\)$");
+    }
+}

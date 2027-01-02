@@ -858,7 +858,7 @@ fn doctor_attack_says_why_no_canary_ran_and_does_not_fail() {
     for part in [
         "the canary has no test for the runner",
         "make exploit",
-        "jest, vitest, cargo, go, pytest, phpunit, pest",
+        "jest, vitest, bun, cargo, go, pytest, phpunit, pest",
     ] {
         assert!(unknown.contains(part), "{part}: {unknown}");
     }
