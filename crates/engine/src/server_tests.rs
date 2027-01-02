@@ -40,6 +40,8 @@ fn a_docker_on_this_machine_is_not_elsewhere() {
         "tcp://127.0.0.1:2375",
         "tcp://localhost:2375",
         "tcp://[::1]:2375",
+        "127.0.0.1:2375",
+        "/var/run/docker.sock",
         "",
     ] {
         assert!(!elsewhere(here), "{here}");
@@ -50,6 +52,8 @@ fn a_docker_on_this_machine_is_not_elsewhere() {
         "https://lab.test:2376",
         "tcp://localhost.lab.test:2376",
         "tcp://127.0.0.1@lab.test:2376",
+        "192.0.2.1:2375",
+        "lab.test:2375",
     ] {
         assert!(elsewhere(there), "{there}");
     }
@@ -119,6 +123,9 @@ fn what_holds_a_secret_by_its_name_stays_here() {
         "release.keystore",
         "prod.tfstate",
         "prod.env",
+        ".pgpass",
+        ".dev.vars",
+        "terraform.tfstate.backup",
         "auth.json",
         "secrets.yml",
     ] {
@@ -245,18 +252,14 @@ fn dependencies_built_for_another_machine_are_told_before_a_run() {
 #[test]
 fn a_run_that_never_said_it_ended_is_not_run() {
     let ended = |err: &str, code: i32| {
-        let (said, rest) = told("n0nce", err.as_bytes());
-        ended_by(&said, Some(code), &rest)
+        let told = listened(err.as_bytes(), "n0nce", &|| {});
+        ended_by(&told.said, Some(code), &told.rest)
     };
     assert_eq!(
         ended("\nn0nce began\nwords\nn0nce ended 1\n", 0),
         Ended::Exit(1)
     );
     assert_eq!(ended("\nn0nce began\nn0nce ended 0\n", 255), Ended::Exit(0));
-    assert_eq!(
-        ended("\nn0nce began\nn0nce timeout\n", 137),
-        Ended::TimedOut
-    );
     for (err, code, why) in [
         ("n0nce began\n", 255, "the connection was lost while it ran"),
         (
@@ -279,8 +282,11 @@ fn a_run_that_never_said_it_ended_is_not_run() {
         assert!(said.contains(why), "{err}: {said}");
         assert!(!said.contains("lab.test"), "no address: {said}");
     }
-    let (said, rest) = told("n0nce", b"a\nn0nce began\nb\n");
-    assert_eq!((said, rest), (vec!["began".to_owned()], b"a\nb\n".to_vec()));
+    let told = listened(&b"a\nn0nce began\nb\n"[..], "n0nce", &|| {});
+    assert_eq!(
+        (told.said, told.rest),
+        (vec!["began".to_owned()], b"a\nb\n".to_vec())
+    );
 }
 
 #[test]
@@ -384,5 +390,73 @@ fn another_projects_git_dependencies_stay_here() {
             "git/db/kept-0011223344556677/objects/lib.rs",
             "git/checkouts/kept-0011223344556677/0123456/src/lib.rs"
         ]
+    );
+}
+
+/// However much a run prints, its end is heard, and what is kept of it has a
+/// ceiling.
+#[test]
+fn a_run_that_prints_without_end_is_still_heard_ending() {
+    let mut said = vec![b'x'; MOST_SAID as usize + 3 * 1024 * 1024];
+    said.extend(b"\nn0nce ended 1\n");
+    let heard = std::cell::Cell::new(0);
+    let told = listened(&said[..], "n0nce", &|| heard.set(heard.get() + 1));
+    assert_eq!((heard.get(), told.said), (1, vec!["ended 1".to_owned()]));
+    assert!(told.rest.len() as u64 <= MOST_SAID + 64 * 1024);
+}
+
+/// A lock that is a link is not read: it may lead to anything.
+#[test]
+#[cfg(unix)]
+fn a_lock_that_is_a_link_names_nothing() {
+    let dir = tempfile::tempdir().expect("dir");
+    std::os::unix::fs::symlink("/dev/zero", dir.path().join("Cargo.lock")).expect("link");
+    assert!(of_lock(dir.path()).crates.is_empty());
+}
+
+/// A context that is gone, or leads elsewhere since the yes, is refused, and
+/// the refusal does not name it: it reaches reports.
+#[test]
+#[cfg(unix)]
+fn a_context_that_moved_is_refused_without_its_name() {
+    let dir = tempfile::tempdir().expect("dir");
+    let docker = dir.path().join("docker");
+    let chosen = Server {
+        name: "lab-of-mine".to_owned(),
+        endpoint: "ssh://lab.test".to_owned(),
+    };
+    for script in [
+        "echo '[{\"Endpoints\":{\"docker\":{\"Host\":\"ssh://other.test\"}}}]'",
+        "echo 'context \"lab-of-mine\" does not exist' >&2; exit 1",
+    ] {
+        crate::agents::tests::written_apart(&docker, &format!("#!/bin/sh\n{script}\n"));
+        let why = Reached::to(&chosen, dir.path().as_os_str()).expect_err("refused");
+        assert!(why.contains("they choose again"), "{why}");
+        assert!(!why.contains("lab"), "{why}");
+    }
+}
+
+/// What a language needs before its command runs there too: a Python
+/// project's venv, made the one `python` runs.
+#[test]
+fn a_languages_prelude_goes_with_the_command() {
+    let seen = Seen {
+        prelude: Some("export VENV=1\n".to_owned()),
+        ..Seen::default()
+    };
+    let run = Run {
+        name: "n".to_owned(),
+        nonce: "n0nce".to_owned(),
+        image: "python:3.12",
+        tree: Path::new("/w/tree"),
+        seen: &seen,
+        limits: Limits::default(),
+        exploit: ("tests/test_x.py", "test_x"),
+        command: "python -m pytest",
+    };
+    let args = args(&run, "the script", 0);
+    assert_eq!(
+        args.last().map(String::as_str),
+        Some("export VENV=1\npython -m pytest")
     );
 }

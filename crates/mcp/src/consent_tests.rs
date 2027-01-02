@@ -344,3 +344,24 @@ fn yeses_given_at_the_same_time_are_all_kept() {
         assert_eq!(consent.given(root.path()).len(), 1);
     }
 }
+
+/// A writer that never finishes is waited for only so long, and nothing of
+/// the file is lost.
+#[test]
+fn a_wait_for_the_consent_file_has_an_end() {
+    let (folder, root) = (
+        tempfile::tempdir().expect("folder"),
+        tempfile::tempdir().expect("root"),
+    );
+    let consent = Consent::at(folder.path());
+    consent
+        .remember(root.path(), Ask::Enable, true)
+        .expect("kept");
+    let (turn, _) = consent.alone().expect("a turn");
+    let why = consent
+        .remember(root.path(), Ask::Enable, false)
+        .expect_err("held");
+    assert!(why.contains("run this again"), "{why}");
+    drop(turn);
+    assert!(consent.made(root.path(), Ask::Enable));
+}

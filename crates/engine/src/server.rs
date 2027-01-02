@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -79,8 +80,15 @@ fn ssh_of(said: &str) -> Result<Via, String> {
 /// Whether a docker endpoint is on another machine: a socket here, Colima's,
 /// OrbStack's or a rootless one's among them, and a loopback port are not.
 pub fn elsewhere(endpoint: &str) -> bool {
-    let Some((scheme, rest)) = endpoint.split_once("://") else {
-        return false;
+    // Docker reads an address with no scheme as tcp's.
+    let bare = || {
+        let (host, port) = endpoint.rsplit_once(':').unwrap_or((endpoint, "2375"));
+        plain_word(host) && host.contains('.') && port.parse::<u16>().is_ok()
+    };
+    let (scheme, rest) = match endpoint.split_once("://") {
+        Some(parts) => parts,
+        None if bare() => ("tcp", endpoint),
+        None => return false,
     };
     if !["ssh", "tcp", "http", "https"].contains(&scheme) {
         return false;
@@ -182,6 +190,9 @@ const ASKING: Duration = Duration::from_secs(40);
 const PULLING: Duration = Duration::from_secs(20 * 60);
 /// How long the copies may take to arrive.
 const SENDING: Duration = Duration::from_secs(15 * 60);
+/// How long the container has to end once its input closed, and past its
+/// time before it ends by itself.
+const GRACE: Duration = Duration::from_secs(30);
 /// The most a run copies, before it is compressed: it is held in memory.
 pub const MOST_COPIED: u64 = 1536 * 1024 * 1024;
 /// The most of what a run prints that is kept.
@@ -484,7 +495,11 @@ fn arch_of(said: &str) -> &str {
 /// tools keep their keys.
 const KEPT_FOLDERS: [&str; 6] = [".git", ".ssh", ".aws", ".gnupg", ".docker", ".kube"];
 /// Files never copied: where a tool keeps a token.
-const KEPT_FILES: [&str; 10] = [
+const KEPT_FILES: [&str; 14] = [
+    ".pgpass",
+    ".vault-token",
+    ".dev.vars",
+    ".my.cnf",
     ".npmrc",
     ".yarnrc.yml",
     ".netrc",
@@ -507,7 +522,8 @@ const SECRETS: [&str; 7] = [
     "service-account.json",
 ];
 /// How a file that holds a key ends.
-const KEY_ENDS: [&str; 8] = [
+const KEY_ENDS: [&str; 9] = [
+    ".tfstate.backup",
     ".pem",
     ".key",
     ".p12",
@@ -747,11 +763,23 @@ fn looked(file: &mut std::fs::File, size: u64) -> Native {
     native
 }
 
+/// The most of a lock read.
+const MOST_LOCK: u64 = 16 * 1024 * 1024;
+
 /// What of a cache goes: of cargo's registry, its index and the packages
 /// `Cargo.lock` names; of Go's modules, the downloads `go.sum` names. The
 /// rest is every project's of this machine.
 fn of_lock(tree: &Path) -> Locks {
-    let read = |name: &str| std::fs::read_to_string(tree.join(name)).unwrap_or_default();
+    // A lock is a file of the commit's own, of a size one is.
+    let read = |name: &str| {
+        let at = tree.join(name);
+        let plain = std::fs::symlink_metadata(&at).is_ok_and(|meta| meta.is_file());
+        let read = plain
+            .then(|| std::fs::File::open(&at).ok())
+            .flatten()
+            .and_then(|file| crate::fsguard::read_within(file, MOST_LOCK).ok()?);
+        String::from_utf8_lossy(&read.unwrap_or_default()).into_owned()
+    };
     let (mut crates, mut commits) = (BTreeSet::new(), BTreeSet::new());
     let mut name = String::new();
     for line in read("Cargo.lock").lines() {
@@ -916,12 +944,14 @@ struct Run<'a> {
 /// copies from its input, each of its size to the byte (`head -c` of a small
 /// image reads on into the next), then runs the command and says
 /// how it ended. The shell is the container's first process, which nothing in
-/// it can signal: it alone watches the clock and its input, whose end is this
-/// side gone, and the container ends with it.
+/// it can kill or freeze, and it waits on its input alone, with no process of
+/// its own to freeze: this side closes it when the run ended or its time is
+/// up, and it closes by itself when this side is gone. The container ends with
+/// it. The clock inside is for this side frozen, not for a hostile test.
 fn script(run: &Run, sizes: [u64; 3], wants: Option<&str>) -> String {
     let nonce = &run.nonce;
     let tree = crate::sandbox::quoted(&run.tree.display().to_string());
-    let time = run.limits.time.as_secs();
+    let spare = (run.limits.time + GRACE).as_secs();
     let libc = match wants {
         Some("gnu") => "if ls /lib/ld-musl-* >/dev/null 2>&1; then say 'unfit musl'; exit 1; fi\n",
         Some("musl") => {
@@ -940,17 +970,11 @@ fn script(run: &Run, sizes: [u64; 3], wants: Option<&str>) -> String {
          take() {{ [ \"$1\" = 0 ] || exact \"$1\" | gzip -dc | tar -xf - -C \"$2\" || {{ say unpacked; exit 1; }}; }}\n\
          {libc}take {own} {tree}\ntake {deps} {tree}\ntake {caches} /\n\
          cd {tree} || exit 1\n\
-         exec 3<&0\n\
-         cat <&3 >/dev/null 2>&1 &\ninput=$!\n\
+         trap 'exit 1' USR1\n\
+         ( sleep {spare}; kill -USR1 1 ) >/dev/null 2>&1 </dev/null &\n\
          say began\n\
-         sh -c \"$1\" </dev/null 3<&- &\ntest=$!\n\
-         end=$(( $(date +%s) + {time} ))\n\
-         while kill -0 $test 2>/dev/null; do\n\
-         kill -0 $input 2>/dev/null || {{ say lost; exit 1; }}\n\
-         [ \"$(date +%s)\" -lt $end ] || {{ say timeout; exit 1; }}\n\
-         sleep 0.2 2>/dev/null || sleep 1\n\
-         done\n\
-         wait $test\nsay \"ended $?\"\n"
+         ( sh -c \"$1\"; say \"ended $?\" ) </dev/null &\n\
+         read -r _\n"
     )
 }
 
@@ -1020,18 +1044,45 @@ fn args(run: &Run, script: &str, whole: u64) -> Vec<String> {
     args
 }
 
-/// What a run said of itself on its error output, and that output without it.
-fn told(nonce: &str, err: &[u8]) -> (Vec<String>, Vec<u8>) {
-    let text = String::from_utf8_lossy(err);
+/// What a run printed on its error output, and what it said of itself there.
+#[derive(Debug, Default)]
+struct Told {
+    said: Vec<String>,
+    rest: Vec<u8>,
+}
+
+/// Reads a run's error output as it comes, calling `ended` once it says that
+/// it is over, whatever it printed before.
+fn listened(from: impl Read, nonce: &str, ended: &dyn Fn()) -> Told {
+    use std::io::BufRead;
+    /// The longest piece of a line held at once.
+    const PIECE: u64 = 64 * 1024;
     let mark = format!("{nonce} ");
-    let (mut said, mut rest) = (Vec::new(), String::new());
-    for line in text.split_inclusive('\n') {
-        match line.trim_end().strip_prefix(&mark) {
-            Some(one) => said.push(one.to_owned()),
-            None => rest.push_str(line),
+    let mut from = std::io::BufReader::new(from);
+    let mut told = Told::default();
+    loop {
+        let mut line = Vec::new();
+        let read = Read::by_ref(&mut from)
+            .take(PIECE)
+            .read_until(b'\n', &mut line);
+        if read.is_err() || line.is_empty() {
+            return told;
+        }
+        let text = String::from_utf8_lossy(&line);
+        match text.trim_end().strip_prefix(&mark) {
+            Some(one) => {
+                let over = ["ended ", "unfit ", "unpacked"];
+                if over.iter().any(|word| one.starts_with(word)) {
+                    ended();
+                }
+                if told.said.len() < 16 {
+                    told.said.push(one.to_owned());
+                }
+            }
+            None if (told.rest.len() as u64) < MOST_SAID => told.rest.extend(&line),
+            None => {}
         }
     }
-    (said, rest.into_bytes())
 }
 
 /// How a run ended, by what it said of itself: one that never said it ended
@@ -1043,9 +1094,6 @@ fn ended_by(said: &[String], code: Option<i32>, err: &[u8]) -> Ended {
         .find_map(|one| one.strip_prefix("ended ")?.parse().ok())
     {
         return Ended::Exit(code);
-    }
-    if said.iter().any(|one| one == "timeout") {
-        return Ended::TimedOut;
     }
     if let Some(libc) = said.iter().find_map(|one| one.strip_prefix("unfit ")) {
         return Ended::Failed(format!(
@@ -1206,32 +1254,25 @@ impl Reached {
         };
         let script = script(&run, [own.size, shared.0.size, shared.1.size], wants);
         let sent = [own.at.clone(), shared.0.at.clone(), shared.1.at.clone()];
-        let given = self.sent(&args(&run, &script, whole), &sent, limits.time);
-        let (mut given, code) = match given {
+        let given = match self.sent(&args(&run, &script, whole), &sent, &run) {
             Ok(given) => given,
             Err(why) => return failed(why),
         };
-        let (said, rest) = told(&run.nonce, &given.err);
-        given.err = rest;
-        if given.ended != Ended::TimedOut {
-            given.ended = ended_by(&said, code, &given.err);
-        }
         // One that ended by itself is gone by `--rm`; any other is removed by
         // its name, and ends by itself where the server is not reached.
         if !matches!(given.ended, Ended::Exit(_)) {
             let _ = self.asked(&["rm", "-f", &run.name], ASKING);
         }
-        given
+        match given.ended {
+            // What the client said of it names the server.
+            Ended::Failed(why) => failed(why),
+            _ => given,
+        }
     }
 
     /// The client started with `args`, its input the files of `sent`, then
-    /// kept open until it ends.
-    fn sent(
-        &self,
-        args: &[String],
-        sent: &[PathBuf],
-        time: Duration,
-    ) -> Result<(Given, Option<i32>), String> {
+    /// kept open until the run says it ended or its time is up.
+    fn sent(&self, args: &[String], sent: &[PathBuf], run: &Run) -> Result<Given, String> {
         let mut command = self.client(args);
         command
             .stdin(Stdio::piped())
@@ -1240,49 +1281,78 @@ impl Reached {
         let mut tree = crate::runner::descendants::started(&mut command)
             .map_err(|err| format!("the server's client: {err}"))?;
         let out = tree.child.stdout.take().map(drained);
-        let err = tree.child.stderr.take().map(drained);
-        let (end, ended) = std::sync::mpsc::channel::<()>();
-        let input = tree.child.stdin.take();
-        let files = sent.to_vec();
-        let sending = std::thread::spawn(move || {
-            let Some(mut input) = input else { return };
-            for file in files {
-                let copied = std::fs::File::open(file)
-                    .and_then(|mut file| std::io::copy(&mut file, &mut input));
-                if copied.is_err() {
-                    return;
-                }
-            }
-            let _ = input.flush();
-            let _ = ended.recv();
+        let (close, closed) = std::sync::mpsc::channel::<()>();
+        let (over, ended) = (Arc::new(AtomicBool::new(false)), close.clone());
+        let err = tree.child.stderr.take().map(|err| {
+            let (over, nonce) = (over.clone(), run.nonce.clone());
+            std::thread::spawn(move || {
+                listened(err, &nonce, &|| {
+                    over.store(true, Ordering::SeqCst);
+                    let _ = ended.send(());
+                })
+            })
         });
-        let deadline = Instant::now() + SENDING + time;
-        let (code, timed_out) = loop {
-            match tree.child.try_wait() {
-                Ok(Some(status)) => break (status.code(), false),
-                Ok(None) if Instant::now() >= deadline || crate::call::cancelled() => {
-                    tree.end();
-                    let _ = tree.child.wait();
-                    break (None, true);
+        // The copies, and then nothing until it is closed.
+        let arrived = Arc::new(AtomicBool::new(false));
+        let input = tree.child.stdin.take();
+        let sending = {
+            let (files, arrived) = (sent.to_vec(), arrived.clone());
+            std::thread::spawn(move || {
+                let Some(mut input) = input else { return };
+                for file in files {
+                    let copied = std::fs::File::open(file)
+                        .and_then(|mut file| std::io::copy(&mut file, &mut input));
+                    if copied.is_err() {
+                        return;
+                    }
                 }
-                Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+                let _ = input.flush();
+                arrived.store(true, Ordering::SeqCst);
+                let _ = closed.recv();
+            })
+        };
+        let time = run.limits.time;
+        let mut until = Instant::now() + SENDING;
+        let (mut timing, mut late, mut closing) = (false, false, false);
+        let code = loop {
+            match tree.child.try_wait() {
+                Ok(Some(status)) => break status.code(),
+                Ok(None) => {}
                 Err(err) => return Err(err.to_string()),
             }
+            if !timing && arrived.load(Ordering::SeqCst) {
+                (timing, until) = (true, Instant::now() + time);
+            }
+            if !closing && over.load(Ordering::SeqCst) {
+                (closing, until) = (true, Instant::now() + GRACE);
+            }
+            if crate::call::cancelled() || Instant::now() >= until {
+                if closing {
+                    tree.end();
+                    let _ = tree.child.wait();
+                    break None;
+                }
+                let _ = close.send(());
+                (late, closing, until) = (true, true, Instant::now() + GRACE);
+            }
+            std::thread::sleep(Duration::from_millis(50));
         };
-        drop(end);
+        // The client gone, its input is closed for whatever it left.
+        let _ = close.send(());
+        let told = err.and_then(|err| err.join().ok()).unwrap_or_default();
         let _ = sending.join();
-        let read = |read: Option<std::thread::JoinHandle<Vec<u8>>>| {
-            read.and_then(|read| read.join().ok()).unwrap_or_default()
-        };
-        let given = Given {
-            ended: match timed_out {
-                true => Ended::TimedOut,
-                false => Ended::Exit(0),
+        let began = told.said.iter().any(|one| one == "began");
+        Ok(Given {
+            ended: match (late, began) {
+                (true, true) => Ended::TimedOut,
+                (true, false) => {
+                    Ended::Failed("the server did not take the copies in time".to_owned())
+                }
+                _ => ended_by(&told.said, code, &told.rest),
             },
-            out: read(out),
-            err: read(err),
-        };
-        Ok((given, code))
+            out: out.and_then(|out| out.join().ok()).unwrap_or_default(),
+            err: told.rest,
+        })
     }
 }
 

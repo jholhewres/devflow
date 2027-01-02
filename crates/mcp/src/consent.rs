@@ -23,7 +23,8 @@ const FILE: &str = "consent.json";
 /// Whose turn it is to write it: locked, never read.
 const TURN: &str = "consent.lock";
 /// How long a write waits for its turn.
-const WAITED: std::time::Duration = std::time::Duration::from_secs(10);
+const WAITED: std::time::Duration =
+    std::time::Duration::from_millis(if cfg!(test) { 1500 } else { 10_000 });
 /// The newest confirmed commands kept: an old one that comes back is asked again.
 const MOST_COMMANDS: usize = 256;
 /// The newest yeses kept with how they came.
@@ -236,9 +237,8 @@ impl Consent {
                 }
                 Err(std::fs::TryLockError::WouldBlock) => {
                     return Err(format!(
-                        "{}: another devflow has been writing it for {} s: run this again",
-                        self.file.display(),
-                        WAITED.as_secs()
+                        "{}: another devflow is writing it, and did not finish: run this again",
+                        self.file.display()
                     ));
                 }
                 Err(std::fs::TryLockError::Error(err)) => return Err(said(err)),

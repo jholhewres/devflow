@@ -2,6 +2,7 @@ use super::*;
 use crate::consent::How;
 
 /// Each reply of the stand-in for ssh, by what docker is asked there.
+#[cfg(unix)]
 fn ssh(dir: &Path, rootless: bool, image_there: bool) -> std::ffi::OsString {
     let security = if rootless {
         "[\"name=rootless\"]"
@@ -26,11 +27,8 @@ fn ssh(dir: &Path, rootless: bool, image_there: bool) -> std::ffi::OsString {
         ),
     )
     .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
     bin.into_os_string()
 }
 

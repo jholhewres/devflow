@@ -254,7 +254,7 @@ fn headless(
     let unrun = attack::unrun(&report, &block_on);
     if exit == 0 && !unrun.is_empty() {
         return could_not(format!(
-            "{} at block_on never run, so the attack approves nothing: {}",
+            "{} never run, so the attack approves nothing: {}",
             unrun.len(),
             unrun
                 .iter()
