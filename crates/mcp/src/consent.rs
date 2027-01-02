@@ -4,7 +4,8 @@
 //! the addresses each name resolved to then. A terminal command with a
 //! confirmation writes it (`devflow config set`, `devflow stage confirm`,
 //! `devflow setup --attack`), or the person's own answer to the question the
-//! MCP server asked them through the client (`elicitation/create`). Each yes
+//! MCP server asked them through the client (`elicitation/create`), or an
+//! agent's `--yes`, when the person asked for it ([`crate::yes`]). Each yes
 //! is kept with how it came, when, and what it was asked for. A tool's
 //! arguments never write it.
 
@@ -31,6 +32,11 @@ pub enum How {
     Terminal,
     /// To the question the MCP server asked through the client.
     Elicitation,
+    /// By an agent, with `--yes`, at the person's request.
+    Agent,
+    /// In a way a newer devflow keeps: the rest of the file still reads.
+    #[serde(other)]
+    Unknown,
 }
 
 /// One yes: what it allowed in which project, how, when, and what for.

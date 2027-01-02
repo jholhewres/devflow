@@ -286,3 +286,33 @@ fn a_worktree_takes_its_main_checkouts_decisions_unless_it_has_its_own() {
     consent.remember(&main, Ask::Enable, false).unwrap();
     assert_eq!(consent.made_where(&worktree, Ask::Enable), Some(Made::Here));
 }
+
+/// Abuse case: a way of saying yes this version does not know, kept by a
+/// newer one, takes nothing else of the file with it.
+#[test]
+fn an_agents_yes_is_kept_and_an_unknown_way_leaves_the_rest_readable() {
+    let (folder, one) = (
+        tempfile::tempdir().expect("folder"),
+        tempfile::tempdir().expect("one"),
+    );
+    let key = key_of(one.path());
+    let given = |how: &str| {
+        serde_json::json!({ "project": key, "what": "enabled", "how": how,
+            "at": "20261118T110640Z", "for": "setup" })
+    };
+    let hows = ["terminal", "elicitation", "agent", "telepathy"];
+    let file = serde_json::json!({ "enabled": [key], "given": hows.map(given) });
+    std::fs::write(folder.path().join(FILE), file.to_string()).expect("file");
+    let consent = Consent::at(folder.path());
+    assert!(consent.made(one.path(), Ask::Enable), "the rest reads");
+    let read: Vec<How> = consent
+        .given(one.path())
+        .iter()
+        .map(|one| one.how)
+        .collect();
+    assert_eq!(
+        read,
+        [How::Terminal, How::Elicitation, How::Agent, How::Unknown]
+    );
+    assert_eq!(serde_json::json!(How::Agent), "agent");
+}

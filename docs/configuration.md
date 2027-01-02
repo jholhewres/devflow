@@ -10,6 +10,7 @@ project on devpit's Devflow, read where it is). `devflow setup` writes it;
 |---|---|
 | `devflow setup` · `doctor` | set up this machine and project, switched on with the attack ready in one yes · check them |
 | `devflow setup --attack` | only the attack's question again: switched on, its stage on, the exploit test command and image while none is set (`--test` and `--image` answer in place of what was found; over one devflow.yaml sets, each asks "replace <old> with <new>?", and with nobody to ask it is refused with the `devflow config set stages.attack.test` or `stages.attack.image` line that sets it), then the targets it may reach ([security](security.md)) |
+| `--yes` on `setup`, `setup --attack`, `config set` and `stage confirm` | for an agent, when the person asked for it: says yes for them, shows each thing accepted and keeps it as an agent's; what only the person decides is refused, or left and listed ([security](security.md)) |
 | `devflow doctor --attack` | prove the attack's sandbox and exploit test command with a canary of two tests, one red and one green, no model called ([security](security.md)) |
 | `devflow config get` · `set <path> <value>` | read or change `devflow.yaml` |
 | `devflow config confirm <item>` | on a terminal, let a work item's change loosen devflow's own review (lower `block_on`, drop a reviewer, attack less often, trim an overlay, a rubric or the threat model's `Wanted`); until then the gate holds it and its review reads the settings as the item's start had them ([security](security.md)) |

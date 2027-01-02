@@ -1,7 +1,8 @@
 //! The person's commands: what only they decide, asked on a real terminal.
 //!
 //! An agent with a shell could answer a prompt too; the confirmations below
-//! need stdin to be a terminal, and none takes a flag that skips them.
+//! need stdin to be a terminal. `--yes` answers some of them for an agent the
+//! person asked ([`crate::yes`]), never one that is the person's own.
 
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::Path;
@@ -15,6 +16,7 @@ use serde_json::Value;
 use crate::consent::Consent;
 use crate::flow::stage::team_command;
 use crate::project::Project;
+use crate::yes::{self, Yes};
 
 /// Asks `question` on the terminal; only `y` or `yes` is a yes.
 pub fn confirmed(question: &str) -> Result<bool, String> {
@@ -96,8 +98,8 @@ fn ask_of(path: &str, value: &Value) -> Option<Ask> {
 /// `devflow config set <path> <value>`: one field of devflow.yaml, shown and
 /// written after a yes. Switching devflow on and moving Decisions to
 /// enforce are also kept as the person's on this machine.
-pub fn set(root: &Path, path: &str, said: &str, consent: &Consent) -> ExitCode {
-    match setting(root, path, &value_of(said), consent) {
+pub fn set(root: &Path, path: &str, said: &str, consent: &Consent, yes: Yes) -> ExitCode {
+    match setting(root, path, &value_of(said), consent, yes) {
         Ok(said) => {
             println!("{said}");
             ExitCode::SUCCESS
@@ -128,7 +130,13 @@ fn kind_of(path: &str, value: &Value) -> Kind {
 /// One `config set`: the change shown, asked, written after a yes, and what
 /// only the person decides kept on this machine. A switch is kept as made;
 /// the targets as the list the person allowed, a shorter one narrowing it.
-fn setting(root: &Path, path: &str, value: &Value, consent: &Consent) -> Result<String, String> {
+fn setting(
+    root: &Path,
+    path: &str,
+    value: &Value,
+    consent: &Consent,
+    yes: Yes,
+) -> Result<String, String> {
     let project = Project::at(root);
     let state = project.read();
     let layout = project.layout();
@@ -146,7 +154,7 @@ fn setting(root: &Path, path: &str, value: &Value, consent: &Consent) -> Result<
         _ => Value::Null,
     };
     let after = preset::value_at(&proposal.config.to_json(), path).clone();
-    let targets = layered.config.security.targets;
+    let targets = layered.config.security.targets.clone();
     let kept = consent.confirmed_targets(&project.root);
     let pins = consent.pinned(&project.root);
     // Every name resolved once, together: what it is shown with and kept as.
@@ -158,6 +166,15 @@ fn setting(root: &Path, path: &str, value: &Value, consent: &Consent) -> Result<
         _ => Pins::new(),
     };
     let new = to_confirm(&targets, &kept, &pins, &found);
+    if yes == Yes::Agent {
+        agents(
+            &state,
+            &proposal,
+            &layered.config,
+            (path, value),
+            (&new, &found),
+        )?;
+    }
     // A name no yes could put in force is refused before it is asked.
     for target in &new {
         devflow_engine::security::pinnable(target, &found)?;
@@ -225,7 +242,7 @@ fn setting(root: &Path, path: &str, value: &Value, consent: &Consent) -> Result<
         }
         _ => "Write it?",
     };
-    if !confirmed(question)? {
+    if !yes::ask(yes, question)? {
         return Ok("Nothing was written, and nothing was confirmed.".to_owned());
     }
     if !proposal.changes.is_empty() {
@@ -257,7 +274,7 @@ fn setting(root: &Path, path: &str, value: &Value, consent: &Consent) -> Result<
         consent.record(
             &project.root,
             what,
-            crate::consent::How::Terminal,
+            yes.how(),
             "config set",
             std::time::SystemTime::now(),
         )?;
@@ -271,6 +288,46 @@ fn setting(root: &Path, path: &str, value: &Value, consent: &Consent) -> Result<
     Ok(format!(
         "Written. devflow never commits: {} is yours to commit.",
         layout.file
+    ))
+}
+
+/// Refuses, before anything is shown or written, a change `--yes` does not
+/// cover: one that loosens what holds the work, or a target (`new`, with
+/// what each name resolves to) off loopback.
+fn agents(
+    state: &State,
+    proposal: &Proposal,
+    after: &devflow_engine::config::Config,
+    (path, value): (&str, &Value),
+    (new, found): (&[String], &Pins),
+) -> Result<(), String> {
+    let State::Valid(_, before) = state else {
+        return Err("devflow.yaml does not read, so what --yes would accept is not known".into());
+    };
+    let mut theirs = yes::loosened(before, after);
+    // A switch inside a larger value is held back, not written: said.
+    theirs.extend(proposal.asks.iter().map(|ask| match ask {
+        Ask::Enable => "`enabled` inside another value".to_owned(),
+        Ask::Enforce => "`decisions.mode: enforce`".to_owned(),
+    }));
+
+    theirs.extend(
+        new.iter()
+            .filter(|url| !yes::loopback(url, found))
+            .map(|url| format!("{} is not loopback", shown(url, found))),
+    );
+    if theirs.is_empty() {
+        return Ok(());
+    }
+    let value = match value {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    };
+    let value = devflow_engine::sandbox::quoted(&value);
+    let command = format!("devflow config set {path} {value}");
+    Err(format!(
+        "--yes does not cover {}. Nothing was written",
+        yes::persons_own(&theirs.join("; "), &command)
     ))
 }
 
@@ -360,7 +417,7 @@ pub(crate) fn shown(url: &str, found: &Pins) -> String {
 
 /// `devflow stage confirm <name>`: a team layer's command for an own stage,
 /// shown with its layer and commit, run only after a yes.
-pub fn confirm_stage(root: &Path, name: &str, consent: &Consent) -> ExitCode {
+pub fn confirm_stage(root: &Path, name: &str, consent: &Consent, yes: Yes) -> ExitCode {
     let project = Project::at(root);
     let State::Valid(_, config) = project.read() else {
         return failed("devflow.yaml does not read: `devflow status` says why");
@@ -388,8 +445,16 @@ pub fn confirm_stage(root: &Path, name: &str, consent: &Consent) -> ExitCode {
         step.name(),
         step.uses
     );
-    match confirmed("Let it run in this project?") {
-        Ok(true) => match consent.confirm(&print) {
+    match yes::ask(yes, "Let it run in this project?") {
+        Ok(true) => match consent.confirm(&print).and_then(|()| {
+            consent.record(
+                &project.root,
+                &format!("the stage {name}'s command from {team} at {commit}"),
+                yes.how(),
+                "stage confirm",
+                std::time::SystemTime::now(),
+            )
+        }) {
             Ok(()) => {
                 println!("Confirmed for this commit; a new commit asks again.");
                 ExitCode::SUCCESS

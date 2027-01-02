@@ -482,6 +482,8 @@ fn consented(root: &Path, consent: &Consent) -> Vec<Said> {
             let how = match one.how {
                 crate::consent::How::Terminal => "on a terminal",
                 crate::consent::How::Elicitation => "to the client's question",
+                crate::consent::How::Agent => "by an agent at the person's request (--yes)",
+                crate::consent::How::Unknown => "in a way this version does not know",
             };
             format!("{} {how} at {} (for {})", one.what, one.at, one.asked_for)
         })

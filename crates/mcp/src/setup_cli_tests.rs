@@ -22,6 +22,7 @@ fn wizard() -> Wizard {
         attack: true,
         test: Some("sh \"$DEVFLOW_EXPLOIT\"".to_owned()),
         image: None,
+        yes: false,
     }
 }
 
@@ -119,7 +120,14 @@ fn set_up(
         asked.borrow_mut().push(question.to_owned());
         Ok(answer(question))
     };
-    super::project(root, Preset::Recommended, consent, nothing(), &confirm)?;
+    super::project(
+        root,
+        Preset::Recommended,
+        consent,
+        nothing(),
+        Yes::Person,
+        &confirm,
+    )?;
     Ok(asked.into_inner())
 }
 
@@ -204,6 +212,7 @@ fn a_scanner_found_is_added_only_after_its_own_yes() {
             Preset::Recommended,
             &consent,
             bin.path().as_os_str(),
+            Yes::Person,
             &confirm,
         )
         .unwrap();
@@ -779,4 +788,43 @@ fn a_flag_for_a_field_already_set_is_asked_as_a_replacement_or_refused_with_its_
         Some("npx jest \"$DEVFLOW_EXPLOIT\"")
     );
     assert_eq!(attack_said().image.as_deref(), Some("node:24"));
+}
+
+/// `--yes` allows the loopback target listed and leaves the other, which
+/// is not kept and is asked again; a command not found stays unanswered.
+#[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
+fn an_agents_yes_leaves_a_target_off_loopback_and_what_was_not_found() {
+    use crate::yes::Yes;
+    let dir = project();
+    let consent = Consent::at(&dir.path().join("home"));
+    let project = Project::at(dir.path());
+    let (near, far) = ("http://127.0.0.1:8080", "http://shop-api:8000");
+    let mut wanted = crate::ready::wanted(&project, &consent, nothing(), true).unwrap();
+    wanted.test = Some(None);
+    wanted.targets = vec![near.to_owned(), far.to_owned()];
+    wanted.listed = wanted.targets.clone();
+    wanted.found = [(
+        "http://shop-api:8000".to_owned(),
+        vec!["172.18.0.3".parse().unwrap()],
+    )]
+    .into();
+    let (agents, left) = wanted.for_agent();
+    assert_eq!(left.len(), 2, "{left:?}");
+    assert!(
+        left[0].contains("http://shop-api:8000 → 172.18.0.3"),
+        "{left:?}"
+    );
+    assert!(left[0].contains("only the person"), "{left:?}");
+    assert!(left[1].contains("--test '<command>'"), "{left:?}");
+
+    let yes = |_: &str| Ok(true);
+    let applied = asked(&project, &consent, &agents, "Apply it?", Yes::Agent, &yes)
+        .unwrap()
+        .expect("applied");
+    assert_eq!(applied.targets, [near]);
+    assert_eq!(consent.confirmed_targets(&project.root), [near]);
+    let given = consent.given(&project.root);
+    assert!(given.iter().all(|one| one.how == How::Agent), "{given:?}");
+    assert!(!consent.answered(&project.root).contains("test"));
 }
