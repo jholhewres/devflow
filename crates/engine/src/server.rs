@@ -80,15 +80,8 @@ fn ssh_of(said: &str) -> Result<Via, String> {
 /// Whether a docker endpoint is on another machine: a socket here, Colima's,
 /// OrbStack's or a rootless one's among them, and a loopback port are not.
 pub fn elsewhere(endpoint: &str) -> bool {
-    // Docker reads an address with no scheme as tcp's.
-    let bare = || match endpoint.rsplit_once(':') {
-        Some((host, port)) => plain_word(host) && port.parse::<u16>().is_ok(),
-        None => plain_word(endpoint) && endpoint.contains('.'),
-    };
-    let (scheme, rest) = match endpoint.split_once("://") {
-        Some(parts) => parts,
-        None if bare() => ("tcp", endpoint),
-        None => return false,
+    let Some((scheme, rest)) = endpoint.split_once("://") else {
+        return false;
     };
     if !["ssh", "tcp", "http", "https"].contains(&scheme) {
         return false;
@@ -106,13 +99,21 @@ pub fn elsewhere(endpoint: &str) -> bool {
     scheme == "ssh" || !loopback
 }
 
+/// `DOCKER_HOST` as docker reads it: an address with no scheme is tcp's.
+fn as_docker_reads(host: &str) -> String {
+    match host.contains("://") || host.starts_with('/') {
+        true => host.to_owned(),
+        false => format!("tcp://{host}"),
+    }
+}
+
 /// The docker endpoint in force here, as its client would read it.
 pub fn endpoint_here(docker: &Path) -> Option<String> {
     if let Some(host) = std::env::var("DOCKER_HOST")
         .ok()
         .filter(|at| !at.is_empty())
     {
-        return Some(host);
+        return Some(as_docker_reads(&host));
     }
     let mut command = crate::env::command(docker);
     command.args([
@@ -326,12 +327,15 @@ impl Eq for Reached {}
 
 /// The `docker run` of `args` as the server's own shell runs it, its container
 /// `name` watched from there: once the input ends, however it did, the
-/// container has a few seconds to end and is then removed by its name. Nothing
-/// in it reaches this.
-fn watched(args: &[String], name: &str) -> String {
+/// container has a few seconds to end and is then removed by its name. So is
+/// one still there after `most`, when the input never ends: a connection
+/// gone without a word. Nothing in the container reaches this.
+fn watched(args: &[String], name: &str, most: Duration) -> String {
     let name = crate::sandbox::quoted(name);
     let run = format!(
-        "{{ cat; exec >&-; i=0; while [ $i -lt 10 ] && docker inspect {name} >/dev/null 2>&1; do i=$((i+1)); sleep 0.3 2>/dev/null || sleep 1; done; docker rm -f {name} >/dev/null 2>&1; }} | docker {}",
+        "{{ ( i=0; while [ $i -lt {} ]; do sleep 5; i=$((i+1)); done; docker rm -f {name} ) >/dev/null 2>&1 </dev/null & \
+         clock=$!; cat; kill $clock; exec >&-; i=0; while [ $i -lt 10 ] && docker inspect {name} >/dev/null 2>&1; do i=$((i+1)); sleep 0.3 2>/dev/null || sleep 1; done; docker rm -f {name} >/dev/null 2>&1; }} | docker {}",
+        most.as_secs() / 5 + 1,
         words(args)
     );
     format!("sh -c {}", crate::sandbox::quoted(&run))
@@ -384,7 +388,7 @@ impl Reached {
     /// names watched from there: over ssh with no question
     /// asked, no agent and no port of this machine lent to it, and its host
     /// key held to what the person's ssh knows.
-    fn client(&self, args: &[String], watching: Option<&str>) -> Command {
+    fn client(&self, args: &[String], watching: Option<(&str, Duration)>) -> Command {
         let mut command = match &self.via {
             Via::Ssh { to, port } => {
                 let mut command = Command::new(self.ssh.as_deref().unwrap_or(Path::new("ssh")));
@@ -405,7 +409,7 @@ impl Reached {
                     command.args(["-p", port]);
                 }
                 let there = match watching {
-                    Some(name) => watched(args, name),
+                    Some((name, most)) => watched(args, name, most),
                     None => format!("docker {}", words(args)),
                 };
                 command.args(["--", to, &there]);
@@ -1290,8 +1294,9 @@ impl Reached {
             Err(why) => return failed(why),
         };
         // One that ended by itself is gone by `--rm`; any other is removed by
-        // its name, and ends by itself where the server is not reached.
-        if !matches!(given.ended, Ended::Exit(_)) {
+        // its name, and so is each reached by a context, with no watch there:
+        // a test may say it ended and hold its container open.
+        if !matches!(given.ended, Ended::Exit(_)) || matches!(self.via, Via::Context(_)) {
             let _ = self.asked(&["rm", "-f", &run.name], ASKING);
         }
         match given.ended {
@@ -1304,7 +1309,8 @@ impl Reached {
     /// The client started with `args`, its input the files of `sent`, then
     /// kept open until the run says it ended or its time is up.
     fn sent(&self, args: &[String], sent: &[PathBuf], run: &Run) -> Result<Given, String> {
-        let mut command = self.client(args, Some(&run.name));
+        let most = SENDING + run.limits.time + GRACE;
+        let mut command = self.client(args, Some((&run.name, most)));
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -1377,7 +1383,15 @@ impl Reached {
         let began = told.said.iter().any(|one| one == "began");
         Ok(Given {
             ended: match (late, began) {
-                (true, true) => Ended::TimedOut,
+                // The client's own last words, of a run that never ended, may
+                // be among the test's: they name the server.
+                (true, true) => {
+                    return Ok(Given {
+                        ended: Ended::TimedOut,
+                        out: out.and_then(|out| out.join().ok()).unwrap_or_default(),
+                        err: Vec::new(),
+                    })
+                }
                 (true, false) => {
                     Ended::Failed("the server did not take the copies in time".to_owned())
                 }

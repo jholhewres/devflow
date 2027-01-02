@@ -40,7 +40,6 @@ fn a_docker_on_this_machine_is_not_elsewhere() {
         "tcp://127.0.0.1:2375",
         "tcp://localhost:2375",
         "tcp://[::1]:2375",
-        "127.0.0.1:2375",
         "/var/run/docker.sock",
         "",
     ] {
@@ -52,9 +51,6 @@ fn a_docker_on_this_machine_is_not_elsewhere() {
         "https://lab.test:2376",
         "tcp://localhost.lab.test:2376",
         "tcp://127.0.0.1@lab.test:2376",
-        "192.0.2.1:2375",
-        "lab:2375",
-        "lab.test:2375",
     ] {
         assert!(elsewhere(there), "{there}");
     }
@@ -470,4 +466,27 @@ fn a_languages_prelude_goes_with_the_command() {
         args.last().map(String::as_str),
         Some("export VENV=1\npython -m pytest")
     );
+}
+
+/// What `DOCKER_HOST` holds with no scheme is an address, as docker reads it.
+#[test]
+fn a_docker_host_with_no_scheme_is_an_address() {
+    for there in [
+        "lab",
+        "lab:2375",
+        "192.0.2.1",
+        "192.0.2.1:2375",
+        "[2001:db8::1]:2375",
+    ] {
+        assert!(elsewhere(&as_docker_reads(there)), "{there}");
+    }
+    for here in [
+        "localhost:2375",
+        "127.0.0.1",
+        "[::1]:2375",
+        "/var/run/docker.sock",
+        "unix:///var/run/docker.sock",
+    ] {
+        assert!(!elsewhere(&as_docker_reads(here)), "{here}");
+    }
 }
