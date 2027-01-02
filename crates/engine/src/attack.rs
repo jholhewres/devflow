@@ -2554,9 +2554,10 @@ pub fn ended_of(ran: &sandbox::Ran) -> Ended {
 /// What a harness says when a test never ran to its assertion: a file that
 /// does not load, a module or package not found, a compile error, a build or
 /// a collection that failed before any test began.
-const NOT_REACHED: [&str; 17] = [
+const NOT_REACHED: [&str; 18] = [
     "SyntaxError",
     "Cannot find module",
+    "Cannot find package",
     "ModuleNotFoundError",
     "ImportError",
     "ERROR collecting",
@@ -2617,9 +2618,10 @@ const BUILD_FAILED: [&str; 13] = [
 /// on one (Go's `no such module: fts5` when a build tag is missing). A test
 /// that passes may print one too (a fix that logs the error it now
 /// catches), so a green run counts it only when it skipped.
-const MISSING: [&str; 11] = [
+const MISSING: [&str; 12] = [
     "SyntaxError",
     "Cannot find module",
+    "Cannot find package",
     "ModuleNotFoundError",
     "ImportError",
     "no such module:",
@@ -2667,7 +2669,38 @@ pub fn env_failed(said: &str, test: &str, green: bool) -> Option<String> {
 /// Whether a red run reached its test: the output names it, and no harness
 /// error says the file never ran.
 pub fn reached(said: &str, test: &str) -> bool {
-    named(said, test) && !harness_error(said)
+    let named = match by_bun(said) {
+        // Bun shows the code around an error, and a filter that matched
+        // nothing, with the test's name in them: only this line says it ran.
+        true => said
+            .lines()
+            .filter(|line| line.trim_start().starts_with("(fail) "))
+            .any(|line| named(line, test)),
+        false => named(said, test),
+    };
+    named && !harness_error(said)
+}
+
+/// Whether a run's output is of Bun's own test runner, by its first words.
+fn by_bun(said: &str) -> bool {
+    said.lines()
+        .any(|line| line.starts_with("bun test v") && line.ends_with(')'))
+}
+
+/// What Bun says when its path or its filter took no test.
+const BUN_NONE: [&str; 3] = [
+    "did not match any test files",
+    "had no matches in --cwd=",
+    " matched 0 tests",
+];
+
+/// Whether a run of Bun's took no test, or skipped each: its counts hold no
+/// test that passed or failed.
+fn bun_ran_none(said: &str) -> bool {
+    let counted = |count: &str| said.lines().any(|line| line.trim() == count);
+    by_bun(said)
+        && ((counted("0 pass") && counted("0 fail"))
+            || BUN_NONE.iter().any(|marker| said.contains(marker)))
 }
 
 /// Whether a run's output holds `words`, those its exploit said its failing
@@ -2688,7 +2721,7 @@ pub fn as_said(said: &str, words: &str, code: &str) -> bool {
 
 /// Whether a run's output says it ran no test: a green one shows nothing.
 pub fn none_ran(said: &str) -> bool {
-    NONE_RAN.iter().any(|marker| said.contains(marker))
+    NONE_RAN.iter().any(|marker| said.contains(marker)) || bun_ran_none(said)
 }
 
 /// Whether the output says the test broke before it began: one of

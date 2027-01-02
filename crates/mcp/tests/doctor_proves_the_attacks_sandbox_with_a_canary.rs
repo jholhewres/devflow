@@ -237,3 +237,31 @@ fn a_real_sandbox_is_proved_with_gos_canary() {
         "{printed}"
     );
 }
+
+/// A runner that takes no test from any place the canary was tried proves
+/// nothing, and is no reason to change the command.
+#[test]
+#[cfg_attr(windows, ignore = "the attack does not run on Windows")]
+fn a_runner_that_takes_the_canary_nowhere_is_to_fix_and_no_command_is_blamed() {
+    let (dir, root) = project(
+        "    test: 'npx vitest run \"$DEVFLOW_EXPLOIT\"'\n    sandbox: docker\n    image: node:22\n",
+    );
+    let bin = docker(
+        dir.path(),
+        "echo 'No test files found, exiting with code 1'; exit 1",
+    );
+    let out = devflow(dir.path(), &root, Some(&bin), &["doctor", "--attack"]);
+    let printed = said(&out);
+    assert_eq!(out.status.code(), Some(1), "{printed}");
+    assert!(
+        printed.contains("no place was found for the canary"),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("`devflow_canary_red.test.js`"),
+        "{printed}"
+    );
+    for not in ["the attack is ready", "Change stages.attack", "config set"] {
+        assert!(!printed.contains(not), "{not}: {printed}");
+    }
+}

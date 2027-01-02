@@ -21,7 +21,14 @@ fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
 /// canary has a test for; a command of anything else has none.
 #[test]
 fn each_runner_is_told_from_the_exploit_test_command() {
-    let cases: [(&[(&str, &str)], Runner); 7] = [
+    let cases: [(&[(&str, &str)], Runner); 8] = [
+        (
+            &[(
+                "package.json",
+                "{ \"scripts\": { \"test\": \"bun test\" } }",
+            )],
+            Runner::Bun,
+        ),
         (
             &[(
                 "package.json",
@@ -101,6 +108,7 @@ fn each_runner_is_told_from_the_exploit_test_command() {
 /// its message, and the line of its code a runner shows beside it.
 fn printed_red(runner: Runner) -> &'static str {
     match runner {
+        Runner::Bun => "bun test v1.4.5 (0123456789)\n\n{path}:\n2 | test(\"{name}\", () => {\n5 |     throw new Error(\"devflow canary: 1 + 1 is 2, not 3\");\nerror: devflow canary: 1 + 1 is 2, not 3\n(fail) {name} [0.25ms]\n\n 0 pass\n 1 fail\nRan 1 test across 1 file. [5.00ms]\n",
         Runner::Jest => "FAIL ./{path}\n  ✕ {name} (2 ms)\n\n  ● {name}\n\n    devflow canary: 1 + 1 is 2, not 3\n\n    > 5 |     throw new Error(\"devflow canary: 1 + 1 is 2, not 3\");\n",
         Runner::Vitest => " FAIL  {path} > {name}\nError: devflow canary: 1 + 1 is 2, not 3\n",
         Runner::Cargo => "     Running tests/devflow_canary.rs (target/debug/deps/devflow_canary-0f)\n\nrunning 1 test\ntest {name} ... FAILED\n\nfailures:\n\n---- {name} stdout ----\nassertion `left == right` failed: devflow canary: 1 + 1 is 2, not 3\n\nfailures:\n    {name}\n",
@@ -117,7 +125,7 @@ fn printed_red(runner: Runner) -> &'static str {
 #[test]
 fn each_runners_canary_names_its_two_tests_as_the_runner_prints_them() {
     let declared = |runner: Runner, name: &str| match runner {
-        Runner::Jest | Runner::Vitest => format!("test(\"{name}\", "),
+        Runner::Jest | Runner::Vitest | Runner::Bun => format!("test(\"{name}\", "),
         Runner::Cargo => format!("#[test]\nfn {name}() {{"),
         Runner::Go => format!("func {name}(t *testing.T) {{"),
         Runner::Pytest => format!("def {name}():"),
@@ -644,8 +652,8 @@ fn a_canary_path_that_leads_out_of_the_worktree_is_refused() {
         )
         .expect_err("refused");
         assert!(
-            refused.contains("leads out of the worktree"),
-            "{command}: {refused}"
+            matches!(&refused, NoCanary::Unwritten(why) if why.contains("leads out of the worktree")),
+            "{command}: {refused:?}"
         );
         assert_eq!(listed(&outside), Vec::<PathBuf>::new(), "{command}");
         assert!(
@@ -664,7 +672,7 @@ fn a_canary_path_that_leads_out_of_the_worktree_is_refused() {
 fn the_canary_goes_beside_the_projects_own_tests() {
     let place = |files: &[(&str, &str)], runner: Runner| {
         let dir = project(files);
-        place_in(dir.path(), runner)
+        places_in(dir.path(), runner).remove(0)
     };
     let at = |folder: &str, suffix: &str| Place {
         folder: folder.to_owned(),
@@ -707,7 +715,7 @@ fn the_canary_goes_beside_the_projects_own_tests() {
         ("packages/web/src/app.ts", ""),
         ("packages/web/src/latest.json", ""),
     ];
-    for runner in [Runner::Jest, Runner::Vitest] {
+    for runner in [Runner::Jest, Runner::Vitest, Runner::Bun] {
         assert_eq!(place(&web, runner), at("packages/web/src", ".spec.ts"));
     }
     // A name that only looks like a test's is not one.
@@ -727,7 +735,127 @@ fn the_canary_goes_beside_the_projects_own_tests() {
     let linked = project(&[("package.json", "{}")]);
     let outside = project(&[("app.test.js", "")]);
     crate::agents::tests::linked(outside.path(), linked.path().join("src")).expect("link");
-    assert_eq!(place_in(linked.path(), Runner::Jest), Place::usual());
+    assert_eq!(places_in(linked.path(), Runner::Jest), vec![Place::usual()]);
+}
+
+/// A JavaScript project's places are tried in turn, one of each kind of
+/// test before a second of any; a browser test's is none, and the root is
+/// last.
+#[test]
+fn a_javascript_canary_has_more_than_one_place() {
+    let dir = project(&[
+        ("e2e/a/buy.spec.ts", "import { open } from './open';\n"),
+        ("e2e/b/pay.spec.ts", "import { open } from '../a/open';\n"),
+        (
+            "browser/home.spec.ts",
+            "import { test } from '@playwright/test';\n",
+        ),
+        (
+            "src/shop/deep/cart.test.ts",
+            "import { test } from 'vitest';\n",
+        ),
+    ]);
+    let places: Vec<String> = places_in(dir.path(), Runner::Vitest)
+        .iter()
+        .map(|place| pair(Runner::Vitest, place).0.path)
+        .collect();
+    assert_eq!(
+        places,
+        [
+            "e2e/a/devflow_canary_red.spec.ts",
+            "src/shop/deep/devflow_canary_red.test.ts",
+            "e2e/b/devflow_canary_red.spec.ts",
+            "devflow_canary_red.test.js",
+        ]
+    );
+}
+
+/// The canary tried in each place with what the runner prints there.
+fn tried(
+    runner: Runner,
+    places: &[&str],
+    says: &dyn Fn(&str) -> (Outcome, String),
+) -> Result<Canary, NoCanary> {
+    let tree = tempfile::tempdir().expect("dir");
+    let places: Vec<Place> = places
+        .iter()
+        .map(|folder| Place {
+            folder: (*folder).to_owned(),
+            suffix: ".spec.ts".to_owned(),
+        })
+        .collect();
+    let done = tried_in(tree.path(), runner, &places, Kind::Docker, &|_, test| {
+        assert!(tree.path().join(&test.path).is_file(), "{}", test.path);
+        let (outcome, said) = says(&test.path);
+        ran_of(outcome, Some(1), &said, &test.name)
+    });
+    // A place that was left holds no canary of devflow's.
+    for place in &places {
+        if done.is_err() {
+            let red = pair(runner, place).0.path;
+            assert!(!tree.path().join(&red).exists(), "{red}");
+        }
+    }
+    done
+}
+
+const NO_FILES: &str =
+    "No test files found, exiting with code 1\n\nfilter: e2e/x\ninclude: src/**/*.spec.ts\n";
+
+/// A place the project's runner takes no test from is left for the next.
+#[test]
+fn a_canary_its_runner_does_not_take_goes_to_the_next_place() {
+    let red = printed_red(Runner::Vitest).replace("{name}", "devflow canary fails");
+    let canary = tried(Runner::Vitest, &["e2e", "src"], &|path| match (
+        path.starts_with("e2e/"),
+        path.contains("_red"),
+    ) {
+        (true, _) => (Outcome::Red, NO_FILES.to_owned()),
+        (false, true) => (Outcome::Red, red.clone()),
+        (false, false) => (Outcome::Green, " Tests  1 passed (1)\n".to_owned()),
+    })
+    .expect("a place");
+    assert!(canary.ready(), "{canary:?}");
+}
+
+/// A command that runs no test anywhere proves nothing, whether it ends red
+/// or green; what stops a run that did take the test is said as it was.
+#[test]
+fn a_command_that_runs_no_test_anywhere_is_never_ready() {
+    for outcome in [Outcome::Red, Outcome::Green] {
+        let none = tried(Runner::Vitest, &["e2e", "src"], &|_| {
+            (outcome.clone(), NO_FILES.to_owned())
+        });
+        let Err(NoCanary::NoPlace(places)) = none else {
+            panic!("{none:?}");
+        };
+        assert_eq!(
+            places,
+            [
+                "e2e/devflow_canary_red.spec.ts",
+                "src/devflow_canary_red.spec.ts"
+            ]
+        );
+    }
+    let broken = tried(Runner::Vitest, &["src", "lib"], &|path| {
+        assert!(path.starts_with("src/"), "no other place is tried: {path}");
+        (
+            Outcome::Red,
+            "sh: 1: vitest: command not found\n".to_owned(),
+        )
+    })
+    .expect("a run");
+    assert!(!broken.ready());
+    assert_eq!(broken.red.field, Some("stages.attack.test"));
+    // Go's canary has one place: its command is what ran nothing.
+    let go = tried(Runner::Go, &[""], &|_| {
+        (
+            Outcome::Green,
+            "testing: warning: no tests to run\n".to_owned(),
+        )
+    })
+    .expect("a run");
+    assert_eq!(go.red.field, Some("stages.attack.test"));
 }
 
 /// Whether `program` runs here with `args`, said when it does not.
@@ -745,7 +873,7 @@ fn here(program: &str, args: &[&str]) -> bool {
 /// `runner`'s canary run by `command` as it stands in `project`, with no
 /// sandbox: how each of the two came back.
 fn directly(runner: Runner, command: &str, project: &Path, env: &[(&str, &Path)]) -> Canary {
-    let (red, green) = pair(runner, &place_in(project, runner));
+    let (red, green) = pair(runner, &places_in(project, runner)[0]);
     for test in [&red, &green] {
         let at = project.join(&test.path);
         std::fs::create_dir_all(at.parent().expect("parent")).expect("folder");

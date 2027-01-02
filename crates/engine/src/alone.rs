@@ -8,11 +8,30 @@ use crate::sandbox::{Outcome, Ran, EXPLOIT_TEST};
 /// The exploit's file, as a command says it.
 const FILE: &str = "\"$DEVFLOW_EXPLOIT\"";
 
+/// What starts Bun's test runner, as a command says it.
+const BUN: &str = "bun test ";
+
 /// `command` narrowed to the test `name`, and the name as its runner's filter
 /// takes it. Both as they were when the command picks the test itself, or
 /// runs something devflow has no filter for.
 pub(crate) fn of(command: &str, name: &str) -> (String, String) {
     let whole = || (command.to_owned(), name.to_owned());
+    // Its command says the file's path more than once, and takes its flags first.
+    if Runner::of(command) == Some(Runner::Bun)
+        && !command.contains(EXPLOIT_TEST)
+        && command.matches(BUN).count() == 1
+    {
+        let parts: Vec<String> = name
+            .replace(" › ", " > ")
+            .split(" > ")
+            .map(escaped)
+            .collect();
+        let narrowed = format!("{BUN}-t \"${EXPLOIT_TEST}\" ");
+        return (
+            command.replacen(BUN, &narrowed, 1),
+            format!("{}$", parts.join(" ")),
+        );
+    }
     if command.contains(EXPLOIT_TEST) || command.matches(FILE).count() != 1 {
         return whole();
     }
