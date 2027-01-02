@@ -503,6 +503,9 @@ Only the person consents:
   never asked for are never read as a yes. Each question goes out under an
   id no one can know before it is sent, so a reply written ahead answers
   nothing.
+- On the command line, the yes is the person's on a terminal, or an agent's
+  `--yes`, for when the person asked for it in that conversation ([what it
+  covers](#--yes-an-agents-at-the-persons-request)).
 - A no stands for five minutes in the session: the agent cannot ask again
   and again until the person gives in.
 - The answer travels on the client's line to devflow, as a terminal's yes
@@ -511,8 +514,8 @@ Only the person consents:
   `devflow config set` through a pseudo-terminal: devflow cannot tell a
   person from a program that speaks for them. Keep such an agent's shell
   sandboxed, or have the agent ask before it runs devflow by hand.
-- Each yes is kept in `consent.json` with how it came (`elicitation` or
-  `terminal`), when, and what it was asked for; `status` shows them.
+- Each yes is kept in `consent.json` with how it came (`elicitation`,
+  `terminal` or `agent`), when, and what it was asked for; `status` shows them.
 - A linked worktree of a repository (git's common folder is not its own)
   takes the decisions of the repository's main checkout where it has none
   of its own: the switch, Decisions' enforce, the targets and stack
@@ -554,6 +557,34 @@ devpit's `enabled: true` is devpit's own switch, written by the person's
 click in its app; devflow keeps its own switch for the project on this
 machine, and `devflow doctor` says which one is off.
 
+### `--yes`: an agent's, at the person's request
+
+`devflow setup`, `devflow setup --attack`, `devflow config set` and `devflow
+stage confirm` take `--yes`, for an agent the person asked to do it. It is
+said on each command: no environment variable, no file and no tool's argument
+turns it on, and without it, with no terminal, everything is refused. What is
+accepted is shown, each thing on its own (the exact exploit command, the
+image, where the exploits run, the switch), and each yes is kept with `how:
+agent`.
+
+It is a flag an agent types, so it proves nothing about the person: it
+records who accepted. These it never accepts:
+
+- what lets a hole or a gate give way: `attack --continue`, `config confirm`
+  and `coverage waive` take no `--yes`, and `config set` refuses a change that
+  loosens the review, drops or edits a check, takes an approval or a stage
+  away, switches devflow off, or changes a setting devflow cannot tell is
+  harmless;
+- another exploit command, image or sandbox in place of the one set, since it
+  decides what a proof shows;
+- a target that is not loopback by every address it resolves to, and
+  `security.stack`;
+- the key of Decisions, and `decisions.mode: enforce`.
+
+`config set` refuses those whole. `setup` applies the rest and lists them
+under "Not accepted with --yes", each with the command the person runs on a
+terminal.
+
 ### Targets: what an attack may reach
 
 By default an attack reaches nothing but the checkout: its own tests and a
@@ -570,7 +601,8 @@ devflow config set security.targets '["http://localhost:8080"]'
 - A target is in force only after the person confirmed it: **on a
   terminal** with `devflow config set security.targets` (or `devflow setup
   --attack`), or by ticking it in the question the attack asks them through
-  the client, which shows the same addresses. The MCP `set` and `setup`
+  the client, which shows the same addresses. An agent's `--yes` confirms
+  only a loopback one. The MCP `set` and `setup`
   tools refuse any `security` path, and a devflow.yaml an agent edited is
   not the person's yes.
 - The addresses a name resolves to when the person confirms it are kept with
