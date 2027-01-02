@@ -79,7 +79,7 @@ jobs:
           docker cp -L "$id:/usr/local/bin/bun" /tmp/bun
           docker rm "$id"
           sudo install /tmp/bun /usr/local/bin/bun
-          DEVFLOW_BUN_IMAGE= DEVFLOW_BUN_BWRAP=1 cargo test --locked -p devflow-engine --test a_bun_project_is_attacked_in_the_sandbox
+          DEVFLOW_BUN_IMAGE='' DEVFLOW_BUN_BWRAP=1 cargo test --locked -p devflow-engine --test a_bun_project_is_attacked_in_the_sandbox
 
   # The whole suite where paths, line ends and processes differ. No sandbox is
   # there: each test that needs one says why it did not run.
