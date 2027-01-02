@@ -1146,6 +1146,9 @@ started (`crates/engine/src/runner/job.rs`). The attack is refused there, never
 run without a sandbox and never approved ([what Windows has](install.md#windows)).
 On every system, devflow's Stop hook no longer sends an item's attacker back for the
 gate, which lost its JSON, and an attack that shows nothing approves nothing.
+0.15.1: an attacker's answer with a character of more than one byte right before
+a `name:` no longer ends the attack without its `attack.json`, and an answer
+devflow fails to read costs that turn, never the run.
 
 ## Release
 

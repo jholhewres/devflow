@@ -957,3 +957,37 @@ fn a_proposed_case_may_name_a_documentation_address() {
     assert_eq!(kept[0]["input"], "2001:db8::1");
     assert_eq!(dropped.len(), 1);
 }
+
+/// A character of two, three or four bytes right before a scheme is stepped
+/// over whole, wherever it stands, and a URL after it is judged by its host.
+#[test]
+fn a_wide_character_before_a_scheme_is_stepped_over_whole() {
+    for wide in ["é", "℮", "ꭵ", "🦀"] {
+        for plain in [
+            format!("[d{wide}mo:operator] say hello"),
+            format!("{wide}mo:operator"),
+            format!("[word{wide}x:role] The reply was: Something"),
+            format!("say hello, d{wide}mo:operator, and stop"),
+            format!("{wide}:"),
+        ] {
+            assert_eq!(neutral(&plain), Ok(()), "{plain}");
+            assert_eq!(host_free(&plain), Ok(()), "{plain}");
+        }
+        for nowhere in [
+            format!("{wide}http://api.test/"),
+            format!("http://caf{wide}.test:1/"),
+            format!("http://us{wide}er:word@127.0.0.1:1/"),
+        ] {
+            assert_eq!(neutral(&nowhere), Ok(()), "{nowhere}");
+            assert!(host_free(&nowhere).is_err(), "{nowhere}");
+        }
+        for real in [
+            format!("{wide}http://8.8.8.8/"),
+            format!("see {wide}http://8.8.8.8/"),
+            format!("http://us{wide}er:word@8.8.8.8/"),
+        ] {
+            assert!(neutral(&real).is_err(), "{real}");
+            assert!(host_free(&real).is_err(), "{real}");
+        }
+    }
+}

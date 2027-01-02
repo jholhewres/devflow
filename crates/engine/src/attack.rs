@@ -4115,6 +4115,16 @@ fn lens_of(attacker: &Attacker) -> String {
     attacker.lens.map(lens_said).unwrap_or_default()
 }
 
+/// An answer as `read` reads it; one whose reading panics is refused, so it
+/// costs its own turn and never the run.
+fn read_or_refused(
+    read: &dyn Fn(&str) -> Result<Value, String>,
+    said: &str,
+) -> Result<Value, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| read(said)))
+        .unwrap_or_else(|_| Err("devflow failed to read its answer".to_owned()))
+}
+
 /// One turn of an attacker read, its first or one more: how it ran, as its
 /// report keeps it (its time and tokens; `result: not_run` with why
 /// when it gave no answer, or one `read` refuses, kept as it came in the
@@ -4136,7 +4146,7 @@ fn turn_read(
                 if let Some(tokens) = said.tokens {
                     ran["tokens"] = json!(tokens);
                 }
-                match read(&(given.redact)(&said.text)) {
+                match read_or_refused(read, &(given.redact)(&said.text)) {
                     Ok(answer) => Some(answer),
                     Err(why) => {
                         write(path, raw, &said.text)?;
